@@ -2,8 +2,8 @@
   "id": "com.recipes.xp3",
   "type": "apk",
   "name": "Recipes",
-  "summary": "Keep recipes and cook from them",
-  "description": "Write down recipes with their ingredients, steps and notes, and find them again by title or ingredient. Cook from a recipe with the keypad: change the servings and the amounts follow, and tick off ingredients and steps as you go. Works offline.",
+  "summary": "Find recipes and cook from them",
+  "description": "Search for recipes and cook from them with the keypad: change the servings and the amounts follow, and tick off ingredients and steps as you go. Recipes come from a pluggable source; this version ships made-up sample recipes and needs no network.",
   "author": "thooton",
   "homepage": "https://github.com/thooton/wave_packages/tree/master/recipes",
   "requires": {

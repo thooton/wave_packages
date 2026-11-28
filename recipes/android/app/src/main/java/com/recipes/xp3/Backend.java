@@ -1,51 +1,43 @@
 package com.recipes.xp3;
 
-import android.content.Context;
-
-import com.xp3.common.ui.Ui;
-
-import java.io.IOException;
-import java.util.List;
-import java.util.concurrent.ExecutorService;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
- * The cookbook and its file, one for the whole process, so the list, a
- * recipe and the editor all see the same recipes. Saves run in order on one
- * background thread, each writing a snapshot.
+ * What the screens share for the whole process: the source the app
+ * searches, and the last few recipes opened, so going back into one (or
+ * turning the phone round) doesn't ask the site again. Nothing is written
+ * to storage: the app keeps no recipes of its own.
  */
 final class Backend {
 
+    /** Recipes kept in memory, most recently opened last. */
+    static final int CACHED = 20;
+
     private static Backend instance;
 
-    private final Store store;
-    private final Cookbook cookbook;
-    private final ExecutorService saver = Ui.worker("recipes-save");
+    private final Source source = Sources.standard();
+    private final Map<String, Recipe> cache = new LinkedHashMap<String, Recipe>(CACHED, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Recipe> eldest) {
+            return size() > CACHED;
+        }
+    };
 
-    static synchronized Backend get(Context context) {
-        if (instance == null) instance = new Backend(context.getApplicationContext());
+    static synchronized Backend get() {
+        if (instance == null) instance = new Backend();
         return instance;
     }
 
-    private Backend(Context context) {
-        store = new Store(context.getFilesDir());
-        boolean first = !store.exists();
-        cookbook = new Cookbook(first ? Starters.all() : store.load());
-        // Written at once, so deleted starters never come back.
-        if (first) save();
+    Source source() {
+        return source;
     }
 
-    Cookbook cookbook() {
-        return cookbook;
+    synchronized Recipe cached(String id) {
+        return cache.get(id);
     }
 
-    void save() {
-        final List<Recipe> snapshot = cookbook.all();
-        saver.execute(() -> {
-            try {
-                store.save(snapshot);
-            } catch (IOException e) {
-                // The recipes are still in memory; the next change tries again.
-            }
-        });
+    synchronized void keep(Recipe recipe) {
+        cache.put(recipe.id, recipe);
     }
 }
