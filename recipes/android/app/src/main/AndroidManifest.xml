@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Internet, for the recipe server and nothing else; cleartext stays off. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- No network yet: the only source is the made-up samples. Plugging in a
-         recipe site adds the INTERNET permission here; cleartext stays off. -->
     <application
         android:allowBackup="true"
         android:usesCleartextTraffic="false"
@@ -28,5 +29,11 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
             android:screenOrientation="portrait"
             android:exported="false" />
+        <!-- The shared setup screen (common/ui): the recipe server's address
+             and token, imported from a setup file. -->
+        <activity
+            android:name="com.xp3.common.ui.SetupActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:screenOrientation="portrait" />
     </application>
 </manifest>

@@ -3,7 +3,7 @@
   "type": "apk",
   "name": "Recipes",
   "summary": "Find recipes and cook from them",
-  "description": "Search for recipes and cook from them with the keypad: change the servings and the amounts follow, and tick off ingredients and steps as you go. Recipes come from a pluggable source; this version ships made-up sample recipes and needs no network.",
+  "description": "Search NYT Cooking recipes on your own recipe server and cook from them with the keypad: change the servings and the amounts follow, and tick off ingredients and steps as you go. Set up with the server's address and token.",
   "author": "thooton",
   "homepage": "https://github.com/thooton/wave_packages/tree/master/recipes",
   "requires": {

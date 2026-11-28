@@ -57,7 +57,7 @@ final class Pictures {
             if (whenShown != null) whenShown.shown(false);
             return;
         }
-        final Source source = Backend.get().source();
+        final Source source = Backend.get(view.getContext()).source();
         WORKERS.execute(() -> {
             Bitmap bitmap = CACHE.get(key);
             if (bitmap == null) {

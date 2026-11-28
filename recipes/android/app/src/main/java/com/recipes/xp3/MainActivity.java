@@ -27,6 +27,7 @@ import android.widget.TextView;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 
+import com.xp3.common.ui.Setup;
 import com.xp3.common.ui.Ui;
 
 import java.util.ArrayList;
@@ -42,6 +43,9 @@ import java.util.concurrent.Future;
  */
 public final class MainActivity extends Screen {
 
+    /** `am start -n com.recipes.xp3/.MainActivity -e sample 1`: the made-up recipes, with no setup and no network. */
+    static final String EXTRA_SAMPLE = "sample";
+
     /** The ideas under the box before a search: a word to search for, and a picture of it. */
     private static final String[] IDEAS = {"Chicken", "Pasta", "Baking", "Soup", "Eggs", "Vegetarian"};
     private static final int[] IDEA_PICTURES = {
@@ -56,6 +60,9 @@ public final class MainActivity extends Screen {
 
     private Source source;
     private boolean severalSources;
+    private boolean sample;
+    /** The setup the source was made from, to start over when it changes. */
+    private String setupStamp;
     private EditText field;
     private FrameLayout content;
     private View ideas;
@@ -78,10 +85,20 @@ public final class MainActivity extends Screen {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        source = Backend.get().source();
+        sample = getIntent().hasExtra(EXTRA_SAMPLE);
+        if (!sample && !Setup.require(this)) return;
+        setupStamp = sample ? null : Setup.stamp(this);
+        source = sample ? Backend.sample().source() : Backend.get(this).source();
         severalSources = source instanceof Combined && ((Combined) source).sources().size() > 1;
         build();
         showBlank();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // A setup imported again or signed out from the setup screen: start over with it.
+        if (setupStamp != null && !setupStamp.equals(Setup.stamp(this))) recreate();
     }
 
     @Override
@@ -371,10 +388,17 @@ public final class MainActivity extends Screen {
 
     @Override
     void menu() {
-        if (query().length() == 0 && shownQuery == null) return;
+        if (field == null) return;
+        boolean clearable = query().length() > 0 || shownQuery != null;
+        if (!clearable && sample) return;
         PopupMenu popup = new PopupMenu(this, field);
-        popup.getMenu().add(0, 1, 0, "New search");
+        if (clearable) popup.getMenu().add(0, 1, 0, "New search");
+        if (!sample) popup.getMenu().add(0, 2, 1, "Setup");
         popup.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 2) {
+                startActivity(Setup.intent(this));
+                return true;
+            }
             cancel();
             field.setText("");
             showBlank();

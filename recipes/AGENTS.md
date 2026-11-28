@@ -21,6 +21,9 @@ that must run on API 27.
     `Hit` (a search result), `Results` (a page of hits), `Failure` (why
     something didn't come, with the screen's words).
   - `Source` (the interface), `Combined` (several sources as one),
+    `Server` (NYT Cooking through nytserve: search, the stored page's
+    JSON-LD, downscaled photos, all from the server with its bearer
+    token),
     `Web` (https fetching with redirects and status mapping, through
     common's `Http`; a `Transport` seam for tests), `JsonLd` (a
     schema.org Recipe from a page), `Sample` (the invented source, its
@@ -29,7 +32,8 @@ that must run on API 27.
   - `Quantity` (scaling an ingredient's leading amount).
   - Tests: `SelfTest`, run by `:core:selfTest` (`Web` against common's
     `TestServer`).
-- `android/app`: `Backend` (the source and a 20-recipe memory),
+- `android/app`: `Backend` (the source made from the setup, remade when
+  the setup changes, and a 20-recipe memory),
   `Look` (typefaces and sizes), `Pictures` (background decoding,
   downsampled, a 5 MB memory cache, tag-checked so recycled rows aren't
   overwritten), `Screen` (Menu on its release, type helpers, the focus
@@ -50,8 +54,8 @@ that must run on API 27.
    live site.
 4. Add it in `Sources.standard()` (and drop `Sample`, or keep it behind
    a flag for testing).
-5. Add `<uses-permission android:name="android.permission.INTERNET" />`
-   to the manifest, and update SPEC.md (Sources, "Not wanted").
+5. Update SPEC.md (Sources, "Not wanted"); the manifest already has
+   INTERNET.
 
 Make one request per user action; sites block bursts (Allrecipes 403s,
 Taste of Home 429s). No retries in `Web`: Try again is the user's.
@@ -85,6 +89,19 @@ There are no UI automation tests; key, focus and layout changes need a
 check in the XP3 emulator (`wm density 160`, the phone's mdpi; with the
 soft keyboard disabled, as the phone has a keypad) or on the handset.
 
+## The recipe server
+
+`Server` talks to nytserve (`nytcook/nytserve/main.go` in the nytcook
+project; see SPEC.md, Sources, for the calls). It serves only what its
+store holds, so the app must never fall back to NYT's own pages or
+photo addresses: a recipe or picture the server lacks is "gone". The
+server downscales covers itself (`w=`); keep thumbnails small, its host
+has two cores.
+
 ## Credentials
 
-None: no login, and the only source so far needs no network.
+The server's address and token come from a setup file (`common/SETUP.md`,
+`assets/wave-setup.json`), never from the build. This repository is
+public: don't commit a real address's token, a payload, or a capture
+taken with one. The token goes only to the server's origin (`Web`'s
+credentials). For the Actions emulator use `-e sample 1`.

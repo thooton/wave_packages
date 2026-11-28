@@ -23,19 +23,31 @@ public final class Failure extends IOException {
     }
 
     public final Kind kind;
+    /** The HTTP status that caused it, or 0 when it wasn't one. */
+    public final int status;
 
     public Failure(Kind kind, String message) {
+        this(kind, message, 0);
+    }
+
+    public Failure(Kind kind, String message, int status) {
         super(message);
         this.kind = kind;
+        this.status = status;
     }
 
     public static Failure of(Kind kind) {
+        return of(kind, 0);
+    }
+
+    /** As {@link #of(Kind)}, remembering the HTTP status behind it. */
+    public static Failure of(Kind kind, int status) {
         switch (kind) {
-            case NETWORK: return new Failure(kind, "No network, or the site couldn't be reached.");
-            case BLOCKED: return new Failure(kind, "The site turned the request away.");
-            case UNAVAILABLE: return new Failure(kind, "The site isn't working right now.");
-            case UNREADABLE: return new Failure(kind, "The site's page couldn't be read.");
-            default: return new Failure(kind, "The recipe isn't there any more.");
+            case NETWORK: return new Failure(kind, "No network, or the site couldn't be reached.", status);
+            case BLOCKED: return new Failure(kind, "The site turned the request away.", status);
+            case UNAVAILABLE: return new Failure(kind, "The site isn't working right now.", status);
+            case UNREADABLE: return new Failure(kind, "The site's page couldn't be read.", status);
+            default: return new Failure(kind, "The recipe isn't there any more.", status);
         }
     }
 

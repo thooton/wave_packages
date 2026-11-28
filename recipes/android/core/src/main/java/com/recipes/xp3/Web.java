@@ -73,9 +73,17 @@ public final class Web {
     };
 
     private final Transport transport;
+    /** Headers only the first address's own origin gets, such as a bearer token; never a redirect's target elsewhere. */
+    private final Map<String, String> credentials;
 
     public Web(Transport transport) {
+        this(transport, null);
+    }
+
+    public Web(Transport transport, Map<String, String> credentials) {
         this.transport = transport;
+        this.credentials = credentials == null ? new LinkedHashMap<String, String>()
+            : new LinkedHashMap<String, String>(credentials);
     }
 
     /** The body of the page at `uri`, as UTF-8 text, after any redirects; a Failure for anything but a 200 in the end. */
@@ -91,9 +99,14 @@ public final class Web {
         headers.put("Accept-Language", "en-US,en;q=0.8");
         URI at = check(uri);
         for (int hop = 0; ; hop++) {
+            Map<String, String> sent = headers;
+            if (!credentials.isEmpty() && sameOrigin(uri, at)) {
+                sent = new LinkedHashMap<String, String>(headers);
+                sent.putAll(credentials);
+            }
             Reply reply;
             try {
-                reply = transport.get(at, headers, TIMEOUT_MS);
+                reply = transport.get(at, sent, TIMEOUT_MS);
             } catch (Failure e) {
                 throw e;
             } catch (InterruptedException e) {
@@ -153,10 +166,22 @@ public final class Web {
 
     /** A status that isn't an answer, as a Failure. */
     static Failure failure(int status) {
-        if (status == 401 || status == 403 || status == 429) return Failure.of(Failure.Kind.BLOCKED);
-        if (status == 404 || status == 410) return Failure.of(Failure.Kind.GONE);
-        if (status >= 500) return Failure.of(Failure.Kind.UNAVAILABLE);
-        return new Failure(Failure.Kind.UNAVAILABLE, "The site answered HTTP " + status + ".");
+        if (status == 401 || status == 403 || status == 429) return Failure.of(Failure.Kind.BLOCKED, status);
+        if (status == 404 || status == 410) return Failure.of(Failure.Kind.GONE, status);
+        if (status >= 500) return Failure.of(Failure.Kind.UNAVAILABLE, status);
+        return new Failure(Failure.Kind.UNAVAILABLE, "The site answered HTTP " + status + ".", status);
+    }
+
+    /** The same scheme, host and port. */
+    static boolean sameOrigin(URI a, URI b) {
+        return String.valueOf(a.getScheme()).equalsIgnoreCase(String.valueOf(b.getScheme()))
+            && String.valueOf(a.getHost()).equalsIgnoreCase(String.valueOf(b.getHost()))
+            && port(a) == port(b);
+    }
+
+    private static int port(URI uri) {
+        if (uri.getPort() >= 0) return uri.getPort();
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
     /** Only https leaves the phone (plain http only to this machine, for the tests). */

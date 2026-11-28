@@ -33,7 +33,29 @@ public final class JsonLd {
 
     /** The page's first Recipe, as a Recipe with this id, source and page; null when the page has none. */
     public static Recipe recipe(String html, String id, String source, String url) {
-        Map<String, Object> node = find(html);
+        Recipe.Builder b = builder(find(html), id, source, url);
+        return b == null ? null : build(b);
+    }
+
+    /**
+     * The first Recipe in JSON-LD that is already parsed (a block, a list of
+     * blocks, an {@code @graph}), as a Builder the caller may still change;
+     * null when there is none.
+     */
+    public static Recipe.Builder parsed(Object blocks, String id, String source, String url) {
+        return builder(search(blocks, 0), id, source, url);
+    }
+
+    /** The builder made into a Recipe, or null if it can't be one. */
+    public static Recipe build(Recipe.Builder b) {
+        try {
+            return b.build();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static Recipe.Builder builder(Map<String, Object> node, String id, String source, String url) {
         if (node == null) return null;
         String title = plain(text(node.get("name")));
         if (title.length() == 0) title = plain(text(node.get("headline")));
@@ -65,11 +87,7 @@ public final class JsonLd {
             if (line.length() > 0) b.ingredients.add(line);
         }
         steps(node.get("recipeInstructions"), b.steps, 0);
-        try {
-            return b.build();
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return b;
     }
 
     // ---- Finding the Recipe -------------------------------------------------
