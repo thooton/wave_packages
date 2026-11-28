@@ -11,10 +11,12 @@ It only reads. Nothing is saved or edited: there is no cookbook, no
 favourites, no notes. A recipe opened lately is kept in memory while the
 app runs, so going back to it is instant; nothing is written to storage.
 
-The recipes come from a **source** (`Source` in `:core`). Version 1.1.0
-ships one made-up source, **Sample**, of fifteen invented recipes, so the
-app can be built and tried without the network. A real site is plugged in
-later in `Sources.standard()` (see AGENTS.md).
+The recipes come from a **source** (`Source` in `:core`). From 1.2.0 it
+is **NYT Cooking through the recipe server** (`Server`): nytserve, from
+the nytcook project, which keeps a store of NYT Cooking pages and their
+photos. Everything comes from that server; the phone never asks NYT for
+a page or a picture. The made-up **Sample** source stays for trying the
+screens without a setup (see Sample).
 
 Recipes 1.0.0 was a recipe box that kept recipes in `files/recipes.json`.
 1.1.0 no longer reads that file, and leaves it where it is.
@@ -27,7 +29,9 @@ Recipes 1.0.0 was a recipe box that kept recipes in `files/recipes.json`.
 - No touch-first controls, AndroidX, Material or third-party libraries.
 - No saving, editing, accounts, sync, meal planning, shopping lists or
   timers without the user asking.
-- No INTERNET permission until a real source is plugged in.
+- No request to any host but the recipe server: not NYT's pages, not the
+  photo addresses its JSON-LD names. No cleartext.
+- No login, token or address built into the APK.
 
 ## Look
 
@@ -76,13 +80,31 @@ ringed in ink while it has the keys.
   red **Try again** pill (ringed in ink when focused) unless trying again
   can't help.
 - **Menu**: New search (clears the box and goes back to the ideas), once
-  there is something to clear.
+  there is something to clear; Setup (the setup screen), always but in the
+  sample mode.
 - **Back**: from the results to the box; from the box, out.
 
 The failure reasons, from `Failure`: "No network, or the site couldn't
 be reached." / "The site turned the request away." / "The site isn't
 working right now." / "The site's page couldn't be read." / "The recipe
-isn't there any more." (no Try again for the last).
+isn't there any more." (no Try again for the last). A token the server
+refuses (401): "The recipe server didn't accept the token. Check the
+setup."
+
+## Setup
+
+The shared setup screen (`common/SETUP.md`), with no command center
+(`assets/wave-setup.json`). Two settings, both required: **Recipe
+server**, the https address nytserve answers under (the part before
+`/api`; a trailing `/` or `/api` is fine), and **Server token**, its
+bearer token (secret, shown as "set"). Payload:
+
+```json
+{"wave": 1, "app": "recipes", "settings": {"server": "https://...", "token": "..."}}
+```
+
+With no setup the app opens on the setup screen. A setup imported again
+or signed out starts the app over, forgetting the recipes kept in memory.
 
 ## The recipe (second screen)
 
@@ -122,6 +144,22 @@ Ticks and servings last while the page is open.
 
 ## Sources
 
+- `Server` (key `nyt`, name "NYT Cooking"): nytserve's API, every request
+  with `Authorization: Bearer <token>`:
+  - search: `GET /api/search?kind=recipe&limit=10&offset=<page*10>&q=<query>`;
+    ten a page, more while `offset + listed < total`. A result needs a
+    title and a `https://cooking.nytimes.com/recipes/...` address; its id
+    is `nyt:` and that path. Time, rating and count come with it; a
+    result with an `image` gets the thumbnail.
+  - recipe: `GET /api/page?url=<the recipe's address>`, the stored page's
+    header; its `ld` blocks are read as JSON-LD (`JsonLd`). Not in the
+    store (404), a stored fetch error, or not a recipe: gone. No Recipe
+    in the blocks: unreadable. The page is the canonical address.
+  - pictures: `GET /api/image?url=...&w=<width>`, named `nyt:<width>:<path>`:
+    120 wide for a result, 240 for the recipe's photo, which it has when
+    the header's `image_len` is above 0. The JSON-LD's own photo address
+    is never used.
+
 - `Source`: a key (lower-case letters and digits, the prefix of every id
   and picture it names, e.g. "sample:curry"), a name, `search(query,
   page)` giving `Results` (hits, and whether there are more), `recipe(id)`
@@ -132,7 +170,8 @@ Ticks and servings last while the page is open.
   only when all fail is the first failure shown. Recipes and pictures go
   to the source whose key starts their name.
 - `Web` fetches a page or a picture (https only; a mobile browser's
-  User-Agent; up to four redirects; 30 seconds; pages cut at 4 MB,
+  User-Agent; up to four redirects, with credentials such as the bearer
+  token sent only to the first address's own origin; 30 seconds; pages cut at 4 MB,
   pictures refused past 1.5 MB or if not JPEG, PNG, GIF or WebP) and
   turns statuses into `Failure`s: 401, 403, 429 turned away; 404, 410
   gone; anything else not 200 unavailable.
@@ -143,6 +182,9 @@ Ticks and servings last while the page is open.
 
 ## Sample
 
+`am start -n com.recipes.xp3/.MainActivity -e sample 1` searches the
+samples instead of the server, with no setup and no network, and has no
+Setup in its menu; for the emulator, which must never see a real token.
 Fifteen invented recipes with public-domain (CC0) photos (`PHOTOS.md`);
 Garlic Butter Green Beans have no photo and Overnight Oats name one that
 doesn't exist, as some recipes on a site will. A search matches when

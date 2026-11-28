@@ -20,6 +20,8 @@ public final class SelfTest {
         check.run("json-ld", () -> jsonLd(check));
         check.run("json-ld fields", () -> jsonLdFields(check));
         check.run("web", () -> web(check));
+        check.run("server", () -> server(check));
+        check.run("credentials", () -> credentials(check));
         check.run("combined", () -> combined(check));
         check.run("sample", () -> sample(check));
         check.run("images", () -> images(check));
@@ -292,6 +294,131 @@ public final class SelfTest {
         }
     }
 
+    // ---- The recipe server ----------------------------------------------------
+
+    static final String TOKEN = "test-token-0123456789";
+
+    /** nytserve's answers, as far as the app reads them. */
+    private static TestServer.Reply nytserve(TestServer.Request request) {
+        if (!("Bearer " + TOKEN).equals(request.header("Authorization"))) return TestServer.Reply.of(401, "text/plain", "unauthorized");
+        String path = request.path;
+        String salmon = "https%3A%2F%2Fcooking.nytimes.com%2Frecipes%2F1025510-sticky-miso-salmon-bowl";
+        if (path.startsWith("/r/api/search?")) {
+            if (path.contains("q=down")) return TestServer.Reply.of(503, "text/plain", "");
+            if (path.contains("q=garbled")) return TestServer.Reply.json("<html>");
+            if (path.contains("q=nothing")) return TestServer.Reply.json("{\"total\":0,\"results\":[]}");
+            if (path.contains("offset=10")) {
+                return TestServer.Reply.json("{\"total\":11,\"results\":[{\"url\":\"https://cooking.nytimes.com/recipes/2-last\",\"kind\":\"recipe\",\"title\":\"Last\"}]}");
+            }
+            StringBuilder out = new StringBuilder("{\"total\":11,\"results\":[");
+            out.append("{\"url\":\"https://cooking.nytimes.com/recipes/1025510-sticky-miso-salmon-bowl\",\"kind\":\"recipe\",")
+                .append("\"title\":\"Sticky Miso Salmon Bowl\",\"author\":\"Andy Baraghani\",\"total_time\":\"35 min\",")
+                .append("\"yield\":\"4 servings\",\"rating\":5,\"ratings\":16261,\"image\":\"image?url=").append(salmon).append("\"}");
+            out.append(",{\"url\":\"https://cooking.nytimes.com/recipes/3-no-title\",\"kind\":\"recipe\",\"title\":\"\"}");
+            out.append(",{\"url\":\"https://elsewhere.example/recipes/4-x\",\"kind\":\"recipe\",\"title\":\"Elsewhere\"}");
+            for (int i = 0; i < 7; i++) {
+                out.append(",{\"url\":\"https://cooking.nytimes.com/recipes/").append(10 + i).append("-r\",\"kind\":\"recipe\",\"title\":\"R &amp; ").append(i).append("\"}");
+            }
+            return TestServer.Reply.json(out.append("]}").toString());
+        }
+        if (path.equals("/r/api/page?url=" + salmon)) {
+            return TestServer.Reply.json("{\"type\":\"recipe\",\"url\":\"https://cooking.nytimes.com/recipes/1025510-sticky-miso-salmon-bowl\","
+                + "\"status\":200,\"ld\":[{\"@context\":\"https://schema.org\",\"@type\":\"Recipe\",\"name\":\"Sticky Miso Salmon Bowl\","
+                + "\"url\":\"//cooking.nytimes.com/recipes/1025510-sticky-miso-salmon-bowl\","
+                + "\"author\":{\"@type\":\"Person\",\"name\":\"Andy Baraghani\"},\"recipeYield\":\"4 servings\",\"totalTime\":\"PT35M\","
+                + "\"aggregateRating\":{\"ratingCount\":16261,\"ratingValue\":5},"
+                + "\"image\":[{\"@type\":\"ImageObject\",\"contentUrl\":\"https://static01.nyt.com/images/salmon.jpg\"}],"
+                + "\"recipeIngredient\":[\"2 cups sushi rice\",\"3 tablespoons white miso\"],"
+                + "\"recipeInstructions\":[{\"@type\":\"HowToStep\",\"text\":\"Rinse the rice.\"},{\"@type\":\"HowToStep\",\"text\":\"Broil.\"}]},"
+                + "{\"@type\":\"WebPage\",\"name\":\"Sticky Miso Salmon Bowl\"}],\"image_len\":1234}");
+        }
+        if (path.startsWith("/r/api/page?url=https%3A%2F%2Fcooking.nytimes.com%2Frecipes%2F5-failed")) {
+            return TestServer.Reply.json("{\"type\":\"recipe\",\"url\":\"x\",\"error\":\"HTTP 403\",\"image_len\":0}");
+        }
+        if (path.startsWith("/r/api/page?url=https%3A%2F%2Fcooking.nytimes.com%2Frecipes%2F6-no-ld")) {
+            return TestServer.Reply.json("{\"type\":\"recipe\",\"url\":\"x\",\"ld\":[],\"image_len\":0}");
+        }
+        if (path.equals("/r/api/image?url=" + salmon + "&w=120") || path.equals("/r/api/image?url=" + salmon + "&w=240")) {
+            return TestServer.Reply.of(200, "image/jpeg", "GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;");
+        }
+        return TestServer.Reply.of(404, "text/plain", "not in the store");
+    }
+
+    private static void server(Check check) throws Exception {
+        try (TestServer server = new TestServer(SelfTest::nytserve)) {
+            String base = server.uri("/r/").toString();
+            Server nyt = new Server(base, TOKEN, Web.NETWORK);
+            check.same("key", "nyt", nyt.key());
+            Results first = nyt.search("miso salmon", 0);
+            check.same("untitled and foreign dropped", 8, first.hits.size());
+            check.ok("more pages", first.more);
+            Hit salmon = first.hits.get(0);
+            check.same("id", "nyt:recipes/1025510-sticky-miso-salmon-bowl", salmon.id);
+            check.same("meta", "\u2605 5.0 (16,261) \u00b7 35 min \u00b7 NYT Cooking", salmon.meta());
+            check.same("thumbnail from the server", "nyt:120:recipes/1025510-sticky-miso-salmon-bowl", salmon.image);
+            check.same("no image, no picture", "", first.hits.get(1).image);
+            check.same("entities in titles", "R & 0", first.hits.get(1).title);
+            Results last = nyt.search("miso salmon", 1);
+            check.same("second page", "nyt:recipes/2-last", last.hits.get(0).id);
+            check.ok("ends at the total", !last.more);
+            Results none = nyt.search("nothing", 0);
+            check.ok("nothing found", none.hits.isEmpty() && !none.more);
+            boolean asked = false;
+            for (TestServer.Request seen : server.seen) {
+                if (seen.path.contains("q=miso+salmon") && seen.path.contains("kind=recipe") && seen.path.contains("limit=10")) asked = true;
+            }
+            check.ok("query sent", asked);
+
+            Recipe r = nyt.recipe(salmon.id);
+            check.same("title", "Sticky Miso Salmon Bowl", r.title);
+            check.same("author", "Andy Baraghani", r.author);
+            check.same("serves", 4, r.serves);
+            check.same("time", "35 min", r.time);
+            check.same("ingredients", Arrays.asList("2 cups sushi rice", "3 tablespoons white miso"), r.ingredients);
+            check.same("steps", Arrays.asList("Rinse the rice.", "Broil."), r.steps);
+            check.same("page", "https://cooking.nytimes.com/recipes/1025510-sticky-miso-salmon-bowl", r.url);
+            check.same("photo from the server, not NYT", "nyt:240:recipes/1025510-sticky-miso-salmon-bowl", r.image);
+            check.same("photo", 'G', (char) nyt.image(r.image)[0]);
+            check.same("thumbnail", 'G', (char) nyt.image(salmon.image)[0]);
+            check.fails("odd picture", "isn't there", () -> nyt.image("nyt:abc:recipes/1-x"));
+            check.fails("climbing out", "isn't there", () -> nyt.image("nyt:120:recipes/../../etc"));
+            check.fails("not in the store", "isn't there", () -> nyt.recipe("nyt:recipes/9-missing"));
+            check.fails("failed fetch", "isn't there", () -> nyt.recipe("nyt:recipes/5-failed"));
+            check.fails("no recipe on the page", "couldn't be read", () -> nyt.recipe("nyt:recipes/6-no-ld"));
+            check.fails("not a recipe id", "isn't there", () -> nyt.recipe("nyt:collections/1-x"));
+            check.same("down", Failure.Kind.UNAVAILABLE, searchKind(nyt, "down"));
+            check.same("garbled", Failure.Kind.UNREADABLE, searchKind(nyt, "garbled"));
+            for (TestServer.Request seen : server.seen) {
+                check.ok("never to NYT " + seen.path, !seen.path.contains("static01"));
+            }
+
+            Server wrong = new Server(base, "wrong-token-0123456789", Web.NETWORK);
+            check.fails("wrong token", "didn't accept the token", () -> wrong.search("miso", 0));
+            check.same("api suffix", "nyt:recipes/2-last", new Server(base + "api/", TOKEN, Web.NETWORK).search("x", 1).hits.get(0).id);
+        }
+        check.fails("plain http", "isn't an https address", () -> new Server("http://r.example", TOKEN, Web.NETWORK));
+        check.fails("no token", "needs a token", () -> new Server("https://r.example", " ", Web.NETWORK));
+        check.same("path", "recipes/1-x", Server.path("https://cooking.nytimes.com/recipes/1-x/?utm=1#top"));
+        check.same("not a recipe", null, Server.path("https://cooking.nytimes.com/collections/1-x"));
+        check.same("not NYT", null, Server.path("https://example.com/recipes/1-x"));
+    }
+
+    private static void credentials(Check check) throws Exception {
+        final List<String> auth = java.util.Collections.synchronizedList(new ArrayList<String>());
+        try (TestServer other = new TestServer(request -> {
+            auth.add("other:" + request.header("Authorization"));
+            return TestServer.Reply.json("{}");
+        }); TestServer home = new TestServer(request -> {
+            auth.add("home:" + request.header("Authorization"));
+            if (request.path.equals("/away")) return TestServer.Reply.of(302, "text/plain", "").header("Location: " + other.uri("/x"));
+            return TestServer.Reply.json("{}");
+        })) {
+            Web web = new Web(Web.NETWORK, java.util.Collections.singletonMap("Authorization", "Bearer s3cret"));
+            web.json(home.uri("/away"));
+            check.same("token only at home", Arrays.asList("home:Bearer s3cret", "other:"), auth);
+        }
+    }
+
     // ---- Combining sources ----------------------------------------------------
 
     /** A source with set pages of hits named key:n, or a failure for the pages given. */
@@ -463,6 +590,7 @@ public final class SelfTest {
         Recipe cookies = sample.recipe("sample:cookies");
         check.same("cookies have no servings", 0, cookies.serves);
         check.same("cookies make", "Makes 24 cookies", cookies.yield);
-        check.same("through Sources", "Sample", Sources.standard().name());
+        check.same("through Sources", "Sample", Sources.sample().name());
+        check.same("standard is NYT Cooking", "NYT Cooking", Sources.standard("https://r.example/recipes", "0123456789abcdef").name());
     }
 }

@@ -95,7 +95,7 @@ public final class RecipeActivity extends Screen {
             return true;
         });
 
-        Recipe cached = Backend.get().cached(id);
+        Recipe cached = Backend.get(this).cached(id);
         if (cached != null) show(cached);
         else load();
     }
@@ -111,7 +111,7 @@ public final class RecipeActivity extends Screen {
     private void load() {
         final int ticket = ++generation;
         Ui.fill(content, waiting(title != null ? title : "Opening the recipe"));
-        final Source source = Backend.get().source();
+        final Source source = Backend.get(this).source();
         running = worker.submit(() -> {
             Recipe found = null;
             Failure failure = null;
@@ -130,7 +130,7 @@ public final class RecipeActivity extends Screen {
                 if (problem != null) {
                     showFailure(problem);
                 } else {
-                    Backend.get().keep(answer);
+                    Backend.get(this).keep(answer);
                     show(answer);
                 }
             });

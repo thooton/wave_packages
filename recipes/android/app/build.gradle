@@ -4,15 +4,16 @@ plugins {
 
 apply from: rootProject.file("gradle/app.gradle")
 
-// No login, and no network yet: the only source is the made-up samples.
+// No login is built in: the recipe server's address and token are imported
+// on the phone from a setup file (common/ui's Setup).
 
 android {
     namespace "com.recipes.xp3"
 
     defaultConfig {
         applicationId "com.recipes.xp3"
-        versionCode 2
-        versionName "1.1.0"
+        versionCode 3
+        versionName "1.2.0"
     }
 }
 
