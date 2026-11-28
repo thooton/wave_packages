@@ -2,167 +2,153 @@
 
 ## Purpose
 
-A recipe box for the Sonim XP3 (240x320, d-pad, soft keys, T9 keypad),
-driven with keys, never touch. It is for keeping the recipes you cook,
-finding one quickly, and cooking from it with the phone propped on the
-counter: the amounts scaled to the people at the table, and your place in
-the recipe kept by ticking things off.
+A recipe finder for the Sonim XP3 (240x320, d-pad, soft keys, T9 keypad),
+driven with keys, never touch. Search a recipe source, open a recipe, and
+cook from it with the phone propped on the counter: the amounts scaled to
+the people at the table, and your place kept by ticking things off.
 
-It stays offline, private and quick. Not wanted without the user asking:
-network of any kind (web import, sync, accounts), photos, meal planning,
-shopping lists, timers, ratings, categories or tags.
+It only reads. Nothing is saved or edited: there is no cookbook, no
+favourites, no notes. A recipe opened lately is kept in memory while the
+app runs, so going back to it is instant; nothing is written to storage.
+
+The recipes come from a **source** (`Source` in `:core`). Version 1.1.0
+ships one made-up source, **Sample**, of fifteen invented recipes, so the
+app can be built and tried without the network. A real site is plugged in
+later in `Sources.standard()` (see AGENTS.md).
+
+Recipes 1.0.0 was a recipe box that kept recipes in `files/recipes.json`.
+1.1.0 no longer reads that file, and leaves it where it is.
 
 ## Not wanted
 
-- No INTERNET permission.
 - No header naming the app, no counters for their own sake (DESIGN.md
   rule 8).
-- No text telling the user how to use the app (rule 7). "One per line" in
-  the Ingredients and Steps fields is their format, which rule 7 allows.
+- No text telling the user how to use the app (rule 7).
 - No touch-first controls, AndroidX, Material or third-party libraries.
-
-## The list (first screen)
-
-On the dark terracotta header, a search box (hint "Search"). Under it,
-every recipe matching the search, in title order (ignoring case and
-accents), each a row with its title in Medium (at most two lines, then
-"…") and under it, muted, "Serves 4 · 25 min" (either half alone
-when the other is not given; nothing when neither is).
-
-- On launch the highlight is on the first recipe, and the search box is
-  empty.
-- **Up / Down** move between recipes; Up from the first goes to the search
-  box, Down from it to the list.
-- **OK** on a recipe opens it.
-- **Typing** in the search box filters at once: a recipe matches when every
-  word typed is in its title or one of its ingredients, ignoring case and
-  accents. OK (on its press) or the keyboard's Search moves to the results.
-- With no recipes at all: "No recipes yet" and a **New recipe** button,
-  which has the focus.
-- With a search that matches nothing: "No matching recipes"; the focus
-  stays in the search box.
-- **Menu** (on its release) opens a popup over the highlighted row: New
-  recipe; with a recipe highlighted, Edit and Delete; with a search typed,
-  Clear search.
-- **Delete** asks "Delete “Title”?" with Cancel (focused) and Delete.
-  The highlight goes to the next recipe, else the one before.
-- **New recipe** with 1000 recipes shows the toast "The cookbook is full"
-  instead of opening the editor.
-- After saving a new or edited recipe the list highlights it, clearing the
-  search if the search would hide it.
-- **Back** clears a typed search; with none, it leaves the app.
-
-## A recipe
-
-One page on white that Up and Down move through, row by row (a row taller
-than the screen scrolls within itself). The screen stays on while it is
-open.
-
-1. **Head** (highlighted on opening): the title at 16sp Medium, the time
-   muted under it if given, then "‹  Serves 4  ›" with the arrows in
-   the accent. A recipe with no servings says "Amounts as written", or
-   "Amounts ×2" and so on once changed.
-2. **Ingredients** heading, then each ingredient after a muted bullet.
-3. **Steps** heading, then each step after its number in the accent.
-4. **Notes** heading and the notes, when there are any.
-
-A heading is left out with nothing under it, and is never highlighted.
-
-- **Left / Right**, anywhere on the page: one serving fewer or more, from 1
-  to 99. Each ingredient's leading amount is scaled to match (see Scaling)
-  and, while it differs from the recipe, shown in the accent, as is the
-  servings label.
-- **OK** on an ingredient ticks it off: a green tick replaces the bullet and
-  the line turns muted and struck through. On a step: a green tick replaces
-  its number and the text turns muted. OK again undoes it. OK on the head
-  or the notes does nothing.
-- Ticks and the servings last while the recipe is open (and through an
-  edit that changes nothing); they are not saved. Editing the recipe's
-  lines clears the ticks; changing its servings resets the servings.
-- **Menu**: Edit; "Back to serves 4" (or "Amounts as written") when the
-  servings were changed; Clear ticks when anything is ticked; Delete,
-  which asks as on the list and returns to it.
-- **Back** returns to the list.
-
-## Scaling
-
-Only an amount at the very start of an ingredient is scaled; the rest of
-the line is kept as written. Amounts read: whole numbers, decimals with a
-point or comma, fractions ("1/2"), mixed numbers ("1 1/2"), fraction
-glyphs ("½", "1½", "1 ½"), and ranges of two of those joined by "-",
-"–" or "to". Results:
-
-- An amount written as a whole number of 10 or more (grams, millilitres)
-  stays whole when the result is 10 or more, else gets one decimal:
-  "200 g" ×1.5 is "300 g", "75 g" ÷8 is "9.4 g".
-- A decimal stays a decimal, with the same separator, to two places (one
-  from 10 up): "0,75 kg" ÷2 is "0,38 kg".
-- Anything else becomes a whole number or the nearest of ½ ¼ ¾ ⅓ ⅔ ⅛
-  ⅜ ⅝ ⅞ within 0.04, after any whole number ("1½"); otherwise a short
-  decimal. From 20 up, a whole number.
-- Lines starting with words ("A pinch of salt", "Salt and pepper") and
-  "1/0" are left alone. At the recipe's own servings every line is shown
-  exactly as written.
-
-## The editor
-
-A header "New recipe" or "Edit recipe", then a form: Title; Serves (digits)
-beside Time (free text); Ingredients and Steps
-("One per line"); Notes; and a full-width **Save** button. Fields are soft
-pills that turn white with the accent outline while they take the keys.
-
-- The focus starts in Title. Down and Up move between fields (within a
-  multi-line field, between its lines first). OK in Title, Serves or Time
-  moves to the next field; in Ingredients, Steps or Notes it starts a new
-  line.
-- **Save** is greyed out and does nothing while the title is blank. Saving
-  checks the recipe and, if it can't be kept, shows why as a toast and
-  stays: "Serves must be a number from 1 to 99", "A line can be at most 500
-  characters", "A recipe can have at most 100 ingredients" (or steps), "The
-  cookbook is full".
-- What is saved: the title, serves and time each made one line (surrounding
-  spaces trimmed, runs of whitespace one space); ingredients and steps one
-  per non-blank line, without a leading bullet ("-", "*", "•"), and steps
-  without a leading "1.", "2)" or "Step 3:" since the page numbers them;
-  notes trimmed. Limits: title 120 characters, time 40, notes 4000.
-- **Menu**: Save (while it can), and "Discard changes" (or "Close" with
-  nothing changed).
-- **Back** with nothing changed leaves at once. With changes it asks
-  "Discard changes?" with Keep editing (focused) and Discard.
-
-## Behaviour
-
-- **Data**: one file, `recipes.json`, in the app's private storage:
-  `{"version":1,"recipes":[{"id","title","serves","time","ingredients":[],
-  "steps":[],"notes"}]}`. Nothing goes on the SD card; Android backup is on.
-- **First launch**: three starter recipes (Banana bread, Pancakes, Tomato
-  pasta), saved at once, so deleting them is for good.
-- **Saving**: every change is saved at once, in order, on a background
-  thread, by writing a temporary file and renaming it, so a killed app or a
-  pulled battery keeps either the new cookbook or the previous one.
-- **Bad data**: a recipe in the file that can't be read (no id, blank title)
-  is skipped; the rest load. Servings out of range read as none. A file that
-  can't be read at all opens as an empty cookbook and is kept aside as
-  `recipes.json.bad`; the starters are not added over it. At most 1000
-  recipes load.
-- **Errors**: a failed save is silent; the recipes stay in memory and the
-  next change tries again.
-- **Network and permissions**: none. No notifications.
-- **Orientation**: portrait only; keyboard and orientation changes don't
-  recreate a screen, so the editor keeps what was typed.
+- No saving, editing, accounts, sync, meal planning, shopping lists or
+  timers without the user asking.
+- No INTERNET permission until a real source is plugged in.
 
 ## Look
 
-The family look in a terracotta hue: header and status bar `#3A1C12`, dim
-header text `#E3C2B5`, accent `#A3402A` on a `#FBEDE8` wash, text `#201A18`,
-muted `#6E5C56`, the family's green `#1E7B34` for ticks. Rows use the family
-focus card; the list has the family's inset hairlines. The icon is a white
-pot with a terracotta lid and rising steam on the header's brown.
+Its own look, not the family's hue: ink on white and cream, with one red.
+The red means one of three things: where the d-pad is, what is ticked
+off, and an amount the servings changed.
 
-## Open questions
+- Type: Newsreader Light (serif) for recipe titles, the page's
+  description and the empty and failed states; Libre Franklin for
+  everything read at a glance; Zilla Slab Bold in spaced capitals for
+  section labels ("IDEAS", "INGREDIENTS", "STEP 2"). All under the SIL
+  Open Font License (`OFL.txt`).
+- Sizes are a step above the family's, for reading at arm's length:
+  recipe title 25sp, result titles, ingredients and steps 14.5 to 15sp,
+  grey lines 12.5sp.
+- Focus: a warm tint (`#F3EEE4`) with a 3dp red rule down the left edge.
+  On an idea tile, a red ring and the tile's word on a red pill.
+- Status bar near-black (`#1B1A18`).
 
-1. Should ticks and the chosen servings survive leaving the recipe (for a
-   long bake with the phone used for something else meanwhile)?
-2. Should a line whose amount comes later ("Flour, 200 g") be scaled too?
-3. Should there be a way to share a recipe (as text over SMS), given the
-   app has no network?
+## The search (first screen)
+
+On cream, a white search box with a magnifier (hint "Search recipes"),
+ringed in ink while it has the keys.
+
+- **Before any search**: "IDEAS" in the slab, over two columns of photo
+  tiles, each with its word on a white pill across its bottom edge:
+  Chicken, Pasta, Baking, Soup, Eggs, Vegetarian. OK on one searches for
+  its word.
+- **OK** (on its press) or the keyboard's Search runs the search; **Down**
+  from the box goes into what is under it.
+- **Searching**: a small red spinner over "Searching". Back stops it and
+  puts back what was there.
+- **Results**: rows on white with hairline rules. Each has the recipe's
+  photo (60dp square, rounded; an empty square if there is none or it
+  doesn't come), the title in bold (at most two lines), and under it in
+  grey five stars (as many in ink as the rating earns, to the nearest
+  whole, the rest faint), the number of ratings, and the time, joined by
+  " · ". Unknown parts are left out. With more than one source, the
+  site's name follows.
+- **More results**: moving onto the last row fetches the next page; a
+  "Loading more" row shows it coming. If it fails, "Couldn't load more"
+  in red with why under it; OK on that row tries again.
+- **Nothing found**: "No recipes found" in the serif; the box keeps the
+  focus.
+- **Failed**: "Couldn't search" in the serif, the reason in grey, and a
+  red **Try again** pill (ringed in ink when focused) unless trying again
+  can't help.
+- **Menu**: New search (clears the box and goes back to the ideas), once
+  there is something to clear.
+- **Back**: from the results to the box; from the box, out.
+
+The failure reasons, from `Failure`: "No network, or the site couldn't
+be reached." / "The site turned the request away." / "The site isn't
+working right now." / "The site's page couldn't be read." / "The recipe
+isn't there any more." (no Try again for the last).
+
+## The recipe (second screen)
+
+While it comes: the spinner over the result's title. If it fails:
+"Couldn't open the recipe", the reason, and Try again.
+
+One page that Up and Down move through, row by row, the screen kept on:
+
+1. **The photo** across the top, 150dp high, cropped to fill. If there
+   is none, or it doesn't come, the page starts at the title.
+2. **The head** (one focus stop, the red rule starting under the photo):
+   the title in the serif at 25sp; "By" and the author in bold; then a
+   small table, names in bold: **Time** ("40 minutes", "2 hours"),
+   **Rating** (stars and "(1,284)"), **Yield** ("‹ 6 servings ›", the
+   chevrons red). A recipe that doesn't say how many it serves shows
+   what it makes as Yield and a **Scale** line instead ("‹ as written ›",
+   then "×2" and so on).
+3. **The description**, in the serif, if there is one.
+4. **INGREDIENTS**, underlined in ink over a hairline, then one row per
+   ingredient: a tick ring, then the line with its leading amount and
+   unit in bold. Scaled amounts turn red.
+5. **PREPARATION**, then one row per step: "STEP 2" in the slab,
+   underlined, and the step in Libre Franklin Medium.
+6. **The credit**, on cream: "From" and the source in bold, and "Recipe
+   by" and the author.
+
+- **Left / Right** anywhere on the page: fewer or more servings (1 to 99);
+  the amounts follow (Quantity scaling). Changed servings turn red.
+- **OK** on an ingredient: ticks it (a red disc with a white check, the
+  line greyed) or back. On a step: marks it done ("STEP 2 ✓" in red, the
+  step greyed) or back.
+- **Menu**: "Back to 6 servings" (or "Amounts as written") once scaled,
+  and "Clear ticks" once anything is ticked. Nothing when neither applies.
+- **Back**: to the results, where they were.
+
+Ticks and servings last while the page is open.
+
+## Sources
+
+- `Source`: a key (lower-case letters and digits, the prefix of every id
+  and picture it names, e.g. "sample:curry"), a name, `search(query,
+  page)` giving `Results` (hits, and whether there are more), `recipe(id)`
+  and `image(ref)` (a picture's bytes). Calls block and run off the main
+  thread.
+- `Combined` merges several sources: page n interleaves page n of each,
+  without repeats; a failing source is skipped while the others answer;
+  only when all fail is the first failure shown. Recipes and pictures go
+  to the source whose key starts their name.
+- `Web` fetches a page or a picture (https only; a mobile browser's
+  User-Agent; up to four redirects; 30 seconds; pages cut at 4 MB,
+  pictures refused past 1.5 MB or if not JPEG, PNG, GIF or WebP) and
+  turns statuses into `Failure`s: 401, 403, 429 turned away; 404, 410
+  gone; anything else not 200 unavailable.
+- `JsonLd` reads a recipe from a page's schema.org JSON-LD: title,
+  author, description, picture (the first https one), yield, time, rating,
+  ingredients (decimal amounts such as "0.33333334 cup" tidied to "⅓
+  cup") and steps (including sectioned ones).
+
+## Sample
+
+Fifteen invented recipes with public-domain (CC0) photos (`PHOTOS.md`);
+Garlic Butter Green Beans have no photo and Overnight Oats name one that
+doesn't exist, as some recipes on a site will. A search matches when
+every word is in the title, description or an ingredient; results are
+ordered by number of ratings, eight a page, after a 0.7 second delay
+(pictures 0.35 seconds). Words that try the screens: "offline",
+"blocked", "down", "garbled" (each failure), "nothing" (no results),
+"all" (every recipe), "many" (30 results over four pages), "flaky" (the
+second page fails), "souffle" (a result whose recipe has gone).

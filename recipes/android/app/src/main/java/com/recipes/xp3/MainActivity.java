@@ -1,126 +1,143 @@
 package com.recipes.xp3;
 
 import android.content.Intent;
+import android.graphics.Outline;
 import android.os.Bundle;
-import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
-import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.inputmethod.EditorInfo;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.TextView;
 
-import com.xp3.common.ui.Family;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+
 import com.xp3.common.ui.Ui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 
 /**
- * The cookbook: a search box on the header's colour, and under it every
- * recipe that matches, in title order. OK opens a recipe; Menu has New
- * recipe, and Edit and Delete for the highlighted one.
+ * The search: a box on cream, and under it ideas to start from until the
+ * first search, then the recipes the source finds, a page at a time. OK in
+ * the box searches; OK on an idea searches for it; OK on a result opens
+ * it. Moving onto the last result fetches the next page.
  */
 public final class MainActivity extends Screen {
 
-    private static final int EDIT = 1;
+    /** The ideas under the box before a search: a word to search for, and a picture of it. */
+    private static final String[] IDEAS = {"Chicken", "Pasta", "Baking", "Soup", "Eggs", "Vegetarian"};
+    private static final int[] IDEA_PICTURES = {
+        R.drawable.idea_chicken, R.drawable.idea_pasta, R.drawable.idea_baking,
+        R.drawable.idea_soup, R.drawable.idea_eggs, R.drawable.idea_vegetarian,
+    };
 
-    private Backend backend;
+    private final ExecutorService worker = Ui.worker("recipes-search");
+    private Future<?> running;
+    /** Bumped by every search, page and cancel, so a late answer to an old one is dropped. */
+    private int generation;
+
+    private Source source;
+    private boolean severalSources;
     private EditText field;
     private FrameLayout content;
+    private View ideas;
+    private GridView grid;
     private ListView list;
-    private final List<Recipe> shown = new ArrayList<Recipe>();
-    private final RecipeAdapter adapter = new RecipeAdapter();
-    /** A recipe to highlight when the list is next shown: one just saved. */
-    private String pendingId;
+    private final ResultAdapter adapter = new ResultAdapter();
+
+    /** What is on the list, and the query it is for (null before any search). */
+    private final List<Hit> hits = new ArrayList<Hit>();
+    private String shownQuery;
+    private int nextPage;
+    private boolean more;
+    /** The next page is on its way. */
+    private boolean loadingMore;
+    /** Why the next page didn't come, while that is the last thing on the list. */
+    private Failure moreFailed;
+    /** A first page is on its way (as opposed to a next one). */
+    private boolean searching;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        backend = Backend.get(this);
+        source = Backend.get().source();
+        severalSources = source instanceof Combined && ((Combined) source).sources().size() > 1;
         build();
-        refresh(null);
-        if (!shown.isEmpty()) list.requestFocus();
+        showBlank();
     }
 
     @Override
-    protected void onResume() {
-        super.onResume();
-        String keep = pendingId != null ? pendingId : selectedId();
-        pendingId = null;
-        refresh(keep);
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != EDIT || result != RESULT_OK || data == null) return;
-        pendingId = data.getStringExtra(EditActivity.EXTRA_ID);
-        Recipe saved = backend.cookbook().get(pendingId);
-        // A new recipe the search would hide: show everything, with it highlighted.
-        if (saved != null && !saved.matches(query())) field.setText("");
-        list.requestFocus();
+    protected void onDestroy() {
+        cancel();
+        worker.shutdownNow();
+        super.onDestroy();
     }
 
     // ---- The screen ---------------------------------------------------------
 
     private void build() {
         LinearLayout root = vertical();
-        root.setBackgroundColor(color(R.color.row));
+        root.setBackgroundColor(color(R.color.cream));
 
-        LinearLayout bar = vertical();
-        bar.setBackgroundColor(color(R.color.primary));
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        FrameLayout bar = new FrameLayout(this);
+        bar.setBackgroundColor(color(R.color.cream));
+        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
         field = new EditText(this);
         field.setId(View.generateViewId());
-        field.setBackgroundResource(com.xp3.common.ui.R.drawable.family_field);
-        field.setPadding(dp(10), dp(7), dp(10), dp(7));
-        field.setMinHeight(dp(30));
-        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        field.setTextColor(color(R.color.text));
-        field.setHintTextColor(color(R.color.text_muted));
-        field.setHint("Search");
+        field.setBackground(searchBox());
+        field.setElevation(dp(2));
+        field.setPadding(dp(10), 0, dp(10), 0);
+        field.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
+        field.setCompoundDrawablePadding(dp(8));
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, Look.BODY);
+        field.setTypeface(look.sans);
+        field.setTextColor(color(R.color.ink));
+        field.setHintTextColor(color(R.color.faint));
+        field.setHint("Search recipes");
         field.setIncludeFontPadding(false);
         field.setSingleLine(true);
+        field.setGravity(Gravity.CENTER_VERTICAL);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(80)});
-        field.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                refresh(null);
-            }
-        });
-        // OK (on its press: T9 eats the first release) or Search: on to the results.
+        // OK on its press (T9 eats the first release), or the keyboard's Search: search.
         field.setOnKeyListener((view, key, event) -> {
+            // Down: into what is under the box (the ideas, the results, Try again).
+            if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+                View below = content.getChildCount() > 0 ? content.getChildAt(0) : null;
+                if (below == null) return false;
+                if (below.requestFocus(View.FOCUS_DOWN)) hideKeyboard(field);
+                return true;
+            }
             if (!Ui.isOk(key)) return false;
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) toResults();
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) search(query());
             return true;
         });
         field.setOnEditorActionListener((view, action, event) -> {
             if (action != EditorInfo.IME_ACTION_SEARCH) return false;
-            toResults();
+            search(query());
             return true;
         });
-        bar.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar.addView(field, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)));
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         content = new FrameLayout(this);
@@ -128,138 +145,239 @@ public final class MainActivity extends Screen {
 
         list = new ListView(this);
         list.setId(View.generateViewId());
-        Family.list(list);
+        list.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        list.setDivider(new android.graphics.drawable.ColorDrawable(color(R.color.rule)));
+        list.setDividerHeight(Math.max(1, dp(1)));
+        list.setBackgroundColor(color(R.color.paper));
+        list.setCacheColorHint(0);
         list.setAdapter(adapter);
         list.setItemsCanFocus(false);
         list.setNextFocusUpId(field.getId());
         list.setOnItemClickListener((parent, view, position, id) -> {
-            if (position < shown.size()) open(shown.get(position));
+            if (position < hits.size()) open(hits.get(position));
+            else if (moreFailed != null) loadMore();
+        });
+        // Onto the last result: the next page, if there is one.
+        Ui.onSelect(list, position -> {
+            if (position >= hits.size() - 1 && more && !loadingMore && moreFailed == null) loadMore();
         });
 
+        ideas = buildIdeas();
         setContentView(root);
     }
 
-    private String query() {
-        return field.getText().toString();
+    /** The box: white with a soft shadow; ringed in ink while it has the keys. */
+    private StateListDrawable searchBox() {
+        GradientDrawable plain = new GradientDrawable();
+        plain.setColor(color(R.color.paper));
+        plain.setCornerRadius(dp(4));
+        GradientDrawable focused = new GradientDrawable();
+        focused.setColor(color(R.color.paper));
+        focused.setCornerRadius(dp(4));
+        focused.setStroke(Math.max(1, Math.round(1.5f * getResources().getDisplayMetrics().density)), color(R.color.ink));
+        StateListDrawable states = new StateListDrawable();
+        states.addState(new int[] {android.R.attr.state_focused}, focused);
+        states.addState(new int[] {}, plain);
+        return states;
     }
 
-    /** Shows what matches the search, keeping the highlight on `keepId` if it is still there. */
-    private void refresh(String keepId) {
-        int previous = list.getSelectedItemPosition();
-        boolean listHadFocus = list.hasFocus();
-        shown.clear();
-        shown.addAll(backend.cookbook().search(query()));
-        adapter.notifyDataSetChanged();
+    /** "IDEAS" in the slab, over two columns of pictures with a word on a white pill. */
+    private View buildIdeas() {
+        LinearLayout box = vertical();
+        box.setBackgroundColor(color(R.color.cream));
+        TextView heading = label("Ideas", Look.LABEL, R.color.ink);
+        heading.setPadding(dp(10), dp(2), dp(10), dp(8));
+        box.addView(heading, wide());
+        grid = new GridView(this);
+        grid.setId(View.generateViewId());
+        grid.setNumColumns(2);
+        grid.setHorizontalSpacing(dp(10));
+        grid.setVerticalSpacing(dp(10));
+        grid.setPadding(dp(10), dp(2), dp(10), dp(12));
+        grid.setClipToPadding(false);
+        grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
+        grid.setDrawSelectorOnTop(false);
+        grid.setNextFocusUpId(field.getId());
+        grid.setAdapter(new IdeaAdapter());
+        grid.setOnItemClickListener((parent, view, position, id) -> {
+            field.setText(IDEAS[position]);
+            search(IDEAS[position]);
+        });
+        box.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        return box;
+    }
 
-        if (shown.isEmpty()) {
-            if (query().trim().length() == 0) showEmpty();
-            else showNoMatch();
+    private String query() {
+        return field.getText().toString().trim();
+    }
+
+    /** Before any search, or after New search: the box, and the ideas under it. */
+    private void showBlank() {
+        shownQuery = null;
+        clearHits();
+        Ui.fill(content, ideas);
+        focusField();
+    }
+
+    private void clearHits() {
+        hits.clear();
+        more = false;
+        loadingMore = false;
+        moreFailed = null;
+        nextPage = 0;
+        adapter.notifyDataSetChanged();
+    }
+
+    /** The first page of a search, or that it found nothing. */
+    private void showResults(Results results) {
+        shownQuery = results.query;
+        clearHits();
+        hits.addAll(results.hits);
+        more = results.more;
+        nextPage = 1;
+        if (hits.isEmpty()) {
+            Ui.fill(content, message("No recipes found", null));
+            focusField();
             return;
         }
-        if (list.getParent() != content) Ui.fill(content, list);
-        int at = -1;
-        if (keepId != null) {
-            for (int i = 0; i < shown.size(); i++) if (shown.get(i).id.equals(keepId)) at = i;
-        }
-        if (at < 0) at = keepId == null && previous >= 0 && !field.hasFocus() ? Math.min(previous, shown.size() - 1) : 0;
-        list.setSelection(at);
-        if (listHadFocus || !field.hasFocus()) list.requestFocus();
-    }
-
-    /** No recipes at all: say so, with New recipe as the one thing to do. */
-    private void showEmpty() {
-        boolean typing = field.hasFocus();
-        LinearLayout box = vertical();
-        box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(color(R.color.row));
-        TextView message = Family.empty(this, "No recipes yet", null);
-        message.setFocusable(false);
-        box.addView(message, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Button add = new Button(this, null, 0, com.xp3.common.ui.R.style.FamilyButton);
-        add.setText("New recipe");
-        add.setPadding(dp(18), 0, dp(18), 0);
-        add.setNextFocusUpId(field.getId());
-        add.setOnClickListener(view -> newRecipe());
-        box.addView(add, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
-        Ui.fill(content, box);
-        if (!typing) add.requestFocus();
-    }
-
-    private void showNoMatch() {
-        TextView message = Family.empty(this, "No matching recipes", null);
-        message.setFocusable(false);
-        Ui.fill(content, message);
-        if (!field.hasFocus()) field.requestFocus();
-    }
-
-    private void toResults() {
-        if (shown.isEmpty()) return;
+        Ui.fill(content, list);
+        // A list emptied while off the screen stays unfocusable when it comes back; data and focus again.
+        adapter.notifyDataSetChanged();
+        list.setFocusable(true);
+        list.setSelection(0);
         hideKeyboard(field);
         list.requestFocus();
     }
 
-    private Recipe selected() {
-        if (!list.hasFocus() || list.getParent() != content) return null;
-        int at = list.getSelectedItemPosition();
-        return at >= 0 && at < shown.size() ? shown.get(at) : null;
-    }
-
-    private String selectedId() {
-        int at = list.getSelectedItemPosition();
-        return at >= 0 && at < shown.size() ? shown.get(at).id : null;
-    }
-
-    // ---- Actions ------------------------------------------------------------
-
-    private void open(Recipe recipe) {
-        startActivity(new Intent(this, RecipeActivity.class).putExtra(RecipeActivity.EXTRA_ID, recipe.id));
-    }
-
-    private void newRecipe() {
-        if (backend.cookbook().isFull()) {
-            toast("The cookbook is full");
-            return;
+    private void showFailure(final String query, Failure failure) {
+        shownQuery = query;
+        clearHits();
+        LinearLayout box = message("Couldn't search", failure.getMessage());
+        TextView again = failed(box, failure, () -> search(query));
+        if (again != null) again.setNextFocusUpId(field.getId());
+        Ui.fill(content, box);
+        if (again != null) {
+            hideKeyboard(field);
+            again.requestFocus();
+        } else {
+            focusField();
         }
-        startActivityForResult(new Intent(this, EditActivity.class), EDIT);
     }
 
-    private void edit(Recipe recipe) {
-        startActivityForResult(new Intent(this, EditActivity.class).putExtra(EditActivity.EXTRA_ID, recipe.id), EDIT);
+    private void focusField() {
+        field.requestFocus();
+        field.setSelection(field.length());
     }
 
-    private void delete(final Recipe recipe) {
-        confirm("Delete \u201c" + recipe.title + "\u201d?", "Delete", () -> {
-            int at = shown.indexOf(recipe);
-            backend.cookbook().remove(recipe.id);
-            backend.save();
-            String next = null;
-            if (at >= 0 && at + 1 < shown.size()) next = shown.get(at + 1).id;
-            else if (at > 0) next = shown.get(at - 1).id;
-            refresh(next);
+    // ---- Searching ----------------------------------------------------------
+
+    private void search(final String query) {
+        if (query.length() == 0) return;
+        cancel();
+        final int ticket = ++generation;
+        if (!query.equals(query())) {
+            field.setText(query);
+            field.setSelection(field.length());
+        }
+        searching = true;
+        hideKeyboard(field);
+        Ui.fill(content, waiting("Searching"));
+        field.requestFocus();
+        running = worker.submit(() -> {
+            Results results = null;
+            Failure failure = null;
+            try {
+                results = source.search(query, 0);
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception e) {
+                failure = failure(e);
+            }
+            final Results answer = results;
+            final Failure problem = failure;
+            runOnUiThread(() -> {
+                if (ticket != generation || isFinishing() || isDestroyed()) return;
+                running = null;
+                searching = false;
+                if (problem != null) showFailure(query, problem);
+                else showResults(answer);
+            });
         });
     }
 
+    /** The next page, added under what is there; a footer row shows it coming, or why it didn't. */
+    private void loadMore() {
+        if (shownQuery == null || running != null) return;
+        final String query = shownQuery;
+        final int page = nextPage;
+        final int ticket = ++generation;
+        loadingMore = true;
+        moreFailed = null;
+        adapter.notifyDataSetChanged();
+        running = worker.submit(() -> {
+            Results results = null;
+            Failure failure = null;
+            try {
+                results = source.search(query, page);
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception e) {
+                failure = failure(e);
+            }
+            final Results answer = results;
+            final Failure problem = failure;
+            runOnUiThread(() -> {
+                if (ticket != generation || isFinishing() || isDestroyed()) return;
+                running = null;
+                loadingMore = false;
+                if (problem != null) {
+                    moreFailed = problem;
+                } else {
+                    // A site's pages can overlap when its results shift; show each recipe once.
+                    for (Hit hit : answer.hits) if (!contains(hit.id)) hits.add(hit);
+                    more = answer.more && !answer.hits.isEmpty();
+                    nextPage = page + 1;
+                }
+                adapter.notifyDataSetChanged();
+            });
+        });
+    }
+
+    private boolean contains(String id) {
+        for (Hit hit : hits) if (hit.id.equals(id)) return true;
+        return false;
+    }
+
+    /** Stops whatever is under way; its answer, should it still come, is dropped. */
+    private void cancel() {
+        generation++;
+        if (running != null) running.cancel(true);
+        running = null;
+        searching = false;
+        if (loadingMore) {
+            loadingMore = false;
+            adapter.notifyDataSetChanged();
+        }
+    }
+
+    private void open(Hit hit) {
+        startActivity(new Intent(this, RecipeActivity.class)
+            .putExtra(RecipeActivity.EXTRA_ID, hit.id)
+            .putExtra(RecipeActivity.EXTRA_TITLE, hit.title)
+            .putExtra(RecipeActivity.EXTRA_IMAGE, hit.image));
+    }
+
+    // ---- Keys and the menu --------------------------------------------------
+
     @Override
     void menu() {
-        final Recipe recipe = selected();
-        View anchor = recipe != null && list.getSelectedView() != null ? list.getSelectedView() : field;
-        PopupMenu popup = new PopupMenu(this, anchor);
-        popup.getMenu().add(0, 1, 0, "New recipe");
-        if (recipe != null) {
-            popup.getMenu().add(0, 2, 1, "Edit");
-            popup.getMenu().add(0, 3, 2, "Delete");
-        }
-        if (query().length() > 0) popup.getMenu().add(0, 4, 3, "Clear search");
+        if (query().length() == 0 && shownQuery == null) return;
+        PopupMenu popup = new PopupMenu(this, field);
+        popup.getMenu().add(0, 1, 0, "New search");
         popup.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1: newRecipe(); break;
-                case 2: edit(recipe); break;
-                case 3: delete(recipe); break;
-                default:
-                    field.setText("");
-                    if (!shown.isEmpty()) list.requestFocus();
-                    break;
-            }
+            cancel();
+            field.setText("");
+            showBlank();
             return true;
         });
         popup.show();
@@ -267,28 +385,36 @@ public final class MainActivity extends Screen {
 
     @Override
     public void onBackPressed() {
-        // Back in a search clears it before it leaves.
-        if (query().length() > 0) {
-            field.setText("");
-            hideKeyboard(field);
-            if (!shown.isEmpty()) list.requestFocus();
+        // Back stops a search under way and puts back what was there; from
+        // the results it goes to the box; from the box, out.
+        if (searching) {
+            cancel();
+            if (!hits.isEmpty()) {
+                Ui.fill(content, list);
+                list.requestFocus();
+            } else {
+                showBlank();
+            }
+            return;
+        }
+        if (!field.hasFocus()) {
+            focusField();
             return;
         }
         super.onBackPressed();
     }
 
-    // ---- The list -----------------------------------------------------------
+    // ---- The ideas ----------------------------------------------------------
 
-    /** A recipe: its title, and under it in grey how many it serves and how long it takes. */
-    private final class RecipeAdapter extends BaseAdapter {
+    private final class IdeaAdapter extends BaseAdapter {
         @Override
         public int getCount() {
-            return shown.size();
+            return IDEAS.length;
         }
 
         @Override
-        public Recipe getItem(int position) {
-            return shown.get(position);
+        public Object getItem(int position) {
+            return IDEAS[position];
         }
 
         @Override
@@ -298,34 +424,184 @@ public final class MainActivity extends Screen {
 
         @Override
         public View getView(int position, View reuse, ViewGroup parent) {
+            FrameLayout tile = reuse instanceof FrameLayout ? (FrameLayout) reuse : tile();
+            ((ImageView) tile.getChildAt(0)).setImageResource(IDEA_PICTURES[position]);
+            ((TextView) tile.getChildAt(1)).setText(IDEAS[position]);
+            return tile;
+        }
+
+        /** A picture with rounded corners, and its word on a pill across the bottom edge; focused, a red ring and a red pill. */
+        private FrameLayout tile() {
+            FrameLayout tile = new FrameLayout(this_());
+            tile.setLayoutParams(new android.widget.AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+            tile.setPadding(dp(3), dp(3), dp(3), 0);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setColor(0);
+            ring.setCornerRadius(dp(6));
+            ring.setStroke(dp(2), color(R.color.red));
+            StateListDrawable frame = new StateListDrawable();
+            frame.addState(new int[] {android.R.attr.state_selected}, ring);
+            frame.addState(new int[] {android.R.attr.state_focused}, ring);
+            frame.addState(new int[] {}, new android.graphics.drawable.ColorDrawable(0));
+            tile.setForeground(frame);
+
+            ImageView picture = new ImageView(this_());
+            picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            picture.setClipToOutline(true);
+            picture.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(4));
+                }
+            });
+            FrameLayout.LayoutParams pictureParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
+            tile.addView(picture, pictureParams);
+
+            TextView word = type("", Look.FACTS, look.sansBold, R.color.ink);
+            word.setDuplicateParentStateEnabled(true);
+            word.setPadding(dp(11), dp(4), dp(11), dp(5));
+            GradientDrawable pill = new GradientDrawable();
+            pill.setColor(color(R.color.paper));
+            pill.setCornerRadius(dp(13));
+            GradientDrawable redPill = new GradientDrawable();
+            redPill.setColor(color(R.color.red));
+            redPill.setCornerRadius(dp(13));
+            StateListDrawable pills = new StateListDrawable();
+            pills.addState(new int[] {android.R.attr.state_selected}, redPill);
+            pills.addState(new int[] {android.R.attr.state_focused}, redPill);
+            pills.addState(new int[] {}, pill);
+            word.setBackground(pills);
+            word.setElevation(dp(2));
+            word.setTextColor(new android.content.res.ColorStateList(
+                new int[][] {{android.R.attr.state_selected}, {android.R.attr.state_focused}, {}},
+                new int[] {color(R.color.paper), color(R.color.paper), color(R.color.ink)}));
+            FrameLayout.LayoutParams wordParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            tile.addView(word, wordParams);
+            return tile;
+        }
+    }
+
+    private MainActivity this_() {
+        return this;
+    }
+
+    // ---- The results --------------------------------------------------------
+
+    /** A result: its picture, its title, and under it in grey its stars, time (and site). Then, while there is more, a footer. */
+    private final class ResultAdapter extends BaseAdapter {
+        private static final int HIT = 0, FOOTER = 1;
+
+        private boolean footer() {
+            return loadingMore || moreFailed != null;
+        }
+
+        @Override
+        public int getCount() {
+            return hits.size() + (footer() ? 1 : 0);
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return position < hits.size() ? hits.get(position) : null;
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return position;
+        }
+
+        @Override
+        public int getViewTypeCount() {
+            return 2;
+        }
+
+        @Override
+        public int getItemViewType(int position) {
+            return position < hits.size() ? HIT : FOOTER;
+        }
+
+        @Override
+        public boolean areAllItemsEnabled() {
+            return false;
+        }
+
+        @Override
+        public boolean isEnabled(int position) {
+            return position < hits.size() || moreFailed != null;
+        }
+
+        @Override
+        public View getView(int position, View reuse, ViewGroup parent) {
+            if (position >= hits.size()) return footerRow();
             LinearLayout row = reuse instanceof LinearLayout ? (LinearLayout) reuse : row();
-            Recipe recipe = shown.get(position);
-            TextView title = (TextView) row.getChildAt(0);
-            TextView summary = (TextView) row.getChildAt(1);
-            title.setText(recipe.title);
-            String about = recipe.summary();
-            summary.setText(about);
-            summary.setVisibility(about.length() > 0 ? View.VISIBLE : View.GONE);
+            Hit hit = hits.get(position);
+            Pictures.show((ImageView) row.getChildAt(0), hit.image, dp(60), dp(60), null);
+            LinearLayout words = (LinearLayout) row.getChildAt(1);
+            ((TextView) words.getChildAt(0)).setText(hit.title);
+            ((TextView) words.getChildAt(1)).setText(meta(hit));
             return row;
         }
 
+        private CharSequence meta(Hit hit) {
+            SpannableStringBuilder out = new SpannableStringBuilder(stars(hit.rating, hit.ratings, false));
+            for (String part : new String[] {hit.time, severalSources ? hit.source : ""}) {
+                if (part.length() == 0) continue;
+                if (out.length() > 0) out.append(" \u00b7 ");
+                out.append(part);
+            }
+            return out;
+        }
+
         private LinearLayout row() {
-            LinearLayout row = vertical();
-            row.setBackgroundResource(com.xp3.common.ui.R.drawable.family_focus);
-            row.setPadding(dp(10), dp(8), dp(10), dp(8));
-            row.setMinimumHeight(dp(38));
+            LinearLayout row = new LinearLayout(MainActivity.this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setBackground(focusCard(color(R.color.paper)));
+            row.setPadding(dp(10), dp(9), dp(10), dp(9));
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView title = line("", 13.5f, color(R.color.text));
-            title.setTypeface(Family.MEDIUM);
+            ImageView picture = new ImageView(MainActivity.this);
+            picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            picture.setBackgroundColor(color(R.color.rule));
+            picture.setClipToOutline(true);
+            picture.setOutlineProvider(new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(3));
+                }
+            });
+            row.addView(picture, new LinearLayout.LayoutParams(dp(60), dp(60)));
+            LinearLayout words = vertical();
+            words.setPadding(dp(10), 0, 0, 0);
+            TextView title = type("", Look.BODY, look.sansBold, R.color.ink);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
-            title.setLineSpacing(dp(2), 1f);
+            title.setLineSpacing(0, 1.12f);
+            words.addView(title, wide());
+            TextView meta = type("", Look.META, look.sans, R.color.grey);
+            meta.setPadding(0, dp(5), 0, 0);
+            meta.setSingleLine(true);
+            meta.setEllipsize(TextUtils.TruncateAt.END);
+            words.addView(meta, wide());
+            row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            return row;
+        }
+
+        /** "Loading more" while the next page comes; "Couldn't load more" and why, with OK to try again, if it didn't. */
+        private View footerRow() {
+            LinearLayout row = vertical();
+            row.setBackground(focusCard(color(R.color.paper)));
+            row.setPadding(dp(10), dp(12), dp(10), dp(12));
+            row.setGravity(Gravity.CENTER);
+            if (moreFailed == null) {
+                row.addView(type("Loading more", Look.META, look.sansMedium, R.color.grey));
+                return row;
+            }
+            TextView title = type("Couldn't load more", Look.FACTS, look.sansBold, R.color.red);
             row.addView(title);
-            TextView summary = line("", 12f, color(R.color.text_muted));
-            summary.setPadding(0, dp(3), 0, 0);
-            summary.setSingleLine(true);
-            summary.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(summary);
+            TextView why = type(moreFailed.getMessage(), Look.META, look.sans, R.color.grey);
+            why.setGravity(Gravity.CENTER);
+            why.setPadding(0, dp(4), 0, 0);
+            row.addView(why);
             return row;
         }
     }
