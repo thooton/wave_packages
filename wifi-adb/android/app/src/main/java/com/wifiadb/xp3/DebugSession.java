@@ -16,7 +16,6 @@ import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
-import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -29,17 +28,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.InterfaceAddress;
-import java.net.NetworkInterface;
-import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 public final class DebugSession extends Service {
     static final String START = "start", STOP = "stop";
     private static final int PORT = 5555;
     private static final String CHANNEL = "wifi-adb";
-    private static final String TETHER_CHANGED = "android.net.conn.TETHER_STATE_CHANGED";
     private static final String AP_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED";
     enum Phase {
         OFF(R.string.off, R.string.turn_on), STARTING(R.string.starting, R.string.cancel),
@@ -93,13 +87,8 @@ public final class DebugSession extends Service {
             return;
         }
         connectivity = getSystemService(ConnectivityManager.class);
-        Wifi hotspot = currentHotspot();
-        Wifi wifi = hotspot != null ? hotspot : currentWifi();
-        if (wifi == null) {
-            finish("Connect to Wi-Fi or turn on your Wi-Fi hotspot first.");
-            return;
-        }
-        if (wifi.network == null) watchHotspot(wifi);
+        Wifi wifi = currentWifi();
+        if (wifi == null) watchHotspot();
         else watchWifi(wifi);
         adbWatch = new ContentObserver(main) {
             @Override public void onChange(boolean selfChange) {
@@ -108,7 +97,7 @@ public final class DebugSession extends Service {
         };
         getContentResolver().registerContentObserver(Settings.Global.getUriFor(Settings.Global.ADB_ENABLED), false, adbWatch);
         // Close the gap between selecting a link and registering its callbacks.
-        if (!linkIsCurrent(wifi) || !usbDebugging()) {
+        if ((wifi != null && !wifi.matches(connectivity.getLinkProperties(wifi.network))) || !usbDebugging()) {
             finish("Wi-Fi or USB debugging changed. Try again.");
             return;
         }
@@ -136,63 +125,23 @@ public final class DebugSession extends Service {
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(), wifiWatch);
     }
 
-    private void watchHotspot(Wifi wifi) {
-        // The downstream is not a ConnectivityManager Network. Watch Android's
-        // protected SoftAP and tethering broadcasts, not the LTE upstream.
+    private void watchHotspot() {
+        // The root helper watches the interface itself. A protected SoftAP event
+        // can also stop it immediately, including when Android reuses an interface.
         hotspotWatch = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (hotspotWatch != this || isInitialStickyBroadcast()) return;
-                if (AP_CHANGED.equals(intent.getAction())) {
-                    int state = intent.getIntExtra("wifi_state", -1);
-                    if (state == 10 || state == 11 || state == 14) { // disabling, disabled, failed
-                        stop("Wi-Fi hotspot changed.");
-                        return;
-                    }
-                } else if (TETHER_CHANGED.equals(intent.getAction())) {
-                    // Use the event as well as current state to catch a quick off/on.
-                    List<String> tethered = intent.getStringArrayListExtra("tetherArray");
-                    if (tethered != null && !tethered.contains(wifi.iface)) {
-                        stop("Wi-Fi hotspot changed.");
-                        return;
-                    }
+                int state = intent.getIntExtra("wifi_state", -1);
+                if (state == 10 || state == 11 || state == 12 || state == 14) {
+                    stop("Wi-Fi hotspot changed.");
                 }
-                if (!linkIsCurrent(wifi)) stop("Wi-Fi hotspot changed.");
             }
         };
-        IntentFilter filter = new IntentFilter(TETHER_CHANGED);
-        filter.addAction(AP_CHANGED);
-        registerReceiver(hotspotWatch, filter);
+        registerReceiver(hotspotWatch, new IntentFilter(AP_CHANGED));
     }
 
-    private Wifi currentHotspot() {
-        // Hidden methods on the XP3800's Oreo firmware; do not rely on them on newer Android.
-        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.O_MR1) return null;
-        for (String iface : HotspotInterfaces.activeWifi(connectivity)) {
-            InterfaceAddress address = hotspotAddress(iface);
-            if (address != null) return new Wifi(null, iface, address.getAddress(), address.getNetworkPrefixLength());
-        }
-        return null;
-    }
-
-    private static InterfaceAddress hotspotAddress(String iface) {
-        try {
-            NetworkInterface downstream = NetworkInterface.getByName(iface);
-            if (downstream != null) {
-                for (InterfaceAddress address : downstream.getInterfaceAddresses()) {
-                    if (usableIpv4(address.getAddress(), address.getNetworkPrefixLength())) {
-                        return address;
-                    }
-                }
-            }
-        } catch (SocketException ignored) { } // An interface can disappear at any time.
-        return null;
-    }
-
-    private boolean linkIsCurrent(Wifi wifi) {
-        if (wifi.network != null) return wifi.matches(connectivity.getLinkProperties(wifi.network));
-        if (!HotspotInterfaces.activeWifi(connectivity).contains(wifi.iface)) return false;
-        InterfaceAddress address = hotspotAddress(wifi.iface);
-        return address != null && wifi.matches(address.getAddress(), address.getNetworkPrefixLength());
+    private static boolean validIface(String iface) {
+        return iface != null && iface.matches("[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,14}");
     }
 
     private static boolean usableIpv4(InetAddress address, int prefix) {
@@ -206,7 +155,7 @@ public final class DebugSession extends Service {
             if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                     || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) continue;
             LinkProperties props = connectivity.getLinkProperties(network);
-            if (props == null || !HotspotInterfaces.validName(props.getInterfaceName())) continue;
+            if (props == null || !validIface(props.getInterfaceName())) continue;
             for (LinkAddress address : props.getLinkAddresses()) {
                 if (usableIpv4(address.getAddress(), address.getPrefixLength())) {
                     return new Wifi(network, props.getInterfaceName(), address.getAddress(), address.getPrefixLength());
@@ -263,7 +212,7 @@ public final class DebugSession extends Service {
     }
 
     private static final class Wifi {
-        final Network network; // Null for an active hotspot downstream.
+        final Network network;
         final String iface;
         final InetAddress address;
         final int prefix;
@@ -285,7 +234,6 @@ public final class DebugSession extends Service {
             return prefix == otherPrefix && address.equals(other);
         }
         String ip() { return address.getHostAddress(); }
-        String endpoint() { return ip() + ":" + PORT; }
     }
 
     private final class RootSession implements Runnable {
@@ -312,8 +260,9 @@ public final class DebugSession extends Service {
                     for (int count; (count = asset.read(buffer)) != -1;) script.write(buffer, 0, count);
                 }
                 // iface is allowlisted; ip and prefix come from an Inet4Address/LinkAddress.
-                String command = "iface='" + wifi.iface + "' ip='" + wifi.ip() + "' prefix="
-                        + wifi.prefix + " port=" + PORT + "\n" + script.toString("UTF-8");
+                String link = wifi == null ? "iface=''" : "iface='" + wifi.iface + "' ip='"
+                        + wifi.ip() + "' prefix=" + wifi.prefix;
+                String command = link + " port=" + PORT + "\n" + script.toString("UTF-8");
                 synchronized (this) {
                     if (!cancelled) process = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
                 }
@@ -328,10 +277,15 @@ public final class DebugSession extends Service {
                                         process.getOutputStream().flush();
                                     }
                                 }
-                            } else if (line.equals("WIFI_ADB:ready")) {
+                            } else if (line.startsWith("WIFI_ADB:ready:")) {
+                                String ip = line.substring("WIFI_ADB:ready:".length());
+                                if (!ip.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
+                                    close();
+                                    break;
+                                }
                                 error = "The ADB session ended. Reboot if port 5555 is still open.";
                                 main.post(() -> {
-                                    if (root == this && phase == Phase.STARTING) update(Phase.ON, "adb connect " + wifi.endpoint());
+                                    if (root == this && phase == Phase.STARTING) update(Phase.ON, "adb connect " + ip + ":" + PORT);
                                 });
                             } else if (line.startsWith("WIFI_ADB:error:")) {
                                 error = line.substring("WIFI_ADB:error:".length());
