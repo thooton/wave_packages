@@ -1,0 +1,15 @@
+plugins {
+    id "com.android.application"
+}
+
+apply from: rootProject.file("gradle/app.gradle")
+
+android {
+    namespace "com.wifiadb.xp3"
+
+    defaultConfig {
+        applicationId "com.wifiadb.xp3"
+        versionName "1.0.0"
+        versionCode 1
+    }
+}
