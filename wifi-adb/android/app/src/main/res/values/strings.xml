@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Wi-Fi ADB</string>
+    <string name="instructions">Use only on trusted Wi-Fi. Android still asks you to authorize new computers.</string>
+    <string name="off">Off</string>
+    <string name="on">On</string>
+    <string name="starting">Starting…</string>
+    <string name="stopping">Stopping…</string>
+    <string name="turn_on">Turn on</string>
+    <string name="turn_off">Turn off</string>
+    <string name="cancel">Cancel</string>
+</resources>

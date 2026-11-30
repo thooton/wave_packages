@@ -1,0 +1,14 @@
+{
+  "id": "com.wifiadb.xp3",
+  "type": "apk",
+  "name": "Wi-Fi ADB",
+  "summary": "Turn ADB on or off over your current Wi-Fi",
+  "description": "One button enables ADB on port 5555 for the current IPv4 Wi-Fi subnet. Requires Magisk and USB debugging. ADB computer authorization stays on.",
+  "author": "thooton",
+  "homepage": "https://github.com/thooton/wave_packages/tree/master/wifi-adb",
+  "requires": { "device": ["XP3800"], "sdk": 27 },
+  "depends": [],
+  "conflicts": [],
+  "replaces": [],
+  "section": "tools"
+}
