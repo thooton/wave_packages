@@ -4,7 +4,10 @@
   local Wi-Fi IPv4 subnet. The phone must be rooted with Magisk, have USB
   debugging enabled, and either be connected to Wi-Fi or be hosting its own
   Wi-Fi personal hotspot. The hotspot works with LTE as its upstream; clients
-  must join the hotspot Wi-Fi, not connect to the phone's LTE address.
+  must join the hotspot Wi-Fi, not connect to the phone's LTE address. If
+  Android reports no joined Wi-Fi network, the app checks for a single active
+  wireless interface with IPv4 directly in the kernel. It never guesses from
+  the LTE connection, a private address, or an interface name alone.
 - If Magisk asks, grant access for this app. When on, the screen shows
   `adb connect <phone-ip>:5555`. Run that command from a computer on the same
   Wi-Fi. Android still asks for approval of unfamiliar ADB keys. Legacy ADB
