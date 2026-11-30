@@ -34,7 +34,7 @@ setprop() {
 }
 iptables() { log "v4 $*"; }
 ip6tables() { log "v6 $*"; [ "$NO_IPV6" != yes ]; }
-iface=wlan0 ip=192.168.0.3 prefix=24 port=5555
+iface=${TEST_IFACE:-wlan0} ip=${TEST_IP:-192.168.0.3} prefix=24 port=5555
 '''
 
 
@@ -69,6 +69,12 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((self.box / 'state').read_text().strip(), 'running')
         self.assertEqual((self.box / 'port').read_text().strip(), '0')
         self.assertEqual((self.box / 'tcp6').read_text(), '')
+
+    def test_hotspot_guard_permits_only_the_downstream_subnet(self):
+        result = self.run_session(TEST_IFACE='softap0', TEST_IP='192.168.43.1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        permits = [line for line in self.log().splitlines() if line.endswith('-j RETURN')]
+        self.assertEqual(permits, ['v4 -w 2 -A WAVE_WIFI_ADB -i softap0 -s 192.168.43.1/24 -d 192.168.43.1 -j RETURN'])
 
     def test_cancel_before_enable_does_nothing(self):
         self.assertEqual(self.run_session(command='').returncode, 0)
