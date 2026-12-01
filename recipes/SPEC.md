@@ -56,10 +56,9 @@ off, and an amount the servings changed.
 On cream, a white search box with a magnifier (hint "Search recipes"),
 ringed in ink while it has the keys.
 
-- **Before any search**: three columns of food photos with white caption pills,
-  based on the arrangement in NYT Cooking's Play Store listing, using the app's
-  public-domain photos. OK on Dinner, Vegetarian, Dessert, Quick, Easy,
-  Healthy, Appetizer, Vegan or Breakfast runs a suggested text search.
+- **Before any search** (the home screen): two columns of food photos with
+  white caption pills, using the app's public-domain photos: Chicken, Pasta,
+  Baking, Soup, Eggs, Vegetarian. OK on one searches for its word.
 - **Browse collections** below the grid opens the server's editorial collections.
   The lead collection has a wide photo; subsequent cards show a smaller photo,
   title, and recipe count when known. Covers are the collections' own images,
@@ -90,7 +89,9 @@ ringed in ink while it has the keys.
   can't help.
 - **Menu**: New search (clears the box and goes back to the ideas), once
   there is something to clear; Browse collections; Setup (except in sample mode).
-- **Back**: from the results to the box; from the box, out.
+- **Back**: from a search (its results, "No recipes found", or its failure)
+  back to the home screen, with the box cleared; from the home screen's tiles
+  to the box; from the box, out.
 
 The failure reasons, from `Failure`: "No network, or the site couldn't
 be reached." / "The site turned the request away." / "The site isn't
