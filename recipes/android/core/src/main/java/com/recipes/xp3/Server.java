@@ -117,7 +117,7 @@ public final class Server implements CollectionSource {
         for (Object item : Json.array(results)) {
             if (!(item instanceof Map)) continue;
             Map<String, Object> row = Json.object(item);
-            String path = path(row.get("url"), "collections");
+            String path = collectionPath(row.get("url"));
             String title = JsonLd.plain(JsonLd.text(row.get("title"))).trim();
             if (path == null || title.isEmpty()) continue;
             String image = Json.text(row, "image");
@@ -130,7 +130,7 @@ public final class Server implements CollectionSource {
 
     @Override
     public List<Hit> members(String id) throws IOException, InterruptedException {
-        String path = id.startsWith(KEY + ":") ? path(SITE + id.substring(KEY.length() + 1), "collections") : null;
+        String path = id.startsWith(KEY + ":") ? collectionPath(SITE + id.substring(KEY.length() + 1)) : null;
         if (path == null) throw Failure.of(Failure.Kind.GONE);
         Map<String, Object> page = object(get("page?url=" + Web.encode(SITE + path)));
         String error = Json.text(page, "error");
@@ -176,7 +176,7 @@ public final class Server implements CollectionSource {
         int colon = rest.indexOf(':');
         String url = colon > 0 ? SITE + rest.substring(colon + 1) : "";
         String path = path(url);
-        if (path == null) path = path(url, "collections");
+        if (path == null) path = collectionPath(url);
         if (path == null || !rest.substring(0, colon).matches("[0-9]{2,4}")) throw Failure.of(Failure.Kind.GONE);
         byte[] body = web.bytes(uri("image?url=" + Web.encode(SITE + path) + "&w=" + rest.substring(0, colon)),
             "image/jpeg,image/*;q=0.8");
@@ -219,6 +219,11 @@ public final class Server implements CollectionSource {
     /** A recipe's path on the site ("recipes/1025510-..."), from its address; null for anything else. */
     static String path(Object url) {
         return path(url, "recipes");
+    }
+
+    /** Editorial collections are stored under publisher profiles, as well as /collections. */
+    static String collectionPath(Object url) {
+        return path(url, "(?:collections|[0-9]+-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)");
     }
 
     private static String path(Object url, String section) {

@@ -77,11 +77,13 @@ of exactly 1 returns the line untouched. Lines whose amount comes later
 - Lists act on OK through their own click (DPAD_CENTER and ENTER). The
   search box acts on OK's *press*, as T9 eats the first release, and
   sends Down into what is under it itself (a single-line EditText keeps
-  it otherwise).
+  it otherwise). The field requests predictive text, not `NO_SUGGESTIONS`.
 - Menu opens on its release (`Screen`), as a `PopupMenu`.
-- On a recipe, Left and Right choose the ingredient and preparation panes;
-  they keep independent scroll offsets. Up and Down are handled before the
-  view can jump to focus. `KeyList` uses the same 36dp step for browse lists.
+- On a recipe, Left and Right scale servings before the tabs appear or on
+  the selected yield row; otherwise they choose between the cooking panes,
+  which keep independent scroll offsets. Up and Down step by ingredient in
+  the Ingredients pane and use the 36dp reading step elsewhere, like `KeyList`
+  does in browse lists.
 
 ## Build and validation
 

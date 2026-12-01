@@ -406,7 +406,7 @@ public final class SelfTest {
 
     private static void collections(Check check) throws Exception {
         String root = "https://cooking.nytimes.com/";
-        String url = root + "collections/1-test";
+        String url = root + "68861692-nyt-cooking/1-test";
         try (TestServer host = new TestServer(request -> {
             if (!("Bearer " + TOKEN).equals(request.header("Authorization"))) return TestServer.Reply.of(401, "text/plain", "unauthorized");
             String path = request.path;
@@ -434,7 +434,7 @@ public final class SelfTest {
             RecipeCollection group = first.collections.get(0);
             check.same("collection title", "Dinners & Sides", group.title);
             check.same("member count", 3, group.count);
-            check.same("cover reference", "nyt:240:collections/1-test", group.image);
+            check.same("cover reference", "nyt:240:68861692-nyt-cooking/1-test", group.image);
             check.same("cover through server", 'G', (char) nyt.image(group.image)[0]);
             List<Hit> hits = nyt.members(group.id);
             check.same("ordered canonical members only", 2, hits.size());
@@ -449,6 +449,10 @@ public final class SelfTest {
             check.fails("recipe id rejected", "isn't there", () -> nyt.members("nyt:recipes/4-soup"));
             check.fails("bad collection frame", "isn't there", () -> nyt.members("nyt:collections/3-failed"));
         }
+        check.same("author's profile", "32139893-julia-moskin/test-list", Server.collectionPath(root + "32139893-julia-moskin/test-list/"));
+        check.same("bare profile is not a collection", null, Server.collectionPath(root + "68861692-nyt-cooking/"));
+        check.same("recipe path is not a collection", null, Server.collectionPath(root + "recipes/4-soup"));
+        check.same("wrong host's profile", null, Server.collectionPath("https://foreign.example/68861692-nyt-cooking/test"));
         Sample sample = new Sample(0);
         for (RecipeCollection collection : sample.collections(0).collections) {
             List<Hit> hits = sample.members(collection.id);
