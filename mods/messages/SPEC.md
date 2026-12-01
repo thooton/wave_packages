@@ -8,6 +8,11 @@ This supplements the stock Messages behavior and the features listed in [README.
 - When an MMS request finishes or loses its network, it must not leave the Messages process bound to that MMS network. New iMessage connections, including the manual Reconnect action, can then use the system's Internet connection without restarting the app.
 - Releasing one MMS request or receiving a delayed loss for an old network must not remove a different request's current binding.
 
+## Blocked numbers
+
+- Messages, reactions, edits, unsends, and group notices from numbers on the Phone app’s Blocked numbers list are ignored. A blocked group member does not prevent messages from unblocked members from arriving.
+- Changes to the blocked list apply without restarting Messages and do not alter existing messages or restore discarded ones. Email-based iMessage senders and sent messages synced from the user’s own Apple devices are unchanged.
+
 ## Send feedback
 
 - An ordinary successful SMS or MMS send is reflected in the conversation without a separate success toast.
