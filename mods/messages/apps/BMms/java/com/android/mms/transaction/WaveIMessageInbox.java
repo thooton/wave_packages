@@ -6,6 +6,7 @@ import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.util.Log;
 
+import com.android.mms.wave.WaveIMessageConfig;
 import com.android.mms.wave.WaveIMessageHost;
 import com.android.mms.wave.imsg.Body;
 
@@ -174,15 +175,24 @@ public final class WaveIMessageInbox {
                 f.delete();
                 continue;
             }
-            if (skip.contains(n) || refersTo(body, waiting) || (mediaWaits && hasFetchable(body))) {
-                if (body.appleMsgId != null) waiting.add(body.appleMsgId);
-                nowWaiting.add(n);
-                if (hasFetchable(body)) mediaWaits = true;
-                continue;
-            }
-            long ageMs = System.currentTimeMillis() - f.lastModified();
             try {
-                WaveIMessageStore.handle(ctx, WaveIMessageHost.get(ctx), body, ageMs);
+                WaveIMessageHost host = WaveIMessageHost.get(ctx);
+                // iMessage bypasses the SMS receiver. Drop blocked senders before any media
+                // work or store updates, even when other messages are waiting for a retry.
+                if (WaveIMessageBlocklist.isBlocked(ctx, body.sender)
+                        && !WaveIMessageConfig.isOwnHandle(body.sender, host.config().getHandles())) {
+                    f.delete();
+                    continue;
+                }
+                boolean hasMedia = hasFetchable(body);
+                if (skip.contains(n) || refersTo(body, waiting) || (mediaWaits && hasMedia)) {
+                    if (body.appleMsgId != null) waiting.add(body.appleMsgId);
+                    nowWaiting.add(n);
+                    if (hasMedia) mediaWaits = true;
+                    continue;
+                }
+                long ageMs = System.currentTimeMillis() - f.lastModified();
+                WaveIMessageStore.handle(ctx, host, body, ageMs);
                 f.delete();
             } catch (WaveIMessageStore.RetryLater e) {
                 if (body.appleMsgId != null) waiting.add(body.appleMsgId);
