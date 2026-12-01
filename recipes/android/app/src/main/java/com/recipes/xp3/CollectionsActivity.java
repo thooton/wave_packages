@@ -219,9 +219,8 @@ public final class CollectionsActivity extends Screen {
                 detail.setVisibility(group.count > 0 ? View.VISIBLE : View.GONE);
                 detail.setText(group.count == 1 ? "1 recipe" : group.count + " recipes");
                 int fallback = COVERS[pos % COVERS.length];
+                // The collection's own cover, from the server; a stock photo only when it has none.
                 Pictures.show(image, group.image, width, height, ok -> { if (!ok) image.setImageResource(fallback); });
-                // Keep a photo visible while a remote cover is loading.
-                if (image.getDrawable() == null) image.setImageResource(fallback);
             } else {
                 Hit hit = recipes.get(pos);
                 name.setText(hit.title);

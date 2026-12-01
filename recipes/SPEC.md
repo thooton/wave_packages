@@ -62,8 +62,9 @@ ringed in ink while it has the keys.
   Healthy, Appetizer, Vegan or Breakfast runs a suggested text search.
 - **Browse collections** below the grid opens the server's editorial collections.
   The lead collection has a wide photo; subsequent cards show a smaller photo,
-  title, and recipe count when known. Where the server has no cover, the app
-  uses a bundled public-domain photo. The final **More collections** row loads
+  title, and recipe count when known. Covers are the collections' own images,
+  stored on the recipe server (a blank tile while one loads). Where the server
+  has no cover, the app uses a bundled public-domain photo. The final **More collections** row loads
   the next page. Opening a card shows recipe links in collection order.
   Back returns to the previous list at its old position.
 - **OK** (on its press) or the keyboard's Search runs the search; **Down**
