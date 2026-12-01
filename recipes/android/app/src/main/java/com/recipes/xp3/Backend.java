@@ -69,6 +69,16 @@ final class Backend {
         return source;
     }
 
+    CollectionSource collectionSource() {
+        if (source instanceof CollectionSource) return (CollectionSource) source;
+        if (source instanceof Combined) {
+            for (Source child : ((Combined) source).sources()) {
+                if (child instanceof CollectionSource) return (CollectionSource) child;
+            }
+        }
+        return null;
+    }
+
     synchronized Recipe cached(String id) {
         return cache.get(id);
     }

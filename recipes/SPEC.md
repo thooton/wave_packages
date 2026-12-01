@@ -42,12 +42,12 @@ off, and an amount the servings changed.
 - Type: Newsreader Light (serif) for recipe titles, the page's
   description and the empty and failed states; Libre Franklin for
   everything read at a glance; Zilla Slab Bold in spaced capitals for
-  section labels ("IDEAS", "INGREDIENTS", "STEP 2"). All under the SIL
+  section labels ("INGREDIENTS", "PREPARATION", "STEP 2"). All under the SIL
   Open Font License (`OFL.txt`).
 - Sizes are a step above the family's, for reading at arm's length:
   recipe title 25sp, result titles, ingredients and steps 14.5 to 15sp,
   grey lines 12.5sp.
-- Focus: a warm tint (`#F3EEE4`) with a 3dp red rule down the left edge.
+- Focus: a warm tint (`#F3EEE4`), without a stripe.
   On an idea tile, a red ring and the tile's word on a red pill.
 - Status bar near-black (`#1B1A18`).
 
@@ -56,10 +56,16 @@ off, and an amount the servings changed.
 On cream, a white search box with a magnifier (hint "Search recipes"),
 ringed in ink while it has the keys.
 
-- **Before any search**: "IDEAS" in the slab, over two columns of photo
-  tiles, each with its word on a white pill across its bottom edge:
-  Chicken, Pasta, Baking, Soup, Eggs, Vegetarian. OK on one searches for
-  its word.
+- **Before any search**: three columns of food photos with white caption pills,
+  based on the arrangement in NYT Cooking's Play Store listing, using the app's
+  public-domain photos. OK on Dinner, Vegetarian, Dessert, Quick, Easy,
+  Healthy, Appetizer, Vegan or Breakfast runs a suggested text search.
+- **Browse collections** below the grid opens the server's editorial collections.
+  The lead collection has a wide photo; subsequent cards show a smaller photo,
+  title, and recipe count when known. Where the server has no cover, the app
+  uses a bundled public-domain photo. The final **More collections** row loads
+  the next page. Opening a card shows recipe links in collection order.
+  Back returns to the previous list at its old position.
 - **OK** (on its press) or the keyboard's Search runs the search; **Down**
   from the box goes into what is under it.
 - **Searching**: a small red spinner over "Searching". Back stops it and
@@ -69,7 +75,8 @@ ringed in ink while it has the keys.
   doesn't come), the title in bold (at most two lines), and under it in
   grey five stars (as many in ink as the rating earns, to the nearest
   whole, the rest faint), the number of ratings, and the time, joined by
-  " · ". Unknown parts are left out. With more than one source, the
+  " · ". Up and Down move the selection to a fully visible row, or scroll
+  36dp at a time to bring it into view. Unknown parts are left out. With more than one source, the
   site's name follows.
 - **More results**: moving onto the last row fetches the next page; a
   "Loading more" row shows it coming. If it fails, "Couldn't load more"
@@ -80,8 +87,7 @@ ringed in ink while it has the keys.
   red **Try again** pill (ringed in ink when focused) unless trying again
   can't help.
 - **Menu**: New search (clears the box and goes back to the ideas), once
-  there is something to clear; Setup (the setup screen), always but in the
-  sample mode.
+  there is something to clear; Browse collections; Setup (except in sample mode).
 - **Back**: from the results to the box; from the box, out.
 
 The failure reasons, from `Failure`: "No network, or the site couldn't
@@ -111,36 +117,27 @@ or signed out starts the app over, forgetting the recipes kept in memory.
 While it comes: the spinner over the result's title. If it fails:
 "Couldn't open the recipe", the reason, and Try again.
 
-One page that Up and Down move through, row by row, the screen kept on:
+The screen stays awake. A fixed tab bar puts **Ingredients** on the left and
+**Preparation** on the right. The selected panel takes the screen width.
 
-1. **The photo** across the top, 150dp high, cropped to fill. If there
-   is none, or it doesn't come, the page starts at the title.
-2. **The head** (one focus stop, the red rule starting under the photo):
-   the title in the serif at 25sp; "By" and the author in bold; then a
-   small table, names in bold: **Time** ("40 minutes", "2 hours"),
-   **Rating** (stars and "(1,284)"), **Yield** ("‹ 6 servings ›", the
-   chevrons red). A recipe that doesn't say how many it serves shows
-   what it makes as Yield and a **Scale** line instead ("‹ as written ›",
-   then "×2" and so on).
-3. **The description**, in the serif, if there is one.
-4. **INGREDIENTS**, underlined in ink over a hairline, then one row per
-   ingredient: a tick ring, then the line with its leading amount and
-   unit in bold. Scaled amounts turn red.
-5. **PREPARATION**, then one row per step: "STEP 2" in the slab,
-   underlined, and the step in Libre Franklin Medium.
-6. **The credit**, on cream: "From" and the source in bold, and "Recipe
-   by" and the author.
+- **Ingredients** opens at the recipe photo, serif title, author, time,
+  rating, yield or scale, and description. The ingredients follow; leading
+  amounts and units are bold, and a scaled amount turns red. A missing photo
+  is hidden. Recipes without a serving count show what they make and a scale
+  multiplier instead of a serving count.
+- **Preparation** starts at Step 1, followed by the remaining steps and
+  the credit. Step numbers use the slab; step text uses Libre Franklin Medium.
+- **Left / Right** switches panels. Each keeps its own scroll position and
+  selected row. **Up / Down** scroll by 36dp, as in the New Yorker app, or
+  move the highlight to a fully visible adjacent row without scrolling.
+- **OK** on a highlighted ingredient or step toggles its tick. On the yield
+  or scale row it opens the servings menu.
+- **Menu**, or the *** / #** keys, changes the serving count or scale from 1 to 99.
+  The yield and amounts keep the bundled Libre Franklin font when scaled.
+  Menu also offers a reset when scaled and a clear option when anything is ticked.
+- **Back** returns to the search results or collection, where it was.
 
-- **Left / Right** anywhere on the page: fewer or more servings (1 to 99);
-  the amounts follow (Quantity scaling). Changed servings turn red.
-- **OK** on an ingredient: ticks it (a red disc with a white check, the
-  line greyed) or back. On a step: marks it done ("STEP 2 ✓" in red, the
-  step greyed) or back.
-- **Menu**: "Back to 6 servings" (or "Amounts as written") once scaled,
-  and "Clear ticks" once anything is ticked. Nothing when neither applies.
-- **Back**: to the results, where they were.
-
-Ticks and servings last while the page is open.
+Ticks and servings last while the recipe is open.
 
 ## Sources
 
@@ -155,6 +152,10 @@ Ticks and servings last while the page is open.
     header; its `ld` blocks are read as JSON-LD (`JsonLd`). Not in the
     store (404), a stored fetch error, or not a recipe: gone. No Recipe
     in the blocks: unreadable. The page is the canonical address.
+  - collections: `GET /api/search?kind=collection&limit=10&offset=<page*10>`;
+    opening a result reads its frame with `GET /api/page?url=...`. Its `items`
+    array contains the ordered recipe addresses. The list uses titles from
+    their slugs until a recipe is opened; it does not fetch every recipe page.
   - pictures: `GET /api/image?url=...&w=<width>`, named `nyt:<width>:<path>`:
     120 wide for a result, 240 for the recipe's photo, which it has when
     the header's `image_len` is above 0. The JSON-LD's own photo address
@@ -185,7 +186,7 @@ Ticks and servings last while the page is open.
 `am start -n com.recipes.xp3/.MainActivity -e sample 1` searches the
 samples instead of the server, with no setup and no network, and has no
 Setup in its menu; for the emulator, which must never see a real token.
-Fifteen invented recipes with public-domain (CC0) photos (`PHOTOS.md`);
+Four editorial-style sample collections and fifteen invented recipes with public-domain (CC0) photos (`PHOTOS.md`);
 Garlic Butter Green Beans have no photo and Overnight Oats name one that
 doesn't exist, as some recipes on a site will. A search matches when
 every word is in the title, description or an ingredient; results are

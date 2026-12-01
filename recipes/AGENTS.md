@@ -38,7 +38,9 @@ that must run on API 27.
   downsampled, a 5 MB memory cache, tag-checked so recycled rows aren't
   overwritten), `Screen` (Menu on its release, type helpers, the focus
   card, stars, waiting and failed states, the tick), `MainActivity`
-  (search, ideas, results) and `RecipeActivity` (the page to cook from).
+  (search, ideas, results), `CollectionsActivity` (editorial collections), and
+  `RecipeActivity` (the two panels to cook from). `CollectionSource` is the
+  optional browse contract implemented by both `Server` and `Sample`.
 
 ## Adding a source
 
@@ -77,7 +79,9 @@ of exactly 1 returns the line untouched. Lines whose amount comes later
   sends Down into what is under it itself (a single-line EditText keeps
   it otherwise).
 - Menu opens on its release (`Screen`), as a `PopupMenu`.
-- On a recipe, Left and Right are taken by the ListView's key listener.
+- On a recipe, Left and Right choose the ingredient and preparation panes;
+  they keep independent scroll offsets. Up and Down are handled before the
+  view can jump to focus. `KeyList` uses the same 36dp step for browse lists.
 
 ## Build and validation
 

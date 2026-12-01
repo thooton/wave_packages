@@ -8,6 +8,8 @@ import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Locale;
 import java.util.Map;
 
@@ -29,7 +31,7 @@ import java.util.Map;
  * ("nyt:recipes/1025510-sticky-miso-salmon-bowl"); pictures "nyt:", the
  * width, ":" and the path.
  */
-public final class Server implements Source {
+public final class Server implements CollectionSource {
 
     public static final String KEY = "nyt";
     static final String NAME = "NYT Cooking";
@@ -105,6 +107,53 @@ public final class Server implements Source {
     }
 
     @Override
+    public Page collections(int page) throws IOException, InterruptedException {
+        // Brief cannot be used here: the card also needs the recipe count and optional cover.
+        int offset = Math.max(0, page) * PAGE;
+        Map<String, Object> answer = object(get("search?kind=collection&limit=" + PAGE + "&offset=" + offset));
+        Object results = answer.get("results");
+        if (!(results instanceof List)) throw Failure.of(Failure.Kind.UNREADABLE);
+        List<RecipeCollection> out = new ArrayList<>();
+        for (Object item : Json.array(results)) {
+            if (!(item instanceof Map)) continue;
+            Map<String, Object> row = Json.object(item);
+            String path = path(row.get("url"), "collections");
+            String title = JsonLd.plain(JsonLd.text(row.get("title"))).trim();
+            if (path == null || title.isEmpty()) continue;
+            String image = Json.text(row, "image");
+            out.add(new RecipeCollection(KEY + ":" + path, title, image == null || image.isEmpty() ? "" : picture(PHOTO_WIDTH, path),
+                (int) Math.max(0, Math.min(Integer.MAX_VALUE, JsonLd.number(row.get("items"))))));
+        }
+        int listed = Json.array(results).size();
+        return new Page(out, listed > 0 && offset + listed < JsonLd.number(answer.get("total")));
+    }
+
+    @Override
+    public List<Hit> members(String id) throws IOException, InterruptedException {
+        String path = id.startsWith(KEY + ":") ? path(SITE + id.substring(KEY.length() + 1), "collections") : null;
+        if (path == null) throw Failure.of(Failure.Kind.GONE);
+        Map<String, Object> page = object(get("page?url=" + Web.encode(SITE + path)));
+        String error = Json.text(page, "error");
+        if (!"collection".equals(page.get("type")) || (error != null && !error.isEmpty())) throw Failure.of(Failure.Kind.GONE);
+        List<Hit> hits = new ArrayList<>();
+        Object items = page.get("items");
+        if (items == null) return hits;
+        if (!(items instanceof List)) throw Failure.of(Failure.Kind.UNREADABLE);
+        Set<String> seen = new LinkedHashSet<>();
+        for (Object item : Json.array(items)) {
+            String recipePath = path(item);
+            if (recipePath == null || !seen.add(recipePath)) continue;
+            // The collection frame contains ordered URLs, not recipe metadata. Don't issue a page request per row.
+            String slug = recipePath.substring("recipes/".length()).replaceFirst("^\\d+-", "");
+            String title = slug.replace('-', ' ').trim();
+            if (title.isEmpty()) continue;
+            title = title.substring(0, 1).toUpperCase(Locale.US) + title.substring(1);
+            hits.add(new Hit(KEY + ":" + recipePath, title, NAME, "", 0, 0, picture(THUMB_WIDTH, recipePath)));
+        }
+        return hits;
+    }
+
+    @Override
     public Recipe recipe(String id) throws IOException, InterruptedException {
         String path = id.startsWith(KEY + ":") ? path(SITE + id.substring(KEY.length() + 1)) : null;
         if (path == null) throw Failure.of(Failure.Kind.GONE);
@@ -125,7 +174,9 @@ public final class Server implements Source {
     public byte[] image(String ref) throws IOException, InterruptedException {
         String rest = ref.startsWith(KEY + ":") ? ref.substring(KEY.length() + 1) : "";
         int colon = rest.indexOf(':');
-        String path = colon > 0 ? path(SITE + rest.substring(colon + 1)) : null;
+        String url = colon > 0 ? SITE + rest.substring(colon + 1) : "";
+        String path = path(url);
+        if (path == null) path = path(url, "collections");
         if (path == null || !rest.substring(0, colon).matches("[0-9]{2,4}")) throw Failure.of(Failure.Kind.GONE);
         byte[] body = web.bytes(uri("image?url=" + Web.encode(SITE + path) + "&w=" + rest.substring(0, colon)),
             "image/jpeg,image/*;q=0.8");
@@ -167,6 +218,10 @@ public final class Server implements Source {
 
     /** A recipe's path on the site ("recipes/1025510-..."), from its address; null for anything else. */
     static String path(Object url) {
+        return path(url, "recipes");
+    }
+
+    private static String path(Object url, String section) {
         if (!(url instanceof String)) return null;
         String u = ((String) url).trim();
         int cut = u.indexOf('?');
@@ -176,7 +231,7 @@ public final class Server implements Source {
         if (!u.startsWith(SITE)) return null;
         String path = u.substring(SITE.length());
         while (path.endsWith("/")) path = path.substring(0, path.length() - 1);
-        return path.matches("recipes/[A-Za-z0-9._~%-]+") ? path : null;
+        return path.matches(section + "/[A-Za-z0-9][A-Za-z0-9._~%-]*") ? path : null;
     }
 
     static String picture(int width, String path) {

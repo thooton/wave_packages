@@ -25,6 +25,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".CollectionsActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
             android:name=".RecipeActivity"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
             android:screenOrientation="portrait"
