@@ -46,11 +46,12 @@ public final class MainActivity extends Screen {
     /** `am start -n com.recipes.xp3/.MainActivity -e sample 1`: the made-up recipes, with no setup and no network. */
     static final String EXTRA_SAMPLE = "sample";
 
-    /** The ideas under the box before a search: a word to search for, and a picture of it. */
-    private static final String[] IDEAS = {"Chicken", "Pasta", "Baking", "Soup", "Eggs", "Vegetarian"};
+    private static final String[] IDEAS = {"Dinner", "Vegetarian", "Dessert", "Quick", "Easy", "Healthy", "Appetizer", "Vegan", "Breakfast"};
+    private static final String[] SAMPLE_QUERIES = {"chicken", "vegetarian", "crumble", "stir fry", "baking", "soup", "eggs", "green beans", "pancakes"};
     private static final int[] IDEA_PICTURES = {
-        R.drawable.idea_chicken, R.drawable.idea_pasta, R.drawable.idea_baking,
-        R.drawable.idea_soup, R.drawable.idea_eggs, R.drawable.idea_vegetarian,
+        R.drawable.idea_chicken, R.drawable.idea_risotto, R.drawable.idea_crumble,
+        R.drawable.idea_pasta, R.drawable.idea_baking, R.drawable.idea_soup,
+        R.drawable.idea_eggs, R.drawable.idea_stirfry, R.drawable.idea_pancakes,
     };
 
     private final ExecutorService worker = Ui.worker("recipes-search");
@@ -67,6 +68,7 @@ public final class MainActivity extends Screen {
     private FrameLayout content;
     private View ideas;
     private GridView grid;
+    private TextView collections;
     private ListView list;
     private final ResultAdapter adapter = new ResultAdapter();
 
@@ -125,7 +127,6 @@ public final class MainActivity extends Screen {
         field.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0);
         field.setCompoundDrawablePadding(dp(8));
         field.setTextSize(TypedValue.COMPLEX_UNIT_SP, Look.BODY);
-        field.setTypeface(look.sans);
         field.setTextColor(color(R.color.ink));
         field.setHintTextColor(color(R.color.faint));
         field.setHint("Search recipes");
@@ -133,6 +134,7 @@ public final class MainActivity extends Screen {
         field.setSingleLine(true);
         field.setGravity(Gravity.CENTER_VERTICAL);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setTypeface(look.sans);
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(80)});
         // OK on its press (T9 eats the first release), or the keyboard's Search: search.
@@ -140,7 +142,7 @@ public final class MainActivity extends Screen {
             // Down: into what is under the box (the ideas, the results, Try again).
             if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
-                View below = content.getChildCount() > 0 ? content.getChildAt(0) : null;
+                View below = ideas.getParent() == content ? grid : content.getChildCount() > 0 ? content.getChildAt(0) : null;
                 if (below == null) return false;
                 if (below.requestFocus(View.FOCUS_DOWN)) hideKeyboard(field);
                 return true;
@@ -170,6 +172,7 @@ public final class MainActivity extends Screen {
         list.setAdapter(adapter);
         list.setItemsCanFocus(false);
         list.setNextFocusUpId(field.getId());
+        KeyList.install(list, dp(KeyList.STEP_DP), field);
         list.setOnItemClickListener((parent, view, position, id) -> {
             if (position < hits.size()) open(hits.get(position));
             else if (moreFailed != null) loadMore();
@@ -198,30 +201,47 @@ public final class MainActivity extends Screen {
         return states;
     }
 
-    /** "IDEAS" in the slab, over two columns of pictures with a word on a white pill. */
+    /** The Play Store layout adapted to keys: a three-column browse grid and a collections entry. */
     private View buildIdeas() {
         LinearLayout box = vertical();
         box.setBackgroundColor(color(R.color.cream));
-        TextView heading = label("Ideas", Look.LABEL, R.color.ink);
-        heading.setPadding(dp(10), dp(2), dp(10), dp(8));
-        box.addView(heading, wide());
         grid = new GridView(this);
         grid.setId(View.generateViewId());
-        grid.setNumColumns(2);
-        grid.setHorizontalSpacing(dp(10));
-        grid.setVerticalSpacing(dp(10));
-        grid.setPadding(dp(10), dp(2), dp(10), dp(12));
+        grid.setNumColumns(3);
+        grid.setHorizontalSpacing(dp(4));
+        grid.setVerticalSpacing(dp(3));
+        grid.setPadding(dp(6), 0, dp(6), dp(3));
         grid.setClipToPadding(false);
         grid.setSelector(new android.graphics.drawable.ColorDrawable(0));
         grid.setDrawSelectorOnTop(false);
         grid.setNextFocusUpId(field.getId());
         grid.setAdapter(new IdeaAdapter());
-        grid.setOnItemClickListener((parent, view, position, id) -> {
-            field.setText(IDEAS[position]);
-            search(IDEAS[position]);
+        grid.setOnItemClickListener((parent, view, position, id) -> search(sample ? SAMPLE_QUERIES[position] : IDEAS[position]));
+        box.addView(grid, Ui.weighted());
+
+        collections = type("Browse collections  \u203a", Look.FACTS, look.sansBold, R.color.ink);
+        collections.setGravity(Gravity.CENTER);
+        collections.setId(View.generateViewId());
+        collections.setFocusable(true);
+        collections.setBackground(focusCard(color(R.color.paper)));
+        collections.setNextFocusUpId(grid.getId());
+        collections.setOnClickListener(v -> browseCollections());
+        grid.setNextFocusDownId(collections.getId());
+        grid.setOnKeyListener((v, key, event) -> {
+            int selected = grid.getSelectedItemPosition();
+            View destination = key == KeyEvent.KEYCODE_DPAD_UP && selected >= 0 && selected < 3 ? field
+                : key == KeyEvent.KEYCODE_DPAD_DOWN && selected >= IDEAS.length - 3 ? collections : null;
+            if (destination == null) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) destination.requestFocus();
+            return true;
         });
-        box.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        box.addView(collections, new LinearLayout.LayoutParams(-1, dp(38)));
         return box;
+    }
+
+    private void browseCollections() {
+        hideKeyboard(field);
+        startActivity(new Intent(this, CollectionsActivity.class));
     }
 
     private String query() {
@@ -378,10 +398,7 @@ public final class MainActivity extends Screen {
     }
 
     private void open(Hit hit) {
-        startActivity(new Intent(this, RecipeActivity.class)
-            .putExtra(RecipeActivity.EXTRA_ID, hit.id)
-            .putExtra(RecipeActivity.EXTRA_TITLE, hit.title)
-            .putExtra(RecipeActivity.EXTRA_IMAGE, hit.image));
+        startActivity(RecipeActivity.intent(this, hit));
     }
 
     // ---- Keys and the menu --------------------------------------------------
@@ -390,11 +407,15 @@ public final class MainActivity extends Screen {
     void menu() {
         if (field == null) return;
         boolean clearable = query().length() > 0 || shownQuery != null;
-        if (!clearable && sample) return;
         PopupMenu popup = new PopupMenu(this, field);
         if (clearable) popup.getMenu().add(0, 1, 0, "New search");
         if (!sample) popup.getMenu().add(0, 2, 1, "Setup");
+        popup.getMenu().add(0, 3, 2, "Browse collections");
         popup.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 3) {
+                browseCollections();
+                return true;
+            }
             if (item.getItemId() == 2) {
                 startActivity(Setup.intent(this));
                 return true;
@@ -457,7 +478,7 @@ public final class MainActivity extends Screen {
         /** A picture with rounded corners, and its word on a pill across the bottom edge; focused, a red ring and a red pill. */
         private FrameLayout tile() {
             FrameLayout tile = new FrameLayout(this_());
-            tile.setLayoutParams(new android.widget.AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(92)));
+            tile.setLayoutParams(new android.widget.AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(68)));
             tile.setPadding(dp(3), dp(3), dp(3), 0);
             GradientDrawable ring = new GradientDrawable();
             ring.setColor(0);
@@ -478,12 +499,13 @@ public final class MainActivity extends Screen {
                     outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(4));
                 }
             });
-            FrameLayout.LayoutParams pictureParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
+            FrameLayout.LayoutParams pictureParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(57));
             tile.addView(picture, pictureParams);
 
-            TextView word = type("", Look.FACTS, look.sansBold, R.color.ink);
+            TextView word = type("", 10.5f, look.sansBold, R.color.ink);
             word.setDuplicateParentStateEnabled(true);
-            word.setPadding(dp(11), dp(4), dp(11), dp(5));
+            word.setPadding(dp(4), dp(3), dp(4), dp(4));
+            word.setSingleLine(true);
             GradientDrawable pill = new GradientDrawable();
             pill.setColor(color(R.color.paper));
             pill.setCornerRadius(dp(13));

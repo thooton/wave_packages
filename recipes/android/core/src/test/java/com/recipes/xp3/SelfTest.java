@@ -21,6 +21,7 @@ public final class SelfTest {
         check.run("json-ld fields", () -> jsonLdFields(check));
         check.run("web", () -> web(check));
         check.run("server", () -> server(check));
+        check.run("collections", () -> collections(check));
         check.run("credentials", () -> credentials(check));
         check.run("combined", () -> combined(check));
         check.run("sample", () -> sample(check));
@@ -401,6 +402,59 @@ public final class SelfTest {
         check.same("path", "recipes/1-x", Server.path("https://cooking.nytimes.com/recipes/1-x/?utm=1#top"));
         check.same("not a recipe", null, Server.path("https://cooking.nytimes.com/collections/1-x"));
         check.same("not NYT", null, Server.path("https://example.com/recipes/1-x"));
+    }
+
+    private static void collections(Check check) throws Exception {
+        String root = "https://cooking.nytimes.com/";
+        String url = root + "collections/1-test";
+        try (TestServer host = new TestServer(request -> {
+            if (!("Bearer " + TOKEN).equals(request.header("Authorization"))) return TestServer.Reply.of(401, "text/plain", "unauthorized");
+            String path = request.path;
+            if (path.equals("/api/search?kind=collection&limit=10&offset=0")) {
+                return TestServer.Reply.json("{\"total\":11,\"results\":[{\"url\":\"" + url + "\",\"title\":\"Dinners &amp; Sides\",\"items\":3,\"image\":\"cover\"},"
+                    + "{\"url\":\"" + root + "recipes/4-soup\",\"title\":\"Wrong kind\"},"
+                    + "{\"url\":\"https://foreign.example/collections/2-no\",\"title\":\"Wrong host\"}]}");
+            }
+            if (path.equals("/api/search?kind=collection&limit=10&offset=10")) {
+                return TestServer.Reply.json("{\"total\":11,\"results\":[{\"url\":\"" + root + "collections/2-empty\",\"title\":\"Empty\"}]}");
+            }
+            if (path.equals("/api/page?url=" + Web.encode(url))) {
+                return TestServer.Reply.json("{\"type\":\"collection\",\"items\":[\"" + root + "recipes/4-soup\",\"" + root
+                    + "recipes/3-roast-chicken\",\"" + root + "recipes/4-soup?utm=test\",\"https://foreign.example/recipes/9-no\",null]}");
+            }
+            if (path.equals("/api/page?url=" + Web.encode(root + "collections/2-empty"))) return TestServer.Reply.json("{\"type\":\"collection\"}");
+            if (path.equals("/api/page?url=" + Web.encode(root + "collections/3-failed"))) return TestServer.Reply.json("{\"type\":\"collection\",\"error\":\"failed\"}");
+            if (path.equals("/api/image?url=" + Web.encode(url) + "&w=240")) return TestServer.Reply.of(200, "image/gif", "GIF89a\u0001\u0000\u0001\u0000\u0000\u0000\u0000;");
+            return TestServer.Reply.of(404, "text/plain", "not in the store");
+        })) {
+            Server nyt = new Server(host.uri("/").toString(), TOKEN, Web.NETWORK);
+            CollectionSource.Page first = nyt.collections(0);
+            check.ok("more collections using server total", first.more);
+            check.same("only valid collection URLs", 1, first.collections.size());
+            RecipeCollection group = first.collections.get(0);
+            check.same("collection title", "Dinners & Sides", group.title);
+            check.same("member count", 3, group.count);
+            check.same("cover reference", "nyt:240:collections/1-test", group.image);
+            check.same("cover through server", 'G', (char) nyt.image(group.image)[0]);
+            List<Hit> hits = nyt.members(group.id);
+            check.same("ordered canonical members only", 2, hits.size());
+            check.same("first id", "nyt:recipes/4-soup", hits.get(0).id);
+            check.same("second title from slug", "Roast chicken", hits.get(1).title);
+            check.same("thumbnail uses recipe page", "nyt:120:recipes/3-roast-chicken", hits.get(1).image);
+            check.same("only one request to open a collection", 3, host.seen.size());
+            CollectionSource.Page last = nyt.collections(1);
+            check.ok("last page", !last.more);
+            check.same("no cover", "", last.collections.get(0).image);
+            check.ok("empty collection", nyt.members(last.collections.get(0).id).isEmpty());
+            check.fails("recipe id rejected", "isn't there", () -> nyt.members("nyt:recipes/4-soup"));
+            check.fails("bad collection frame", "isn't there", () -> nyt.members("nyt:collections/3-failed"));
+        }
+        Sample sample = new Sample(0);
+        for (RecipeCollection collection : sample.collections(0).collections) {
+            List<Hit> hits = sample.members(collection.id);
+            check.same("sample count for " + collection.title, collection.count, hits.size());
+            for (Hit hit : hits) check.same("sample member opens", hit.title, sample.recipe(hit.id).title);
+        }
     }
 
     private static void credentials(Check check) throws Exception {

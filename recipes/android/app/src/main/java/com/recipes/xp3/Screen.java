@@ -7,7 +7,6 @@ import android.graphics.Path;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -48,13 +47,13 @@ abstract class Screen extends BaseActivity {
 
     @Override
     public boolean onKeyDown(int key, KeyEvent event) {
-        if (key == KeyEvent.KEYCODE_MENU) return true;
+        if (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_SOFT_LEFT) return true;
         return super.onKeyDown(key, event);
     }
 
     @Override
     public boolean onKeyUp(int key, KeyEvent event) {
-        if (key == KeyEvent.KEYCODE_MENU) {
+        if (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_SOFT_LEFT) {
             if (!event.isCanceled()) menu();
             return true;
         }
@@ -104,14 +103,10 @@ abstract class Screen extends BaseActivity {
     // ---- Focus ----------------------------------------------------------------
 
     /**
-     * Where the d-pad is: the warm tint with a red rule down the left edge;
-     * pressed, a deeper tint. Unfocused, `rest` (or nothing).
+     * Where the d-pad is: a warm tint; pressed, a deeper tint.
      */
     final Drawable focusCard(int restColor) {
-        LayerDrawable focused = new LayerDrawable(new Drawable[] {
-            new ColorDrawable(color(R.color.focus)), new ColorDrawable(color(R.color.red))});
-        focused.setLayerGravity(1, Gravity.START | Gravity.FILL_VERTICAL);
-        focused.setLayerWidth(1, dp(3));
+        Drawable focused = new ColorDrawable(color(R.color.focus));
         StateListDrawable states = new StateListDrawable();
         states.addState(new int[] {android.R.attr.state_pressed}, new ColorDrawable(color(R.color.press_fill)));
         states.addState(new int[] {android.R.attr.state_focused}, focused);

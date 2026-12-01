@@ -28,7 +28,7 @@ import java.util.List;
  * inside the app; Overnight Oats names one that doesn't exist, and
  * the green beans have none, as some recipes on a site will.
  */
-public final class Sample implements Source {
+public final class Sample implements CollectionSource {
 
     static final int PAGE = 8;
     static final int MANY = 30;
@@ -75,6 +75,41 @@ public final class Sample implements Source {
         int from = Math.min(found.size(), page * PAGE);
         int to = Math.min(found.size(), from + PAGE);
         return new Results(query, page, found.subList(from, to), to < found.size());
+    }
+
+    private static final String[][] COLLECTIONS = {
+        {"Weeknight Dinners", "curry", "stirfry", "shakshuka", "risotto", "tomatosoup"},
+        {"Easy Baking", "bananabread", "cookies", "crumble"},
+        {"Weekend Brunch", "pancakes", "shakshuka", "oats"},
+        {"Comfort Food", "lasagne", "roastchicken", "chili", "pulledpork", "risotto"},
+    };
+
+    @Override
+    public Page collections(int page) throws InterruptedException {
+        pause();
+        List<RecipeCollection> out = new ArrayList<>();
+        if (page != 0) return new Page(out, false);
+        for (int i = 0; i < COLLECTIONS.length; i++) {
+            String[] group = COLLECTIONS[i];
+            out.add(new RecipeCollection("sample:collection" + i, group[0], "sample:" + group[1], group.length - 1));
+        }
+        return new Page(out, false);
+    }
+
+    @Override
+    public List<Hit> members(String id) throws Failure, InterruptedException {
+        pause();
+        for (int i = 0; i < COLLECTIONS.length; i++) {
+            if (!id.equals("sample:collection" + i)) continue;
+            List<Hit> out = new ArrayList<>();
+            String[] group = COLLECTIONS[i];
+            for (int j = 1; j < group.length; j++) {
+                String recipeId = "sample:" + group[j];
+                for (Recipe recipe : recipes) if (recipe.id.equals(recipeId)) out.add(recipe.hit());
+            }
+            return out;
+        }
+        throw Failure.of(Failure.Kind.GONE);
     }
 
     @Override

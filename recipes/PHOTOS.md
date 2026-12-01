@@ -2,7 +2,7 @@
 
 The made-up sample recipes and the ideas on the search screen use these photos. All are
 released to the public domain (CC0), so no credit is required; it is given anyway. Each is cropped to 3:2 and
-reduced to 360x240 (`android/core/src/main/resources/com/recipes/xp3/sample/`); six are also the idea tiles
+reduced to 360x240 (`android/core/src/main/resources/com/recipes/xp3/sample/`); some are also used for the home tiles and collection-cover fallbacks
 (`android/app/src/main/res/drawable-nodpi/idea_*.jpg`).
 
 | Picture | Photographer | Source | Licence |
