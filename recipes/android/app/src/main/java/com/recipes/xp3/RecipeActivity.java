@@ -29,7 +29,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 
-/** Two independently scrolling recipe panels, with the screen kept on while cooking. */
+/** A shared recipe intro above two independently scrolling cooking panels. */
 public final class RecipeActivity extends Screen {
 
     static final String EXTRA_ID = "id";
@@ -58,6 +58,8 @@ public final class RecipeActivity extends Screen {
     private final Set<Integer> ticked = new HashSet<Integer>();
     private final Set<Integer> done = new HashSet<Integer>();
     private FrameLayout content;
+    private Pane intro;
+    private LinearLayout cooking;
     private final Pane[] panes = new Pane[2];
     private final TextView[] tabs = new TextView[2];
     private int active;
@@ -129,7 +131,20 @@ public final class RecipeActivity extends Screen {
     private void show(Recipe found) {
         recipe = found;
         servings = base(recipe);
-        LinearLayout reader = vertical();
+        cooking = vertical();
+        // The shared intro scrolls away; the tabs and their panel then fill one viewport.
+        cooking.setLayoutParams(wide());
+        intro = new Pane(new ScrollView(this) {
+            @Override
+            protected void onMeasure(int width, int height) {
+                cooking.getLayoutParams().height = MeasureSpec.getSize(height);
+                super.onMeasure(width, height);
+            }
+        });
+        intro.scroll.setVerticalScrollBarEnabled(false);
+        overview(intro);
+        if (!recipe.description.isEmpty()) intro.page.addView(about(), wide());
+        intro.page.addView(cooking);
         LinearLayout tabBar = new LinearLayout(this);
         tabBar.setBackgroundColor(color(R.color.cream));
         FrameLayout panels = new FrameLayout(this);
@@ -143,25 +158,25 @@ public final class RecipeActivity extends Screen {
             tab.setFocusable(false);
             tabs[i] = tab;
             tabBar.addView(tab, new LinearLayout.LayoutParams(0, dp(36), 1));
-            Pane pane = new Pane();
+            Pane pane = new Pane(new ScrollView(this));
             panes[i] = pane;
             panels.addView(pane.scroll, new FrameLayout.LayoutParams(-1, -1));
         }
-        reader.addView(tabBar, wide());
-        reader.addView(panels, Ui.weighted());
+        cooking.addView(tabBar, wide());
+        cooking.addView(panels, Ui.weighted());
 
         Pane ingredients = panes[INGREDIENTS];
-        overview(ingredients);
-        if (recipe.description.length() > 0) ingredients.page.addView(about(), wide());
-        for (int i = 0; i < recipe.ingredients.size(); i++) ingredients.add(ingredient(i), i);
+        for (int i = 0; i < recipe.ingredients.size(); i++) ingredients.add(ingredient(i));
         if (recipe.ingredients.isEmpty()) ingredients.page.addView(empty("No ingredients listed"), wide());
         Pane preparation = panes[PREPARATION];
-        for (int i = 0; i < recipe.steps.size(); i++) preparation.add(step(i), i);
+        for (int i = 0; i < recipe.steps.size(); i++) preparation.add(step(i));
         if (recipe.steps.isEmpty()) preparation.page.addView(empty("No preparation listed"), wide());
         preparation.page.addView(credit(), wide());
 
-        Ui.fill(content, reader);
+        Ui.fill(content, intro.scroll);
         select(INGREDIENTS);
+        intro.scroll.setFocusable(true);
+        intro.scroll.requestFocus();
     }
 
     private View empty(String words) {
@@ -184,8 +199,31 @@ public final class RecipeActivity extends Screen {
             underline.setLayerHeight(0, dp(current ? 2 : 1));
             tabs[i].setBackground(underline);
         }
-        // The old panel is kept laid out. Focusing the viewport (not a row) doesn't move it.
-        panes[active].scroll.requestFocus();
+        // Both panels stay laid out, so changing tabs doesn't change either scroll offset.
+    }
+
+    private boolean tabsVisible() {
+        return cooking.getTop() - intro.scroll.getScrollY() + tabs[0].getHeight() <= intro.scroll.getHeight();
+    }
+
+    private void move(int direction) {
+        Pane pane = panes[active];
+        if (intro.scroll.canScrollVertically(1) || (direction < 0 && pane.selected <= 0
+                && !pane.scroll.canScrollVertically(-1) && intro.scroll.canScrollVertically(-1))) {
+            intro.move(direction);
+        } else if (active == INGREDIENTS) {
+            pane.moveRow(direction);
+        } else {
+            pane.move(direction);
+        }
+    }
+
+    private void leftRight(int direction, int repeat) {
+        if (!tabsVisible() || intro.hasVisibleSelection()) {
+            serve(direction);
+        } else if (repeat == 0) {
+            select(direction < 0 ? INGREDIENTS : PREPARATION);
+        }
     }
 
     @Override
@@ -196,11 +234,11 @@ public final class RecipeActivity extends Screen {
         switch (key) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if (down && event.getRepeatCount() == 0) select(key == KeyEvent.KEYCODE_DPAD_LEFT ? INGREDIENTS : PREPARATION);
+                if (down) leftRight(key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1, event.getRepeatCount());
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
             case KeyEvent.KEYCODE_DPAD_DOWN:
-                if (down) panes[active].move(key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
+                if (down) move(key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1);
                 return true;
             case KeyEvent.KEYCODE_STAR:
             case KeyEvent.KEYCODE_POUND:
@@ -208,41 +246,38 @@ public final class RecipeActivity extends Screen {
                 return true;
             default:
                 if (!Ui.isOk(key)) return super.dispatchKeyEvent(event);
-                if (!down && !event.isCanceled()) panes[active].activate();
+                if (!down && !event.isCanceled()) {
+                    if (intro.scroll.canScrollVertically(1)) intro.activate();
+                    else panes[active].activate();
+                }
                 return true;
         }
     }
 
     /** A viewport and its own selected row. Vertical keys never let Android jump to a child. */
     private final class Pane {
-        final ScrollView scroll = new ScrollView(RecipeActivity.this);
+        final ScrollView scroll;
         final LinearLayout page = vertical();
         final List<View> rows = new ArrayList<>();
         int selected = -1;
-        int firstRecipeRow;
 
-        Pane() {
-            scroll.setFocusable(true);
+        Pane(ScrollView scroll) {
+            this.scroll = scroll;
+            scroll.setFocusable(false);
             scroll.setDefaultFocusHighlightEnabled(false);
             scroll.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             scroll.addView(page, wide());
         }
 
-        void add(View row, int index) {
-            bind(row, index);
+        void add(View row) {
             rows.add(row);
             page.addView(row, wide());
         }
 
-        void bind(View row, int index) {
-            row.setOnClickListener(v -> toggle(index));
-        }
-
-        void replace(int position, View row, int index) {
+        void replace(int position, View row) {
             View old = rows.set(position, row);
             int child = page.indexOfChild(old);
             page.removeViewAt(child);
-            bind(row, index);
             row.setSelected(position == selected);
             page.addView(row, child, wide());
         }
@@ -280,10 +315,40 @@ public final class RecipeActivity extends Screen {
             }
         }
 
-        void activate() {
-            if (selected >= 0 && top(rows.get(selected)) < scroll.getHeight() && bottom(rows.get(selected)) > 0) {
-                rows.get(selected).performClick();
+        /** Ingredients advance exactly one row; only scroll enough to make it readable. */
+        void moveRow(int direction) {
+            int height = scroll.getHeight();
+            if (selected >= 0) {
+                // Exception for an ingredient taller than the viewport: read the rest before leaving it.
+                View current = rows.get(selected);
+                if (current.getHeight() > height) {
+                    int remaining = direction > 0 ? bottom(current) - height : -top(current);
+                    if (remaining > 0) {
+                        scroll.scrollBy(0, direction * Math.min(remaining, dp(KeyList.STEP_DP)));
+                        return;
+                    }
+                }
             }
+            int next = selected + direction;
+            if (next < 0) {
+                scroll.scrollTo(0, 0);
+                return;
+            }
+            if (next >= rows.size()) return;
+            View target = rows.get(next);
+            int start = top(target), end = bottom(target);
+            if (target.getHeight() > height) scroll.scrollBy(0, direction > 0 ? start : end - height);
+            else if (start < 0) scroll.scrollBy(0, start);
+            else if (end > height) scroll.scrollBy(0, end - height);
+            choose(next);
+        }
+
+        boolean hasVisibleSelection() {
+            return selected >= 0 && top(rows.get(selected)) < scroll.getHeight() && bottom(rows.get(selected)) > 0;
+        }
+
+        void activate() {
+            if (hasVisibleSelection()) rows.get(selected).performClick();
         }
     }
 
@@ -291,20 +356,14 @@ public final class RecipeActivity extends Screen {
         return recipe.serves > 0 ? recipe.serves : 1;
     }
 
-    private void toggle(int index) {
-        if (index < 0) {
-            menu();
-            return;
-        }
-        Set<Integer> set = active == INGREDIENTS ? ticked : done;
+    private void toggle(int which, int index) {
+        Set<Integer> set = which == INGREDIENTS ? ticked : done;
         if (!set.remove(index)) set.add(index);
-        if (active == INGREDIENTS) panes[active].replace(index + panes[active].firstRecipeRow, ingredient(index), index);
-        else panes[active].replace(index, step(index), index);
+        panes[which].replace(index, which == INGREDIENTS ? ingredient(index) : step(index));
     }
 
     private void updateIngredients() {
-        Pane pane = panes[INGREDIENTS];
-        for (int i = 0; i < recipe.ingredients.size(); i++) pane.replace(i + pane.firstRecipeRow, ingredient(i), i);
+        for (int i = 0; i < recipe.ingredients.size(); i++) panes[INGREDIENTS].replace(i, ingredient(i));
     }
 
     private void serve(int change) {
@@ -318,7 +377,7 @@ public final class RecipeActivity extends Screen {
     @Override
     void menu() {
         if (recipe == null) return;
-        PopupMenu popup = new PopupMenu(this, tabs[active]);
+        PopupMenu popup = new PopupMenu(this, tabsVisible() ? tabs[active] : intro.scroll);
         popup.getMenu().add(0, 1, 0, recipe.serves > 0 ? "Fewer servings" : "Scale down").setEnabled(servings > 1);
         popup.getMenu().add(0, 2, 1, recipe.serves > 0 ? "More servings" : "Scale up").setEnabled(servings < Recipe.MAX_SERVES);
         if (servings != base(recipe)) popup.getMenu().add(0, 3, 2,
@@ -333,7 +392,7 @@ public final class RecipeActivity extends Screen {
                     ticked.clear();
                     done.clear();
                     updateIngredients();
-                    for (int i = 0; i < recipe.steps.size(); i++) panes[PREPARATION].replace(i, step(i), i);
+                    for (int i = 0; i < recipe.steps.size(); i++) panes[PREPARATION].replace(i, step(i));
                     break;
             }
             return true;
@@ -348,10 +407,12 @@ public final class RecipeActivity extends Screen {
     private CharSequence yieldText() {
         boolean scaled = servings != base(recipe);
         String value = recipe.serves > 0 ? servingsText(servings) : scaled ? "\u00d7" + servings : "as written";
-        SpannableString out = new SpannableString(value);
+        SpannableString out = new SpannableString("\u2039 " + value + " \u203a");
+        out.setSpan(new ForegroundColorSpan(color(R.color.grey)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.setSpan(new ForegroundColorSpan(color(R.color.grey)), out.length() - 1, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (scaled) {
-            out.setSpan(new ForegroundColorSpan(color(R.color.red)), 0, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            out.setSpan(new FontSpan(look.sansMedium), 0, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new ForegroundColorSpan(color(R.color.red)), 2, 2 + value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            out.setSpan(new FontSpan(look.sansMedium), 2, 2 + value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out;
     }
@@ -384,9 +445,8 @@ public final class RecipeActivity extends Screen {
         yieldValue = (TextView) yield.getChildAt(1);
         yield.setPadding(dp(10), dp(6), dp(10), dp(6));
         yield.setBackground(focusCard(color(R.color.paper)));
-        yield.addView(type("\u203a", Look.FACTS, look.sansBold, R.color.grey));
-        pane.add(yield, -1);
-        pane.firstRecipeRow = pane.rows.size();
+        yield.setOnClickListener(v -> menu());
+        pane.add(yield);
     }
 
     /** The photo, once: hidden for good if there is none or it doesn't come. */
@@ -479,7 +539,9 @@ public final class RecipeActivity extends Screen {
         text.setLineSpacing(dp(2), 1f);
         text.setPadding(dp(10), dp(1), 0, 0);
         row.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        return ruled(row);
+        View item = ruled(row);
+        item.setOnClickListener(v -> toggle(INGREDIENTS, index));
+        return item;
     }
 
     /**
@@ -513,7 +575,9 @@ public final class RecipeActivity extends Screen {
         text.setLineSpacing(dp(3), 1f);
         text.setPadding(0, dp(7), 0, 0);
         row.addView(text, wide());
-        return ruled(row);
+        View item = ruled(row);
+        item.setOnClickListener(v -> toggle(PREPARATION, index));
+        return item;
     }
 
     /** Where it comes from, on cream: the site, and who wrote it. */

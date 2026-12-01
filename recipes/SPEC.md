@@ -67,7 +67,8 @@ ringed in ink while it has the keys.
   the next page. Opening a card shows recipe links in collection order.
   Back returns to the previous list at its old position.
 - **OK** (on its press) or the keyboard's Search runs the search; **Down**
-  from the box goes into what is under it.
+  from the box goes into what is under it. The search field enables the
+  installed keypad's predictive T9 by default.
 - **Searching**: a small red spinner over "Searching". Back stops it and
   puts back what was there.
 - **Results**: rows on white with hairline rules. Each has the recipe's
@@ -117,22 +118,27 @@ or signed out starts the app over, forgetting the recipes kept in memory.
 While it comes: the spinner over the result's title. If it fails:
 "Couldn't open the recipe", the reason, and Try again.
 
-The screen stays awake. A fixed tab bar puts **Ingredients** on the left and
-**Preparation** on the right. The selected panel takes the screen width.
+The screen stays awake. The photo, title, author, time, rating, yield or scale,
+and explanatory text are a single shared introduction. A missing photo is
+hidden. Recipes without a serving count show what they make and a scale
+multiplier instead.
 
-- **Ingredients** opens at the recipe photo, serif title, author, time,
-  rating, yield or scale, and description. The ingredients follow; leading
-  amounts and units are bold, and a scaled amount turns red. A missing photo
-  is hidden. Recipes without a serving count show what they make and a scale
-  multiplier instead of a serving count.
-- **Preparation** starts at Step 1, followed by the remaining steps and
-  the credit. Step numbers use the slab; step text uses Libre Franklin Medium.
-- **Left / Right** switches panels. Each keeps its own scroll position and
-  selected row. **Up / Down** scroll by 36dp, as in the New Yorker app, or
-  move the highlight to a fully visible adjacent row without scrolling.
+- **Ingredients** and **Preparation** are side by side below that introduction.
+  They stay at the top of the screen once the introduction has scrolled away.
+- Ingredients show leading amounts and units in bold; a scaled amount turns
+  red. Preparation starts at Step 1 and ends with the credit. Step numbers
+  use the slab; step text uses Libre Franklin Medium.
+- In the introduction, **Left / Right** decreases or increases servings
+  before the tabs appear or while the yield or scale row is highlighted.
+  At the tabs, Left / Right switches panels. Each keeps its own scroll and
+  selected row.
+- **Up / Down** moves one ingredient per press, bringing it into view if
+  needed. In the introduction and Preparation, Up / Down still scrolls by
+  36dp or selects a fully visible adjacent row. From the start of either
+  panel, Up returns to the introduction.
 - **OK** on a highlighted ingredient or step toggles its tick. On the yield
   or scale row it opens the servings menu.
-- **Menu**, or the *** / #** keys, changes the serving count or scale from 1 to 99.
+- **Menu**, or the `*` and `#` keys, changes the serving count or scale from 1 to 99.
   The yield and amounts keep the bundled Libre Franklin font when scaled.
   Menu also offers a reset when scaled and a clear option when anything is ticked.
 - **Back** returns to the search results or collection, where it was.
@@ -154,7 +160,8 @@ Ticks and servings last while the recipe is open.
     in the blocks: unreadable. The page is the canonical address.
   - collections: `GET /api/search?kind=collection&limit=10&offset=<page*10>`;
     opening a result reads its frame with `GET /api/page?url=...`. Its `items`
-    array contains the ordered recipe addresses. The list uses titles from
+    array contains the ordered recipe addresses. Accept both `/collections/...`
+    and collection paths under publisher profiles. The list uses titles from
     their slugs until a recipe is opened; it does not fetch every recipe page.
   - pictures: `GET /api/image?url=...&w=<width>`, named `nyt:<width>:<path>`:
     120 wide for a result, 240 for the recipe's photo, which it has when

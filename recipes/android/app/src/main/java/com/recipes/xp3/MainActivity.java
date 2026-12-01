@@ -133,7 +133,8 @@ public final class MainActivity extends Screen {
         field.setIncludeFontPadding(false);
         field.setSingleLine(true);
         field.setGravity(Gravity.CENTER_VERTICAL);
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        // The stock keypad treats NO_SUGGESTIONS as a non-predictive field.
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
         field.setTypeface(look.sans);
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         field.setFilters(new InputFilter[] {new InputFilter.LengthFilter(80)});
