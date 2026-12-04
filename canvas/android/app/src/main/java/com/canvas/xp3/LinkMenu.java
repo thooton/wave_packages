@@ -1,18 +1,15 @@
 package com.canvas.xp3;
 
-import android.Manifest;
-
 import com.canvas.xp3.data.Assignment;
 import com.canvas.xp3.data.Detail;
 import com.canvas.xp3.data.Link;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * What OK on a link in a teacher's text offers: read it here, or save it to
- * the Download folder on the SD card. An assignment link simply opens it.
+ * the phone's Download folder. An assignment link simply opens it.
  */
 final class LinkMenu {
 
@@ -34,8 +31,7 @@ final class LinkMenu {
         List<Sheet.Choice> choices = new ArrayList<>();
         choices.add(new Sheet.Choice("Open", R.drawable.ic_open, link.kind == Link.WEB ? link.site() : null,
             () -> open(app, link, title)));
-        choices.add(new Sheet.Choice("Save to SD card", R.drawable.ic_folder, null,
-            () -> app.withPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE, () -> save(app, link, title))));
+        choices.add(new Sheet.Choice("Save to Downloads", R.drawable.ic_folder, null, () -> save(app, link, title)));
         Sheet.menu(app, title, choices);
     }
 
@@ -45,12 +41,12 @@ final class LinkMenu {
     }
 
     private static void save(final MainActivity app, final Link link, final String title) {
-        app.say("Downloading…");
-        app.background(() -> {
-            File kept = link.kind == Link.FILE ? app.backend.download(link.id, null) : app.backend.fetchLink(link, title);
-            File saved = app.backend.saveToCard(com.xp3.common.ui.Card.root(app), kept);
-            android.media.MediaScannerConnection.scanFile(app, new String[] { saved.getPath() }, null, null);
-            return saved;
-        }, (saved, failure) -> app.say(saved != null ? "Saved to SD card/Download/" + saved.getName() : failure));
+        if (link.kind == Link.FILE) {
+            List<Detail.FileRef> one = new ArrayList<>();
+            one.add(new Detail.FileRef(link.id, title, -1, null));
+            Downloads.save(app, one);
+        } else {
+            Downloads.save(app, () -> app.backend.fetchLink(link, title));
+        }
     }
 }

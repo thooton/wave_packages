@@ -148,8 +148,21 @@ queued). Top line "‹ <where you came from>", class dot and code. Then:
 - Rubric rows ("earned/points", "–" unscored), then the "Private
   comments" box.
 
-Options: Rename and Remove (on a piece), Add work (when allowed), Private
-comments, "No reminders for CODE" / "Remind me about CODE".
+Options: Rename and Remove (on a piece), Save to Downloads (on a teacher's
+file or a turned-in file), "Save all to Downloads" ("Save file to
+Downloads" for one; while the teacher's files show), Add work (when
+allowed), Private comments, "No reminders for CODE" / "Remind me about
+CODE".
+
+- Save to Downloads copies the file into the phone's own Download folder
+  (internal storage, not the SD card), downloading it first if needed,
+  under the name Canvas gives it (characters a phone can't store become
+  "_"), so it can go on to a tablet or computer. "Downloading…", then
+  "Saved to Downloads/<name>", "Already in Downloads/<name>" (the same
+  file saved before), "Saved N files to Downloads", or "Saved N of M
+  files to Downloads." and why. A different file of the same name gets
+  " (2)". Storage permission is asked for on first use. With no signal a
+  file kept from before is still saved.
 
 - Add your work: Write an answer, Take photos, Record audio, Choose a
   file, Add a link (only what the assignment accepts). Camera, microphone
@@ -212,7 +225,8 @@ title: the address without https:// and www. Options: Clear, Cancel.
 The file name and, for PDFs, "Page N of M" on top. PDFs and pictures fit
 the width, text files show as text, others "This file can't be shown on
 the phone". Up/Down scroll; Left/Right and OK turn PDF pages (wrapping).
-Options: Zoom / Fit (double width; Left/Right pan). A teacher file is
+Options: Save to Downloads (a Canvas file, as on the assignment page),
+Zoom / Fit (double width; Left/Right pan). A teacher file is
 downloaded once and kept; failing: "Couldn't download" and why.
 
 ### Links, web pages, Canvas pages
@@ -221,9 +235,9 @@ downloaded once and kept; failing: "Couldn't download" and why.
   "That assignment isn't in this semester's classes."; to another Canvas
   page: "That Canvas page opens on a computer."
 - Otherwise a sheet titled with the link text (cut at 60): Open (with the
-  site), Save to SD card. Open shows a Canvas file, PDF or picture in the
-  viewer, a web page as its text. Save: "Downloading…", then "Saved to SD
-  card/Download/<name>" (a clash gets " (2)"), or "No SD card".
+  site), Save to Downloads. Open shows a Canvas file, PDF or picture in the
+  viewer, a web page as its text. Save: as on the assignment page, into
+  the phone's Download folder.
 - Web and Canvas pages scroll with Up/Down, stopping at links in view.
   No text: "This page has no text to show." / "This page is empty."
 
@@ -336,12 +350,9 @@ DESIGN.md "Canvas: Week Strip" holds. Text sizes are 1.15x (Default) and
    download when opened. Should it control that, or go?
 2. Reminders default to "Evening before, 18:00", yet README and AGENTS.md
    call them opt-in. Should the default be Off?
-3. "Save to SD card" uses plain file writes, which root AGENTS.md says
-   fail on the XP3's card without the card grant. This spec assumes it is
-   meant to work (through CardGrant).
-4. Lines that tell the user what to do survive the "show, don't tell"
+3. Lines that tell the user what to do survive the "show, don't tell"
    sweep: "Press 0 for today.", "Press OK to stop.", "Fit the page inside
    the corners", "Sign in under Settings, then Account.", the token and
    time zone help, the per-class reminders note, "Type the whole address,
    like https://example.com". Keep or cut?
-5. PDF pages wrap from the last back to the first. Intended?
+4. PDF pages wrap from the last back to the first. Intended?

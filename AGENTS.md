@@ -123,9 +123,9 @@ See `books/.../CardFiles.java` for reading, deleting, and renaming another app's
 Then call `MediaScannerConnection.scanFile` on the saved paths so other
 apps see them.
 
-Already known to still use plain writes on the card, and so broken in the
-same way: Canvas's link save (`Backend.saveToCard`, into SD card/Download).
 Mail avoids the problem by falling back to its own `Android/data` folder.
+Canvas saves into the phone's own Download folder instead
+(`Backend.saveToDownloads`), which plain writes reach.
 
 ## Building
 
