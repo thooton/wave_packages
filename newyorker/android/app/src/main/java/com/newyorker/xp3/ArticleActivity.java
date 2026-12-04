@@ -1,10 +1,10 @@
 package com.newyorker.xp3;
 
-import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.media.MediaScannerConnection;
 import android.graphics.Paint;
 import android.graphics.Rect;
@@ -33,6 +33,8 @@ import com.newyorker.xp3.news.Article;
 import com.newyorker.xp3.news.Block;
 import com.newyorker.xp3.news.Story;
 import com.xp3.common.ui.BaseActivity;
+import com.xp3.common.ui.Card;
+import com.xp3.common.ui.CardGrant;
 import com.xp3.common.ui.Ui;
 
 import java.io.File;
@@ -135,6 +137,7 @@ public final class ArticleActivity extends BaseActivity {
                 result = Article.parse(story.url, Net.page(story.url), Net.PICTURE_WIDTH);
                 if (!result.hasBody()) error = "This page has no article to read here.";
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 return;
             } catch (Exception e) {
                 error = e.getMessage() == null ? "Something went wrong." : e.getMessage();
@@ -512,7 +515,8 @@ public final class ArticleActivity extends BaseActivity {
         popup.show();
     }
 
-    private static final int ASK_STORAGE = 1;
+    private static final int ASK_CARD = 1;
+    private File askedCard;
     private boolean exporting;
 
     /**
@@ -521,22 +525,42 @@ public final class ArticleActivity extends BaseActivity {
      * fetched again at print size.
      */
     private void pdf() {
-        if (article == null || exporting) return;
-        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, ASK_STORAGE);
+        if (article == null || exporting || askedCard != null) return;
+        File card = Card.root(this);
+        if (card == null) {
+            toast("Insert an SD card to save a PDF");
             return;
         }
+        Uri tree = CardGrant.tree(this, card);
+        if (tree == null) {
+            Intent ask = CardGrant.ask(this);
+            if (ask != null) {
+                try {
+                    startActivityForResult(ask, ASK_CARD);
+                    askedCard = card;
+                    return;
+                } catch (ActivityNotFoundException ignored) {
+                    // Some Android builds don't provide the grant dialog.
+                }
+            }
+            toast("Couldn’t ask for SD card access");
+            return;
+        }
+        export(article, card, tree);
+    }
+
+    private void export(Article from, File card, Uri tree) {
         exporting = true;
-        final Article from = article;
         toast("Making the PDF\u2026");
         worker.execute(() -> {
             File file = null;
             String error = null;
             try {
-                file = PdfExport.write(getApplicationContext(), from);
+                file = PdfExport.write(getApplicationContext(), from, card, tree);
                 MediaScannerConnection.scanFile(getApplicationContext(),
                     new String[] {file.getAbsolutePath()}, new String[] {"application/pdf"}, null);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 return;
             } catch (Exception | OutOfMemoryError e) {
                 error = e.getMessage() == null ? "Something went wrong." : e.getMessage();
@@ -546,17 +570,30 @@ public final class ArticleActivity extends BaseActivity {
             runOnUiThread(() -> {
                 exporting = false;
                 if (failure != null) toast("Couldn\u2019t make the PDF: " + failure);
-                else toast("Saved to Download/New Yorker/" + done.getName());
+                else toast("Saved to SD card/Download/New Yorker/" + done.getName());
             });
         });
     }
 
     @Override
-    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(request, permissions, results);
-        if (request != ASK_STORAGE) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) pdf();
-        else toast("Saving a PDF needs access to storage");
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != ASK_CARD) return;
+        File wanted = askedCard;
+        askedCard = null;
+        try {
+            if (CardGrant.answered(this, result, data)) {
+                File card = Card.root(this);
+                Uri tree = wanted != null && wanted.equals(card) ? CardGrant.tree(this, card) : null;
+                if (tree != null && article != null && !exporting) {
+                    export(article, card, tree);
+                    return;
+                }
+            }
+        } catch (SecurityException ignored) {
+            // A grant that could not be kept is no grant.
+        }
+        toast("Couldn’t save without SD card access");
     }
 
     @Override
