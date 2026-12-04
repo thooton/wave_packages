@@ -55,8 +55,9 @@ within www.newyorker.com (the shared `Http` never follows them).
   15 minutes when it is opened), `StoryAdapter` (section titles, the lead
   story and story rows), `ArticleActivity` (the article, its keys, text size
   and saving), `PdfExport` (Save as PDF: PdfDocument and StaticLayout on
-  US Letter, into `Download/New Yorker`, pictures fetched again at print
-  size; it shares `ArticleActivity.styled` and `DropCap` with the screen),
+  US Letter, into the SD card's `Download/New Yorker` through `CardGrant`
+  and Android's documents provider; pictures fetched again at print size;
+  it shares `ArticleActivity.styled` and `DropCap` with the screen),
   `DropCap`, `EndMark` (the ♦ drawn in ink: the Caslon has no glyph for it),
   `Pictures` (background loading, an in-memory LRU),
   `Net`, `Look` (fonts and text helpers).

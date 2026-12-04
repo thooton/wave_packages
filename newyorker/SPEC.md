@@ -134,19 +134,18 @@ button for the page; Back returns to the list.
 
 ### Save as PDF
 
-From the article menu. The first time it asks for storage permission; if
-refused, toasts "Saving a PDF needs access to storage" and nothing is saved;
-if granted, the export continues. Toasts "Making the PDF…", then "Saved to
-Download/New Yorker/<headline>.pdf", or "Couldn’t make the PDF: <error>".
-A second request while one is being made is ignored.
+From the article menu. An SD card is required. The first save to a card asks
+Android for access to it. If granted, the export continues; if refused, no
+PDF is written. Toasts "Making the PDF…", then "Saved to SD card/Download/New
+Yorker/<headline>.pdf", or "Couldn’t make the PDF: <error>". A second request
+while one is being made is ignored.
 
 The PDF is US Letter: the header over the lead picture, justified,
 hyphenated Caslon with drop caps, indented paragraphs, pictures fetched
 again at print size with captions, page numbers. The name is the headline
 without characters file systems refuse, cut to 80 characters ("Article" if
-empty); a clash becomes "<name> 2.pdf", "<name> 3.pdf"… It goes into the
-phone's own storage, in Download/New Yorker, and is media-scanned so other
-apps see it.
+empty); Android adds " (1)", " (2)" and so on for clashes. It goes only into
+SD card/Download/New Yorker and is media-scanned so other apps see it.
 
 ## Behaviour
 

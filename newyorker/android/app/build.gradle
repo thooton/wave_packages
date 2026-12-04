@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId "com.newyorker.xp3"
-        versionCode 13
-        versionName "1.2.6"
+        versionCode 14
+        versionName "1.2.7"
     }
 
     // The fonts are already compressed glyph outlines; leaving them stored

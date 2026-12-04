@@ -1,5 +1,6 @@
 package com.newyorker.xp3;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -8,7 +9,9 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfDocument;
+import android.net.Uri;
 import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -19,9 +22,9 @@ import android.text.style.LeadingMarginSpan;
 import com.newyorker.xp3.news.Article;
 import com.newyorker.xp3.news.Block;
 import com.newyorker.xp3.news.Site;
+import com.xp3.common.ui.CardGrant;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
@@ -69,32 +72,56 @@ final class PdfExport {
         red = context.getColor(R.color.rubric);
     }
 
-    /** The folder the PDFs go in: New Yorker, inside the phone's Download folder. */
-    static File folder() {
-        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "New Yorker");
-    }
-
-    /** Writes the article into the folder, named for its headline, and returns the file. */
-    static File write(Context context, Article article) throws IOException, InterruptedException {
-        File folder = folder();
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Couldn’t make the Download/New Yorker folder.");
-        File file = free(folder, name(article.hed));
+    /** Writes a new PDF through the SD card's documents provider and returns its actual path. */
+    static File write(Context context, Article article, File card, Uri tree) throws IOException, InterruptedException {
+        ContentResolver resolver = context.getContentResolver();
         PdfExport export = new PdfExport(context, article);
+        Uri doc = null;
+        boolean saved = false;
         try {
             export.draw();
-            OutputStream out = new FileOutputStream(file);
-            try {
+            Uri downloads = folder(resolver, tree, card, card, Environment.DIRECTORY_DOWNLOADS);
+            Uri parent = folder(resolver, tree, card, CardGrant.file(card, downloads), "New Yorker");
+            doc = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name(article.hed) + ".pdf");
+            if (doc == null) throw new IOException("Couldn’t create the PDF on the SD card.");
+            try (OutputStream out = resolver.openOutputStream(doc)) {
+                if (out == null) throw new IOException("Couldn’t open the PDF on the SD card.");
                 export.document.writeTo(out);
-            } finally {
-                out.close();
             }
-        } catch (IOException | InterruptedException | RuntimeException e) {
-            file.delete();
-            throw e;
+            File file = CardGrant.file(card, doc);
+            saved = true;
+            return file;
         } finally {
+            if (!saved && doc != null) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, doc);
+                } catch (IOException | RuntimeException ignored) {
+                    // The card may have been removed mid-write.
+                }
+            }
+            export.finishPage();
             export.document.close();
         }
-        return file;
+    }
+
+    private static Uri folder(ContentResolver resolver, Uri tree, File card, File parent, String name) throws IOException {
+        File file = new File(parent, name);
+        Uri existing = CardGrant.document(tree, card, file);
+        if (isFolder(resolver, existing)) return existing;
+        Uri doc = DocumentsContract.createDocument(resolver, CardGrant.document(tree, card, parent),
+            DocumentsContract.Document.MIME_TYPE_DIR, name);
+        if (doc == null) throw new IOException("Couldn’t create " + name + " on the SD card.");
+        if (!file.equals(CardGrant.file(card, doc))) {
+            // The provider numbered the folder: don't use it in place of Download/New Yorker.
+            DocumentsContract.deleteDocument(resolver, doc);
+            if (!isFolder(resolver, existing)) throw new IOException("Couldn’t open " + name + " on the SD card.");
+            return existing;
+        }
+        return doc;
+    }
+
+    private static boolean isFolder(ContentResolver resolver, Uri uri) {
+        return DocumentsContract.Document.MIME_TYPE_DIR.equals(resolver.getType(uri));
     }
 
     /** The headline as a file name: no characters a file system refuses, not too long. */
@@ -104,22 +131,21 @@ final class PdfExport {
         return clean.isEmpty() ? "Article" : clean;
     }
 
-    /** `name`.pdf, or "name 2.pdf" and so on when that is taken. */
-    private static File free(File folder, String name) {
-        File file = new File(folder, name + ".pdf");
-        for (int n = 2; file.exists(); n++) file = new File(folder, name + " " + n + ".pdf");
-        return file;
-    }
-
     private void draw() throws InterruptedException {
         newPage();
         header();
         body();
-        if (page != null) document.finishPage(page);
+        finishPage();
+    }
+
+    private void finishPage() {
+        if (page == null) return;
+        document.finishPage(page);
+        page = null;
     }
 
     private void newPage() {
-        if (page != null) document.finishPage(page);
+        finishPage();
         number++;
         page = document.startPage(new PdfDocument.PageInfo.Builder(WIDTH, HEIGHT, number).create());
         canvas = page.getCanvas();
