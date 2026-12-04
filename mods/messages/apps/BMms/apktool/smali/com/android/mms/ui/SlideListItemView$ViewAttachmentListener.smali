@@ -217,62 +217,22 @@
 .end method
 
 .method public save()V
-    .locals 5
+    .locals 4
 
-    .prologue
-    .line 220
-    const v0, 0x7f070261
+    # FIX(sd-downloads): inline vCards also need the SD card grant.
+    iget-object v0, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->this$0:Lcom/android/mms/ui/SlideListItemView;
 
-    .line 221
-    iget-object v1, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->this$0:Lcom/android/mms/ui/SlideListItemView;
-
-    iget-object v2, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->mAttachmentUri:Landroid/net/Uri;
-
-    iget-object v3, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->mAttachmentName:Ljava/lang/String;
-
-    invoke-static {v1, v2, v3}, Lcom/android/mms/ui/SlideListItemView;->-wrap0(Lcom/android/mms/ui/SlideListItemView;Landroid/net/Uri;Ljava/lang/String;)Landroid/net/Uri;
-
-    move-result-object v1
-
-    .line 222
-    if-eqz v1, :cond_0
-
-    .line 223
-    const v0, 0x7f070260
-
-    .line 224
-    iget-object v2, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->this$0:Lcom/android/mms/ui/SlideListItemView;
-
-    invoke-static {v2}, Lcom/android/mms/ui/SlideListItemView;->-get0(Lcom/android/mms/ui/SlideListItemView;)Landroid/content/Context;
-
-    move-result-object v2
-
-    new-instance v3, Landroid/content/Intent;
-
-    .line 225
-    const-string/jumbo v4, "android.intent.action.MEDIA_SCANNER_SCAN_FILE"
-
-    .line 224
-    invoke-direct {v3, v4, v1}, Landroid/content/Intent;-><init>(Ljava/lang/String;Landroid/net/Uri;)V
-
-    invoke-virtual {v2, v3}, Landroid/content/Context;->sendBroadcast(Landroid/content/Intent;)V
-
-    .line 227
-    :cond_0
-    iget-object v1, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->this$0:Lcom/android/mms/ui/SlideListItemView;
-
-    invoke-static {v1}, Lcom/android/mms/ui/SlideListItemView;->-get0(Lcom/android/mms/ui/SlideListItemView;)Landroid/content/Context;
-
-    move-result-object v1
-
-    const/4 v2, 0x0
-
-    invoke-static {v1, v0, v2}, Landroid/widget/Toast;->makeText(Landroid/content/Context;II)Landroid/widget/Toast;
+    invoke-static {v0}, Lcom/android/mms/ui/SlideListItemView;->-get0(Lcom/android/mms/ui/SlideListItemView;)Landroid/content/Context;
 
     move-result-object v0
 
-    invoke-virtual {v0}, Landroid/widget/Toast;->show()V
+    iget-object v1, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->mAttachmentUri:Landroid/net/Uri;
 
-    .line 228
+    const-string v2, "text/x-vcard"
+
+    iget-object v3, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->mAttachmentName:Ljava/lang/String;
+
+    invoke-static {v0, v1, v2, v3}, Lcom/android/mms/ui/WaveIMessageSave;->saveFromViewer(Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)V
+
     return-void
 .end method

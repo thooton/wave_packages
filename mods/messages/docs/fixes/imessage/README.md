@@ -125,7 +125,7 @@ resources, or conversation UI.
      H.264 MP4, AAC); a 1:1 iMessage with media becomes an MMS in the 1:1 thread. They are fetched
      over a separate short-lived TLS connection (`ROLE_MEDIA`, `MEDIA_GET`/`MEDIA_DATA`, resumable),
      never over the push connection. **Save attachment** on such a message downloads the full-size
-     file from the server into Download (`WaveIMessageSave`; hooks in
+     file from the server into the SD card’s Download folder (`WaveIMessageSave`; hooks in
      `ComposeMessageActivity.saveAttachment` and the attachment viewer's Save attachment / Save all in
      `BaseAttachmentViewActivity`); without a configured server it saves the preview as before. **Files** with no preview (PDFs,
      zips, documents; needs imsg-server with file registration) aren't stored on the phone: the
@@ -133,7 +133,7 @@ resources, or conversation UI.
      color with its extension, the name and the size, `WaveMessageUi.FileCard`),
      `WaveIMessageDb.recordFile` keeps its attachment id, and
      pressing the message (a confirm dialog) or **Download file** in its menu fetches the original
-     (`MEDIA_GET` full) into Download (`WaveIMessageSave.downloadFiles`); Save attachment / Save all
+     (`MEDIA_GET` full) into the SD card’s Download folder (`WaveIMessageSave.downloadFiles`); Save attachment / Save all
      on a message that also has photos downloads its files too. Older servers only sent the
      placeholder text, so their files can't be downloaded. Outgoing MMS with photos,
      video, audio or a contact go over iMessage (`MEDIA_PUT` uploads, then `SEND_MESSAGE`); the

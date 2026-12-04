@@ -2,33 +2,41 @@ package com.android.mms.ui;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
 import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
+import com.android.mms.model.MediaModel;
+import com.android.mms.model.MediaWithTextModel;
+import com.android.mms.model.SlideshowModel;
 import com.android.mms.wave.WaveIMessageDb;
 import com.android.mms.wave.WaveIMessageHost;
 import com.android.mms.wave.imsg.MediaClient;
+import com.google.android.mms.MmsException;
+import com.google.android.mms.pdu.PduBody;
+import com.google.android.mms.pdu.PduPart;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.List;
 
 /**
  * FEAT(imessage): "Save attachment" on an iMessage saves the full-size photo or video from the
- * server instead of the screen-size preview stored on the phone ({@code
- * ComposeMessageActivity.saveAttachment}, and the attachment viewer's Save attachment / Save all).
+ * server instead of the screen-size preview stored on the phone, from the conversation
+ * menu or the attachment viewer.
  * Reuses one media connection via {@code keepOpen()} when saving multiple files at once.
  * Also provides local part saving to Download/ for non-iMessage MMS attachments.
  */
@@ -37,11 +45,6 @@ public final class WaveIMessageSave {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private WaveIMessageSave() {}
-
-    /** Conversation menu "Save attachment": true if it took over saving message {@code msgId}. */
-    public static boolean saveFullSize(Activity a, long msgId) {
-        return saveAll(a, Uri.parse("content://mms/" + msgId));
-    }
 
     /** Attachment viewer "Save all": true if it took over saving the message at {@code msgUri}. */
     public static boolean saveAll(Activity a, Uri msgUri) {
@@ -76,8 +79,7 @@ public final class WaveIMessageSave {
     public static boolean savePart(Activity a, Uri partUri) {
         try {
             if (partUri == null) return false;
-            String[] m = WaveIMessageDb.get(a).mediaForPart(
-                    Uri.parse("content://mms/part/" + partUri.getLastPathSegment()));
+            String[] m = original(WaveIMessageDb.get(a), partUri);
             if (m == null) return false;
             List<String[]> items = new ArrayList<String[]>();
             items.add(m);
@@ -107,126 +109,198 @@ public final class WaveIMessageSave {
         }
     }
 
-    /** Saves a local MMS part URI directly to Download/ (fallback for carrier MMS). */
-    public static void saveLocalPart(Activity a, final Uri partUri, final String mime, final String filename) {
-        if (a == null || partUri == null) return;
-        final Context app = a.getApplicationContext();
-        new Thread(() -> {
-            try {
-                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                dir.mkdirs();
-                File dest = unique(dir, cleanName(filename, mime));
-                try (InputStream in = app.getContentResolver().openInputStream(partUri);
-                     OutputStream out = new FileOutputStream(dest)) {
-                    if (in == null) {
-                        toast(app, "Couldn't read attachment");
-                        return;
-                    }
-                    byte[] buf = new byte[32 * 1024];
-                    int r;
-                    while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
-                }
-                MediaScannerConnection.scanFile(app, new String[]{dest.getPath()},
-                        mime != null ? new String[]{mime} : null, null);
-                toast(app, "Saved to Download");
-            } catch (Throwable t) {
-                Log.w(TAG, "saveLocalPart failed", t);
-                toast(app, "Couldn't save attachment");
-            }
-        }, "wave-mms-save").start();
-    }
-
-    /** Saves multiple local MMS parts to Download/. */
-    public static void saveLocalParts(Activity a, final List<Uri> uris,
-                                      final List<String> mimes, final List<String> names) {
-        if (a == null || uris == null || uris.isEmpty()) return;
-        final Context app = a.getApplicationContext();
-        new Thread(() -> {
-            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            dir.mkdirs();
-            List<String> paths = new ArrayList<String>();
-            int saved = 0;
-            for (int i = 0; i < uris.size(); i++) {
-                Uri u = uris.get(i);
-                String mime = (mimes != null && i < mimes.size()) ? mimes.get(i) : null;
-                String name = (names != null && i < names.size()) ? names.get(i) : null;
-                if (u == null) continue;
+    /** Conversation Save attachment and stock viewer Save all, with a local MMS/preview fallback. */
+    public static void saveMessage(Activity a, Uri message) {
+        if (message == null || saveAll(a, message)) return;
+        WaveCardDownload.withCard(a, dest -> {
+            Context app = a.getApplicationContext();
+            new Thread(() -> {
                 try {
-                    File dest = unique(dir, cleanName(name, mime));
-                    try (InputStream in = app.getContentResolver().openInputStream(u);
-                         OutputStream out = new FileOutputStream(dest)) {
-                        if (in == null) continue;
-                        byte[] buf = new byte[32 * 1024];
-                        int r;
-                        while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                    PduBody body = SlideshowModel.getPduBody(app, message);
+                    List<Uri> uris = new ArrayList<>();
+                    List<String> mimes = new ArrayList<>();
+                    List<String> names = new ArrayList<>();
+                    for (int i = 0; body != null && i < body.getPartsNum(); i++) {
+                        PduPart part = body.getPart(i);
+                        String type = text(part.getContentType());
+                        Uri uri = part.getDataUri();
+                        if (uri == null || !exportable(type)) continue;
+                        uris.add(uri);
+                        mimes.add(type);
+                        byte[] name = part.getName();
+                        if (name == null) name = part.getFilename();
+                        if (name == null) name = part.getContentLocation();
+                        names.add(text(name));
                     }
-                    paths.add(dest.getPath());
-                    saved++;
-                } catch (Throwable t) {
-                    Log.w(TAG, "saveLocalParts item failed", t);
+                    saveParts(app, dest, uris, mimes, names);
+                } catch (MmsException | RuntimeException e) {
+                    Log.w(TAG, "Could not load MMS attachments", e);
+                    toast(app, "Couldn't read attachments");
                 }
-            }
-            if (!paths.isEmpty()) {
-                MediaScannerConnection.scanFile(app, paths.toArray(new String[paths.size()]), null, null);
-            }
-            toast(app, saved == 0 ? "Couldn't save attachments"
-                    : (saved == 1 ? "Saved to Download" : saved + " files saved to Download"));
-        }, "wave-mms-save-all").start();
+            }, "wave-mms-save-all").start();
+        });
     }
 
-    /** Downloads {mediaId, name} items full-size into Download; false (stock saves the preview) if offline. */
-    private static boolean start(Activity a, final List<String[]> items) {
+    public static void saveMessageId(Activity a, long msgId) {
+        saveMessage(a, Uri.parse("content://mms/" + msgId));
+    }
+
+    /** Save all in the stock attachment viewer, including iMessage files without previews. */
+    public static void saveSlides(Activity a, List<MediaWithTextModel> slides) {
+        Intent intent = a.getIntent();
+        if (intent != null && saveAll(a, intent.getData())) return;
+        if (slides == null) return;
+        List<Uri> uris = new ArrayList<>();
+        List<String> mimes = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (MediaWithTextModel slide : slides) {
+            MediaModel model = slide == null ? null : slide.getMediaModel();
+            if (model == null || model.getUri() == null) continue;
+            Uri uri = model.getUri();
+            String type = model.getContentType();
+            if (type == null || !exportable(type)) continue;
+            uris.add(uri);
+            mimes.add(type);
+            names.add(model.getSrc());
+        }
+        saveLocalParts(a, uris, mimes, names);
+    }
+
+    public static void saveSlide(Activity a, List<MediaWithTextModel> slides, int index) {
+        if (slides == null || index < 0 || index >= slides.size()) return;
+        MediaWithTextModel slide = slides.get(index);
+        MediaModel part = slide == null ? null : slide.getMediaModel();
+        if (part != null && part.getContentType() != null && exportable(part.getContentType())) {
+            saveFromViewer(a, part.getUri(), part.getContentType(), part.getSrc());
+        }
+    }
+
+    private static String[] original(WaveIMessageDb db, Uri part) {
+        if (!"content".equals(part.getScheme()) || !"mms".equals(part.getAuthority())) return null;
+        return db.mediaForPart(Uri.parse("content://mms/part/" + part.getLastPathSegment()));
+    }
+
+    /** Stock inline and full-screen viewers have a URI and may also know the name and type. */
+    public static void saveFromViewer(Context context, Uri part, String mime, String name) {
+        Context owner = context;
+        while (owner instanceof ContextWrapper && !(owner instanceof Activity)) {
+            Context base = ((ContextWrapper) owner).getBaseContext();
+            if (base == owner) break;
+            owner = base;
+        }
+        if (!(owner instanceof Activity)) {
+            toast(context, "Couldn't open SD card access");
+            return;
+        }
+        Activity a = (Activity) owner;
+        if (!savePart(a, part)) saveLocalPart(a, part, mime, name);
+    }
+
+    public static void saveLocalPart(Activity a, Uri part, String mime, String name) {
+        if (part == null) return;
+        saveLocalParts(a, Collections.singletonList(part), Collections.singletonList(mime),
+                Collections.singletonList(name));
+    }
+
+    public static void saveLocalParts(Activity a, List<Uri> uris, List<String> mimes, List<String> names) {
+        if (a == null || uris == null || uris.isEmpty()) return;
+        WaveCardDownload.withCard(a, dest -> {
+            Context app = a.getApplicationContext();
+            new Thread(() -> saveParts(app, dest, uris, mimes, names), "wave-mms-save-all").start();
+        });
+    }
+
+    private static void saveParts(Context app, WaveCardDownload.Destination dest, List<Uri> uris,
+                                  List<String> mimes, List<String> names) {
+        int saved = 0;
+        for (int i = 0; i < uris.size(); i++) {
+            Uri uri = uris.get(i);
+            if (uri == null) continue;
+            try {
+                String mime = mimes != null && i < mimes.size() ? mimes.get(i) : null;
+                if (mime == null) mime = app.getContentResolver().getType(uri);
+                if (mime == null && "file".equals(uri.getScheme())) {
+                    String ext = MimeTypeMap.getFileExtensionFromUrl(uri.toString());
+                    if (ext != null) mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT));
+                }
+                String name = names != null && i < names.size() ? names.get(i) : null;
+                if (name == null && "file".equals(uri.getScheme())) name = uri.getLastPathSegment();
+                try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+                    File file = dest.save(cleanName(name, mime), in);
+                    scan(app, file, mime);
+                    saved++;
+                }
+            } catch (IOException | RuntimeException e) {
+                Log.w(TAG, "Could not save MMS part", e);
+            }
+        }
+        report(app, saved, uris.size(), "Couldn't save attachments");
+    }
+
+    /** Downloads originals; false means the caller can save the preview instead. */
+    private static boolean start(Activity a, List<String[]> items) {
         if (items.isEmpty()) return false;
-        final Context app = a.getApplicationContext();
-        WaveIMessageHost host = WaveIMessageHost.get(app);
-        final MediaClient mc = host.mediaClient();
+        Context app = a.getApplicationContext();
+        MediaClient mc = WaveIMessageHost.get(app).mediaClient();
         if (mc == null) {
-            Toast.makeText(a, "iMessage isn't set up; saving the preview", Toast.LENGTH_SHORT).show();
+            toast(app, "iMessage isn't set up; saving the preview");
             return false;
         }
-        Toast.makeText(a, items.size() == 1 ? "Downloading " + displayName(items.get(0)[1]) + "\u2026"
-                : "Downloading " + items.size() + " files\u2026", Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
+        WaveCardDownload.withCard(a, dest -> {
+            toast(app, items.size() == 1 ? "Downloading " + displayName(items.get(0)[1]) + "…"
+                    : "Downloading " + items.size() + " files…");
+            new Thread(() -> {
                 int saved = 0;
-                String error = null;
-                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                dir.mkdirs();
-                List<String> paths = new ArrayList<String>();
                 boolean reuse = items.size() > 1;
                 if (reuse) mc.keepOpen();
                 try {
-                    for (String[] m : items) {
-                        File tmp = new File(app.getCacheDir(), "full-" + m[0]);
+                    for (String[] item : items) {
+                        File tmp = null;
                         try {
-                            MediaClient.Result r = mc.download(m[0], true, tmp, null);
-                            File out = unique(dir, r.name != null && !r.name.isEmpty() ? r.name : m[1]);
-                            copy(r.file, out);
-                            paths.add(out.getPath());
-                            saved++;
-                            Log.i(TAG, "saved full-size " + m[0] + " to " + out + " (" + r.length + " bytes)");
-                        } catch (IOException e) {
-                            Log.w(TAG, "full-size download of " + m[0] + " failed", e);
-                            error = e.getMessage();
+                            tmp = File.createTempFile("imessage-", ".download", app.getCacheDir());
+                            MediaClient.Result result = mc.download(item[0], true, tmp, null);
+                            String name = result.name != null && !result.name.isEmpty() ? result.name : item[1];
+                            try (InputStream in = new FileInputStream(result.file)) {
+                                File file = dest.save(exportName(name), in);
+                                scan(app, file, null);
+                                saved++;
+                            }
+                        } catch (IOException | RuntimeException e) {
+                            Log.w(TAG, "Could not save full-size attachment", e);
                         } finally {
-                            tmp.delete();
+                            if (tmp != null) {
+                                tmp.delete();
+                                new File(tmp.getPath() + ".part").delete();
+                            }
                         }
                     }
                 } finally {
                     if (reuse) mc.close();
                 }
-                if (!paths.isEmpty()) {
-                    MediaScannerConnection.scanFile(app, paths.toArray(new String[paths.size()]), null, null);
-                }
-                final String msg = saved == items.size()
-                        ? (saved == 1 ? "Saved to Download" : saved + " files saved to Download")
-                        : saved > 0 ? saved + " of " + items.size() + " saved to Download"
-                        : "Couldn't download" + (error == null ? "" : ": " + error);
-                toast(app, msg);
-            }
-        }, "wave-imsg-save").start();
+                report(app, saved, items.size(), "Couldn't download attachments");
+            }, "wave-imsg-save").start();
+        });
         return true;
+    }
+
+    private static String text(byte[] value) {
+        return value == null ? "" : new String(value, StandardCharsets.UTF_8);
+    }
+
+    private static boolean exportable(String mime) {
+        String type = mime.toLowerCase(Locale.ROOT);
+        return type.startsWith("image/") || type.startsWith("video/") || type.startsWith("audio/")
+                || type.equals("text/x-vcard") || type.equals("text/x-vcalendar") || type.equals("application/ogg");
+    }
+
+    private static void scan(Context app, File file, String mime) {
+        MediaScannerConnection.scanFile(app, new String[] {file.getPath()}, mime == null ? null : new String[] {mime}, null);
+    }
+
+    private static void report(Context app, int saved, int total, String fail) {
+        if (saved == 0) toast(app, fail);
+        else if (saved != total) toast(app, saved + " of " + total + " saved to SD card/Download");
+        else toast(app, saved == 1 ? "Saved to SD card/Download" : saved + " files saved to SD card/Download");
     }
 
     private static String displayName(String name) {
@@ -244,39 +318,17 @@ public final class WaveIMessageSave {
         s = s.replaceAll("[^A-Za-z0-9._-]", "_");
         if (s.isEmpty() || ".".equals(s) || "..".equals(s)) s = "attachment";
         if (s.indexOf('.') < 0 && mime != null) {
-            String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
+            String type = mime.toLowerCase(Locale.ROOT);
+            String ext = type.equals("text/x-vcard") ? "vcf" : type.equals("text/x-vcalendar") ? "vcs"
+                    : MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
             if (ext != null && !ext.isEmpty()) s = s + "." + ext;
         }
         return s;
     }
 
-    private static File unique(File dir, String name) {
-        String clean = name.replace('/', '_').replace('\\', '_');
-        File f = new File(dir, clean);
-        if (!f.exists()) return f;
-        int dot = clean.lastIndexOf('.');
-        String stem = dot > 0 ? clean.substring(0, dot) : clean;
-        String ext = dot > 0 ? clean.substring(dot) : "";
-        for (int i = 1; ; i++) {
-            f = new File(dir, stem + " (" + i + ")" + ext);
-            if (!f.exists()) return f;
-        }
-    }
-
-    private static void copy(File from, File to) throws IOException {
-        InputStream in = new FileInputStream(from);
-        try {
-            OutputStream out = new FileOutputStream(to);
-            try {
-                byte[] buf = new byte[64 * 1024];
-                int r;
-                while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
-            } finally {
-                out.close();
-            }
-        } finally {
-            in.close();
-        }
+    private static String exportName(String name) {
+        String clean = displayName(name).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+        return ".".equals(clean) || "..".equals(clean) ? "attachment" : clean;
     }
 
     private static void toast(final Context app, final String msg) {
