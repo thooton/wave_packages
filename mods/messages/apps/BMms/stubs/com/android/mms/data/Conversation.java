@@ -10,6 +10,8 @@ public class Conversation {
     public static void startQuery(android.content.AsyncQueryHandler handler, int token, String selection) {}
     public synchronized ContactList getRecipients() { return null; }
     public long getThreadId() { return 0; }
+    public synchronized long getDate() { return 0; }
+    public synchronized boolean hasDraft() { return false; }
     public synchronized String getSnippet() { return null; }
     public synchronized boolean hasAttachment() { return false; }
     public boolean hasUnreadMessages() { return false; }

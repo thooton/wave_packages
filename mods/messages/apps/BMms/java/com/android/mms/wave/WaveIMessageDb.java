@@ -481,6 +481,14 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
         getWritableDatabase().delete("reactions", "target=?", new String[]{target});
     }
 
+    /** Current tapbacks with their message details, newest first, for the inbox worker. */
+    public Cursor inboxReactions() {
+        return getReadableDatabase().rawQuery(
+                "SELECT m.uri, r.sender, r.kind, r.ts, substr(m.text, 1, 128), instr(m.targets, char(10))"
+                        + " FROM reactions r JOIN msgs m ON r.target = m.apple_id"
+                        + " ORDER BY r.ts DESC, r.rowid DESC", null);
+    }
+
     /** Tapbacks on a message, oldest first. */
     public List<Reaction> reactions(String target) {
         List<Reaction> out = new ArrayList<Reaction>();
