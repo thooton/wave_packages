@@ -14,6 +14,7 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.Parcel;
 import android.os.Process;
 import android.os.RemoteException;
@@ -55,6 +56,9 @@ public final class DictationService extends Service {
         new DecodeScheduling(new AndroidDecodeSchedulingOs());
     private final Object sessionLock = new Object();
 
+    private static final long SCREEN_LOCK_MAX_MS = 10L * 60L * 1000L;
+    private final Object screenLockMonitor = new Object();
+    private PowerManager.WakeLock screenLock;
     private CaretOverlay caretOverlay;
     private AudioManager audioManager;
     private AudioFocusRequest focusRequest;
@@ -232,6 +236,7 @@ public final class DictationService extends Service {
             caretOverlay.hide();
         }
         perfLock.shutdown();
+        releaseScreenOn();
         if (decodeExecutor != null) {
             decodeExecutor.execute(new Runnable() {
                 @Override
@@ -372,6 +377,7 @@ public final class DictationService extends Service {
             registerScreenOff();
         }
         perfLock.start();
+        acquireScreenOn();
         stopRequestAtMs = 0;
         notifyState(callback, DictationContract.STATE_LISTENING, null);
 
@@ -389,6 +395,33 @@ public final class DictationService extends Service {
         return true;
     }
 
+    /** Keeps the screen on while dictating so it cannot time out mid-dictation. */
+    @SuppressWarnings("deprecation")
+    private void acquireScreenOn() {
+        synchronized (screenLockMonitor) {
+            try {
+                if (screenLock == null) {
+                    PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm == null) return;
+                    screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "dictation:screen");
+                    screenLock.setReferenceCounted(false);
+                }
+                if (!screenLock.isHeld()) screenLock.acquire(SCREEN_LOCK_MAX_MS);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Screen wake lock failed", e);
+            }
+        }
+    }
+
+    private void releaseScreenOn() {
+        synchronized (screenLockMonitor) {
+            try {
+                if (screenLock != null && screenLock.isHeld()) screenLock.release();
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
     private void stopSession(boolean commit, int reason) {
         synchronized (sessionLock) {
             if (!sessionActive) return;
@@ -404,6 +437,7 @@ public final class DictationService extends Service {
             caretOverlay.hide();
         }
         perfLock.stop();
+        releaseScreenOn();
         releaseAudioFocus();
         unregisterScreenOff();
     }
@@ -583,6 +617,7 @@ public final class DictationService extends Service {
             caretOverlay.hide();
         }
         perfLock.stop();
+        releaseScreenOn();
         releaseAudioFocus();
         unregisterScreenOff();
         synchronized (sessionLock) {
