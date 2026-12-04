@@ -568,7 +568,7 @@ public final class WaveIMessageHost implements PushClient.Listener {
 
     private Notification buildForegroundNotification() {
         int icon = android.R.drawable.stat_notify_chat;
-        int appIcon = ctx.getResources().getIdentifier("stat_notify_sms", "drawable", ctx.getPackageName());
+        int appIcon = ctx.getResources().getIdentifier("ic_notification", "drawable", ctx.getPackageName());
         if (appIcon != 0) icon = appIcon;
 
         Intent openSettings = new Intent().setClassName(ctx.getPackageName(),
