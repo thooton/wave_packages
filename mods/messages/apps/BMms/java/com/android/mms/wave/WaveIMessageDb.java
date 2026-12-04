@@ -8,6 +8,8 @@ import android.database.sqlite.SQLiteOpenHelper;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import com.android.mms.ui.WaveInboxReactions;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -143,7 +145,9 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
         v.put("targets", targets == null ? "" : TextUtils.join("\n", targets));
         v.put("guid", guid);
         v.put("ts", System.currentTimeMillis());
-        getWritableDatabase().insertWithOnConflict("msgs", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        if (getWritableDatabase().insertWithOnConflict("msgs", null, v, SQLiteDatabase.CONFLICT_REPLACE) >= 0) {
+            WaveInboxReactions.dataChanged();
+        }
         // Plain messages have flags=0 and reply_to=NULL; don't wipe infoKeys on every send/receive.
         java.util.Set<String> keys = infoKeys;
         if (keys != null && keys.contains(k)) {
@@ -154,7 +158,9 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
     public void updateText(String appleId, String text) {
         ContentValues v = new ContentValues(1);
         v.put("text", text);
-        getWritableDatabase().update("msgs", v, "apple_id=?", new String[]{appleId});
+        if (getWritableDatabase().update("msgs", v, "apple_id=?", new String[]{appleId}) > 0) {
+            WaveInboxReactions.dataChanged();
+        }
         infoCache.clear();
     }
 
@@ -188,6 +194,7 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
             db.endTransaction();
             if (rowUri != null) {
                 markInfoDirty(rowUri);
+                WaveInboxReactions.dataChanged();
             } else {
                 invalidateInfo();
             }
@@ -270,7 +277,9 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
         v.put("text", text);
         v.put("ts", System.currentTimeMillis());
         v.put("flags", FLAG_NOTICE);
-        getWritableDatabase().insertWithOnConflict("msgs", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        if (getWritableDatabase().insertWithOnConflict("msgs", null, v, SQLiteDatabase.CONFLICT_REPLACE) >= 0) {
+            WaveInboxReactions.dataChanged();
+        }
         markInfoDirty(k);
     }
 
@@ -465,8 +474,10 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
     public boolean setReaction(String target, String sender, int kind, String emoji, boolean enable) {
         SQLiteDatabase db = getWritableDatabase();
         if (!enable) {
-            return db.delete("reactions", "target=? AND sender=? AND kind=?",
+            boolean changed = db.delete("reactions", "target=? AND sender=? AND kind=?",
                     new String[]{target, sender, String.valueOf(kind)}) > 0;
+            if (changed) WaveInboxReactions.dataChanged();
+            return changed;
         }
         ContentValues v = new ContentValues(5);
         v.put("target", target);
@@ -474,11 +485,15 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
         v.put("kind", kind);
         v.put("emoji", emoji);
         v.put("ts", System.currentTimeMillis());
-        return db.insertWithOnConflict("reactions", null, v, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
+        boolean changed = db.insertWithOnConflict("reactions", null, v, SQLiteDatabase.CONFLICT_REPLACE) >= 0;
+        if (changed) WaveInboxReactions.dataChanged();
+        return changed;
     }
 
     public void clearReactions(String target) {
-        getWritableDatabase().delete("reactions", "target=?", new String[]{target});
+        if (getWritableDatabase().delete("reactions", "target=?", new String[]{target}) > 0) {
+            WaveInboxReactions.dataChanged();
+        }
     }
 
     /** Current tapbacks with their message details, newest first, for the inbox worker. */
@@ -612,9 +627,10 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
     public void prune() {
         String cutoff = String.valueOf(System.currentTimeMillis() - KEEP_MS);
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("reactions", "target IN (SELECT apple_id FROM msgs WHERE ts < ?)", new String[]{cutoff});
+        int removed = db.delete("reactions", "target IN (SELECT apple_id FROM msgs WHERE ts < ?)", new String[]{cutoff});
         db.delete("edits", "apple_id IN (SELECT apple_id FROM msgs WHERE ts < ?)", new String[]{cutoff});
-        db.delete("msgs", "ts < ?", new String[]{cutoff});
+        removed += db.delete("msgs", "ts < ?", new String[]{cutoff});
+        if (removed > 0) WaveInboxReactions.dataChanged();
         invalidateInfo();
         db.delete("media", "ts < ?", new String[]{cutoff});
     }
