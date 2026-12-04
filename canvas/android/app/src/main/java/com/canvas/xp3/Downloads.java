@@ -1,6 +1,5 @@
 package com.canvas.xp3;
 
-import android.Manifest;
 import android.media.MediaScannerConnection;
 
 import com.canvas.xp3.data.Detail;
@@ -11,14 +10,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Saving a teacher's files, or a link, into the phone's own Download folder,
+ * Saving a teacher's files, or a link, into the SD card's Download folder,
  * so they leave the app as ordinary files: a handout too small to read on
  * this screen can go on to a tablet or a computer from there.
  *
- * The phone's storage rather than the SD card: on Android 8.1 plain writes
- * to the card fail without the card grant (see the root AGENTS.md), while
- * the phone's Download folder takes them with WRITE_EXTERNAL_STORAGE, and it
- * is where other apps look for downloads first.
+ * Only the card, never the phone's own storage, whose flash wears out
+ * (`Backend.saveToDownloads`). The card takes the files only through
+ * Android's grant for it, which `MainActivity.withDownloads` asks for once
+ * (see the root AGENTS.md); with no card or no grant nothing is saved and
+ * the toast says why.
  */
 final class Downloads {
 
@@ -27,7 +27,7 @@ final class Downloads {
     /** Downloads each file (unless the app already keeps it) and saves a copy in Download. */
     static void save(final MainActivity app, final List<Detail.FileRef> files) {
         if (files.isEmpty()) return;
-        app.withPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE, () -> {
+        app.withDownloads(() -> {
             app.say("Downloading…");
             app.background(() -> {
                 List<Saving.Saved> saved = new ArrayList<>();
@@ -48,7 +48,7 @@ final class Downloads {
 
     /** Saves a file the app fetched from a web link (`fetch` runs on a worker), under its kept name. */
     static void save(final MainActivity app, final MainActivity.Task<File> fetch) {
-        app.withPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE, () -> {
+        app.withDownloads(() -> {
             app.say("Downloading…");
             app.background(() -> {
                 File kept = fetch.run();
@@ -69,6 +69,9 @@ final class Downloads {
         if (!paths.isEmpty()) MediaScannerConnection.scanFile(app, paths.toArray(new String[0]), null, null);
     }
 
+    /** How the toast names the folder files are saved in. */
+    static final String WHERE = "SD card/Download";
+
     private static final class Outcome {
         final List<Saving.Saved> saved;
         final int asked;
@@ -84,12 +87,12 @@ final class Downloads {
             if (saved.isEmpty()) return "Couldn't save " + (asked == 1 ? "it" : "the files") + ". " + problem;
             if (asked == 1) {
                 Saving.Saved one = saved.get(0);
-                return (one.fresh ? "Saved to Downloads/" : "Already in Downloads/") + one.file.getName();
+                return (one.fresh ? "Saved to " : "Already in ") + WHERE + "/" + one.file.getName();
             }
             if (saved.size() < asked) {
-                return "Saved " + saved.size() + " of " + asked + " files to Downloads. " + problem;
+                return "Saved " + saved.size() + " of " + asked + " files to " + WHERE + ". " + problem;
             }
-            return "Saved " + asked + " files to Downloads";
+            return "Saved " + asked + " files to " + WHERE;
         }
     }
 }

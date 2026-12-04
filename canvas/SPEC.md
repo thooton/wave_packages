@@ -148,21 +148,25 @@ queued). Top line "‹ <where you came from>", class dot and code. Then:
 - Rubric rows ("earned/points", "–" unscored), then the "Private
   comments" box.
 
-Options: Rename and Remove (on a piece), Save to Downloads (on a teacher's
-file or a turned-in file), "Save all to Downloads" ("Save file to
-Downloads" for one; while the teacher's files show), Add work (when
+Options: Rename and Remove (on a piece), Save to SD card (on a teacher's
+file or a turned-in file), "Save all to SD card" ("Save file to SD
+card" for one; while the teacher's files show), Add work (when
 allowed), Private comments, "No reminders for CODE" / "Remind me about
 CODE".
 
-- Save to Downloads copies the file into the phone's own Download folder
-  (internal storage, not the SD card), downloading it first if needed,
-  under the name Canvas gives it (characters a phone can't store become
-  "_"), so it can go on to a tablet or computer. "Downloading…", then
-  "Saved to Downloads/<name>", "Already in Downloads/<name>" (the same
-  file saved before), "Saved N files to Downloads", or "Saved N of M
-  files to Downloads." and why. A different file of the same name gets
-  " (2)". Storage permission is asked for on first use. With no signal a
-  file kept from before is still saved.
+- Save to SD card copies the file into the SD card's Download folder,
+  never the phone's own storage (its flash wears out). The first save asks
+  storage permission and then Android's "Allow Canvas to access SD card?"
+  (kept; the card takes no plain writes on Android 8.1). No card: "No SD
+  card. Put one in to save files."; access refused: "Canvas saves files on
+  the SD card. Allow it to use the card."; nothing is saved either way. It
+  downloads the file first if needed, under the name Canvas gives it
+  (characters a phone can't store become "_"), so it can go on to a tablet
+  or computer. "Downloading…", then "Saved to SD card/Download/<name>",
+  "Already in SD card/Download/<name>" (the same file saved before),
+  "Saved N files to SD card/Download", or "Saved N of M files to SD
+  card/Download." and why. A different file of the same name gets " (2)".
+  With no signal a file kept from before is still saved.
 
 - Add your work: Write an answer, Take photos, Record audio, Choose a
   file, Add a link (only what the assignment accepts). Camera, microphone
@@ -225,7 +229,7 @@ title: the address without https:// and www. Options: Clear, Cancel.
 The file name and, for PDFs, "Page N of M" on top. PDFs and pictures fit
 the width, text files show as text, others "This file can't be shown on
 the phone". Up/Down scroll; Left/Right and OK turn PDF pages (wrapping).
-Options: Save to Downloads (a Canvas file, as on the assignment page),
+Options: Save to SD card (a Canvas file, as on the assignment page),
 Zoom / Fit (double width; Left/Right pan). A teacher file is
 downloaded once and kept; failing: "Couldn't download" and why.
 
@@ -235,9 +239,9 @@ downloaded once and kept; failing: "Couldn't download" and why.
   "That assignment isn't in this semester's classes."; to another Canvas
   page: "That Canvas page opens on a computer."
 - Otherwise a sheet titled with the link text (cut at 60): Open (with the
-  site), Save to Downloads. Open shows a Canvas file, PDF or picture in the
+  site), Save to SD card. Open shows a Canvas file, PDF or picture in the
   viewer, a web page as its text. Save: as on the assignment page, into
-  the phone's Download folder.
+  the SD card's Download folder.
 - Web and Canvas pages scroll with Up/Down, stopping at links in view.
   No text: "This page has no text to show." / "This page is empty."
 

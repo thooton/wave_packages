@@ -32,7 +32,7 @@ import java.util.Locale;
  * A teacher's file is downloaded once and kept, so an assignment's handouts
  * read again with no signal. Word and PowerPoint files have no reader on the
  * phone; for those the page says so plainly, and Options saves any of them
- * into the phone's Download folder to read elsewhere.
+ * into the SD card's Download folder to read elsewhere.
  */
 final class ViewerScreen extends Screen {
 
@@ -91,7 +91,7 @@ final class ViewerScreen extends Screen {
             // from Download it can go on to a tablet or a computer.
             final List<Detail.FileRef> one = new ArrayList<>();
             one.add(ref);
-            out.add(new Sheet.Choice("Save to Downloads", R.drawable.ic_folder, null, () -> Downloads.save(app, one)));
+            out.add(new Sheet.Choice("Save to SD card", R.drawable.ic_folder, null, () -> Downloads.save(app, one)));
         }
         if (file != null && problem == null && ("pdf".equals(kind()) || "image".equals(kind()))) {
             out.add(new Sheet.Choice(zoomed ? "Fit" : "Zoom", R.drawable.ic_page, null, () -> {

@@ -46,6 +46,8 @@ final class Backend {
     static final long MAX_DOWNLOAD = 25L * 1024 * 1024;
 
     private final Store store;
+    /** The app, for the SD card's grant. */
+    private final android.content.Context context;
     private final Http http = new Http();
     private final Web web = new Web(http);
 
@@ -57,7 +59,8 @@ final class Backend {
     private volatile Canvas canvas;
     private volatile Sync sync;
 
-    Backend(File directory, com.xp3.common.Config setup) {
+    Backend(android.content.Context context, File directory, com.xp3.common.Config setup) {
+        this.context = context.getApplicationContext();
         this.directory = directory;
         store = new Store(directory);
         // Versions with the chat kept a conversation and a model login here;
@@ -89,9 +92,9 @@ final class Backend {
             }
         }
         try {
-            return new Backend(directory, setup);
+            return new Backend(context, directory, setup);
         } catch (IllegalArgumentException e) {
-            return new Backend(directory, null);
+            return new Backend(context, directory, null);
         }
     }
 
@@ -360,7 +363,7 @@ final class Backend {
     }
 
     /**
-     * Saves a teacher's file into the phone's Download folder under the name
+     * Saves a teacher's file into the SD card's Download folder under the name
      * Canvas gives it (a link's text, `label`, often lacks the extension),
      * downloading it first unless the app keeps it. With no signal, a copy
      * kept from before is saved under the name it was kept with.
@@ -381,18 +384,23 @@ final class Backend {
     }
 
     /**
-     * Copies a file kept by the app into the phone's own Download folder under
-     * `name`, or finds the copy saved before. The phone's storage, not the SD
-     * card: plain writes to the card need Android's card grant on this phone.
+     * Copies a file (one the app keeps, or one it just made in its cache)
+     * into the SD card's Download folder under `name`, or finds the copy
+     * saved before. Only the card: the phone's own flash wears out, so
+     * nothing the student saves goes there, and with no card (or no grant
+     * for it; `MainActivity.withDownloads` asks) the save fails and says so.
+     * The card is written through Android's grant (`CardFolder`): plain
+     * writes there fail on Android 8.1.
      */
     com.canvas.xp3.data.Saving.Saved saveToDownloads(File kept, String name) throws IOException {
-        if (!android.os.Environment.MEDIA_MOUNTED.equals(android.os.Environment.getExternalStorageState())) {
-            throw new IOException("The phone's storage isn't available.");
-        }
-        File folder = android.os.Environment.getExternalStoragePublicDirectory(
-            android.os.Environment.DIRECTORY_DOWNLOADS);
-        return com.canvas.xp3.data.Saving.copyInto(folder, kept, name);
+        if (com.xp3.common.ui.Card.root(context) == null) throw new IOException(NO_CARD);
+        CardFolder card = CardFolder.of(context);
+        if (card == null) throw new IOException(NO_GRANT);
+        return com.canvas.xp3.data.Saving.copyInto(card, kept, name);
     }
+
+    static final String NO_CARD = "No SD card. Put one in to save files.";
+    static final String NO_GRANT = "Canvas saves files on the SD card. Allow it to use the card.";
 
     // ------------------------------------------------------------------
     // Your work

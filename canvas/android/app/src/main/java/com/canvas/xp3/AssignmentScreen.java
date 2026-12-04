@@ -99,7 +99,7 @@ final class AssignmentScreen extends Screen {
     }
 
     /**
-     * Saving files into the phone's Download folder, to take them on to a
+     * Saving files into the SD card's Download folder, to take them on to a
      * tablet or computer: the one under the d-pad, and the teacher's files
      * on the page all at once.
      */
@@ -111,13 +111,13 @@ final class AssignmentScreen extends Screen {
         if (focused != null) {
             final List<Detail.FileRef> one = new ArrayList<>();
             one.add(focused);
-            out.add(new Sheet.Choice("Save to Downloads", R.drawable.ic_folder, null, () -> Downloads.save(app, one)));
+            out.add(new Sheet.Choice("Save to SD card", R.drawable.ic_folder, null, () -> Downloads.save(app, one)));
         }
         // The page shows the teacher's files only until the work comes back.
         boolean shown = !detail.files.isEmpty() && !current().returned && !current().excused;
         if (shown && (focused == null || detail.files.size() > 1)) {
             final List<Detail.FileRef> all = new ArrayList<>(detail.files);
-            out.add(new Sheet.Choice(all.size() == 1 ? "Save file to Downloads" : "Save all to Downloads",
+            out.add(new Sheet.Choice(all.size() == 1 ? "Save file to SD card" : "Save all to SD card",
                 R.drawable.ic_folder, null, () -> Downloads.save(app, all)));
         }
     }
