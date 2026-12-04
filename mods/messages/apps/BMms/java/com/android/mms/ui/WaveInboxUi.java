@@ -262,7 +262,8 @@ public final class WaveInboxUi {
         final TextView attachInfoTv;
         final TextView attachStatusTv;
         final android.view.ViewGroup avatarContainer;
-        long threadId = -1;
+        int binding;
+        boolean showingReaction;
         int bgResId;
         boolean styledItalic;
 
@@ -346,7 +347,8 @@ public final class WaveInboxUi {
             if (snippetTv == null) return;
 
             final long threadId = conv.getThreadId();
-            h.threadId = threadId;
+            final int binding = ++h.binding;
+            h.showingReaction = false;
 
             boolean unread = conv.hasUnreadMessages();
             // Reset italic styling only on rows we previously italicized.
@@ -413,7 +415,7 @@ public final class WaveInboxUi {
                 MEDIA_LABEL_CACHE.put(threadId, resolved);
                 if (resolved.isEmpty()) return;
                 MAIN.post(() -> {
-                    if (holder.threadId != threadId) return;
+                    if (holder.binding != binding || holder.showingReaction) return;
                     if (holder.attachInfoTv != null
                             && holder.attachInfoTv.getVisibility() == View.VISIBLE
                             && !TextUtils.isEmpty(holder.attachInfoTv.getText())) {
@@ -425,6 +427,16 @@ public final class WaveInboxUi {
         } catch (Throwable t) {
             Log.w(TAG, "onBind failed", t);
         }
+    }
+
+    static void applyReaction(ConversationListItem row, String preview, boolean unread) {
+        Holder h = holder(row);
+        if (h.subjectTv == null) return;
+        h.showingReaction = true;
+        if (h.attachInfoTv != null) h.attachInfoTv.setVisibility(View.GONE);
+        if (h.attachStatusTv != null) h.attachStatusTv.setVisibility(View.GONE);
+        applyFallbackSnippet(h, preview, unread);
+        h.subjectTv.setTypeface(Typeface.SANS_SERIF, unread ? Typeface.BOLD : Typeface.NORMAL);
     }
 
     /** Clears cached media labels when conversations update. */

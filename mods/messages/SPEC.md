@@ -17,3 +17,8 @@ This supplements the stock Messages behavior and the features listed in [README.
 
 - An ordinary successful SMS or MMS send is reflected in the conversation without a separate success toast.
 - Send failures, retry warnings, and user-enabled delivery reports are unchanged.
+
+## Inbox love previews
+
+- When the latest inbox activity is an active iMessage love, the summary says `Loved "The message"` in a one-to-one chat, `Contact loved "The message"` in a group chat, and `You loved "The message"` for your own reaction.
+- The preview quotes the message that was loved, even when it isn't the newest message. A new message, a later active non-love reaction, or removing or replacing the only love restores the usual summary. Inbox order, drafts and unread state stay unchanged.

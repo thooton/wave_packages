@@ -129,6 +129,9 @@
     .line 66
     invoke-virtual {p1, p2, v0}, Lcom/android/mms/ui/ConversationListItem;->bind(Landroid/content/Context;Lcom/android/mms/data/Conversation;)V
 
+    # FEAT(inbox-love): overlay the latest reaction on the bound inbox summary.
+    invoke-static {p0, p3, p1, v0}, Lcom/android/mms/ui/WaveInboxReactions;->bind(Landroid/widget/CursorAdapter;Landroid/database/Cursor;Lcom/android/mms/ui/ConversationListItem;Lcom/android/mms/data/Conversation;)V
+
     .line 67
     return-void
 .end method
