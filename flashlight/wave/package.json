@@ -1,0 +1,14 @@
+{
+  "id": "com.flashlight.xp3",
+  "type": "apk",
+  "name": "Flashlight",
+  "summary": "Toggle the flashlight without opening a screen",
+  "description": "Launch Flashlight to turn the rear light on or off. Assign it to the Sonim XP3800's push-to-talk button to toggle the light with the phone open or closed.",
+  "author": "thooton",
+  "homepage": "https://github.com/thooton/wave_packages/tree/master/flashlight",
+  "requires": { "device": ["XP3800"], "sdk": 27 },
+  "depends": [],
+  "conflicts": [],
+  "replaces": [],
+  "section": "tools"
+}
