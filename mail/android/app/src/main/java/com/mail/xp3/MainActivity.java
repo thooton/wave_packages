@@ -2366,7 +2366,12 @@ public final class MainActivity extends BaseActivity {
             boolean picked = position == drawerPick;
             boolean open = entry.folder != null && entry.folder.is(folder);
             // The wash is a background of its own: ListView sets its rows' selected state itself.
+            // Setting a background takes its padding, the pill's 6dp insets, in place of the
+            // row's own, which put the icon and count against the pane's edges: keep the row's.
+            int left = row.getPaddingLeft(), top = row.getPaddingTop();
+            int right = row.getPaddingRight(), bottom = row.getPaddingBottom();
             row.setBackgroundResource(open && !picked ? R.drawable.drawer_open : R.drawable.drawer_item);
+            row.setPadding(left, top, right, bottom);
             row.setActivated(picked);
             int ink = picked ? color(R.color.on_primary) : open ? color(R.color.focus_rule) : color(R.color.text);
             ImageView icon = (ImageView) row.findViewById(R.id.icon);

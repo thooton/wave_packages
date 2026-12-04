@@ -101,7 +101,10 @@ heading and the user's labels; an Account heading and Setup. Each
 folder has its Thunderbird icon and a count: unread for Inbox, Spam and
 labels (blue), every draft for Drafts (grey); none at 0, 999+ above 999.
 The row under the d-pad is a filled blue pill; the open folder is washed
-pale blue. It opens on the open folder.
+pale blue. The pill is inset 6dp from the pane's sides; inside it the
+icon starts 18dp from the pane's left edge and the count ends 16dp from
+its right, whether the row is picked, open or neither. It opens on the
+open folder.
 
 - Up/Down move, skipping headings; at the first or last row they stay.
 - OK or Right opens that folder (the list starts at its top) or opens
