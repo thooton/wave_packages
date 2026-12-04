@@ -151,8 +151,8 @@ queued). Top line "‹ <where you came from>", class dot and code. Then:
 Options: Rename and Remove (on a piece), Save to SD card (on a teacher's
 file or a turned-in file), "Save all to SD card" ("Save file to SD
 card" for one; while the teacher's files show), Add work (when
-allowed), Private comments, "No reminders for CODE" / "Remind me about
-CODE".
+allowed), Private comments, Save as PDF to SD card, "No reminders for
+CODE" / "Remind me about CODE".
 
 - Save to SD card copies the file into the SD card's Download folder,
   never the phone's own storage (its flash wears out). The first save asks
@@ -167,6 +167,19 @@ CODE".
   "Saved N files to SD card/Download", or "Saved N of M files to SD
   card/Download." and why. A different file of the same name gets " (2)".
   With no signal a file kept from before is still saved.
+- Save as PDF to SD card writes the assignment as "<title> - CODE.pdf"
+  into the same folder, the same way (permission, card grant, " (2)",
+  toasts "Saved to SD card/Download/<name>" / "Already in …"), to read
+  long instructions on a tablet. "Making the PDF…" first. Pages are 3:4
+  (about 6.2 by 8.3 in, a reMarkable's shape), black and grey on white:
+  class, title, a table (Class, Teacher(s), Due spelled out in full, Points,
+  Grade once returned, Status, Turned in, Turn in (how), File types,
+  Tries), then Instructions (formatted as on the page; each link gets a
+  small "[n]"), Files from your teacher (name, kind, size), Rubric, and
+  Links (the full address of each "[n]"). Pages break between lines,
+  never after a heading; each has the title and code and "Page N of M" at
+  the foot. Before the instructions arrive: "The instructions haven't
+  downloaded yet." (or "…couldn't be loaded."), and no PDF.
 
 - Add your work: Write an answer, Take photos, Record audio, Choose a
   file, Add a link (only what the assignment accepts). Camera, microphone

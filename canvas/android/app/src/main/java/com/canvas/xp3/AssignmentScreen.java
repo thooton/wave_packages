@@ -89,6 +89,7 @@ final class AssignmentScreen extends Screen {
         saving(key, out);
         if (canAdd(current())) out.add(new Sheet.Choice("Add work", R.drawable.ic_add, null, this::addWork));
         out.add(new Sheet.Choice("Private comments", R.drawable.ic_comment, null, this::comments));
+        out.add(new Sheet.Choice("Save as PDF to SD card", R.drawable.ic_doc, null, this::savePdf));
         final Course course = app.course(item.courseId);
         if (course != null) {
             final boolean quiet = app.prefs.quiet.contains(course.id);
@@ -733,6 +734,52 @@ final class AssignmentScreen extends Screen {
 
     private void comments() {
         app.push(new CommentsScreen(app, current(), detail));
+    }
+
+    /**
+     * The assignment as a PDF in the SD card's Download folder, to read on
+     * the tablet: long instructions are hard going 240 pixels wide. It is
+     * drawn here, on the main thread, since it is made of views; written and
+     * saved on a worker, through the same card path as the teacher's files.
+     */
+    private void savePdf() {
+        if (detail == null) {
+            app.say(problem != null ? "The instructions couldn't be loaded." : "The instructions haven't downloaded yet.");
+            return;
+        }
+        final Assignment work = current();
+        final Course course = app.course(work.courseId);
+        final String name = com.canvas.xp3.data.Printout.fileName(work, course);
+        final String status = status(work, app.todos.state(work, System.currentTimeMillis()));
+        final Detail facts = detail;
+        app.withDownloads(() -> {
+            app.say("Making the PDF…");
+            // Posted so the line above is drawn before the layout holds the main thread.
+            app.main.post(() -> {
+                final android.graphics.pdf.PdfDocument pdf;
+                try {
+                    pdf = PdfExport.draw(app, work, course, facts, status, app.backend.config().canvasBase());
+                } catch (RuntimeException e) {
+                    app.say("Couldn't make the PDF.");
+                    return;
+                }
+                app.background(() -> {
+                    java.io.File temp = PdfExport.scratch(app);
+                    try {
+                        PdfExport.write(pdf, temp);
+                        com.canvas.xp3.data.Saving.Saved saved = app.backend.saveToDownloads(temp, name);
+                        if (saved.fresh) {
+                            android.media.MediaScannerConnection.scanFile(app, new String[] { saved.file.getPath() },
+                                null, null);
+                        }
+                        return saved;
+                    } finally {
+                        temp.delete();
+                    }
+                }, (saved, failure) -> app.say(saved == null ? "Couldn't save the PDF. " + failure
+                    : (saved.fresh ? "Saved to " : "Already in ") + Downloads.WHERE + "/" + saved.file.getName()));
+            });
+        });
     }
 
     // ------------------------------------------------------------------
