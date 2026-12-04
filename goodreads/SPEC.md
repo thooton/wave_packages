@@ -148,7 +148,8 @@ headings and the open tab; text `#333333`, grey `#767676`, links teal
 `#00635D`; hairlines `#D8D8D8`; Want to Read green `#409D69`; stars orange
 `#E87400` on `#D8D8D8`; the chosen row `#EDE6D6`. Merriweather for titles,
 the wordmark, descriptions and reviews; Lato for everything else. Both are
-the cuts goodreads.com serves, under the OFL (`OFL.txt`).
+the cuts goodreads.com serves, under the OFL (`OFL.txt`). The launcher and
+catalog icon is the classic brown Goodreads g on a beige rounded square.
 
 ## Open questions
 
