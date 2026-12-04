@@ -96,9 +96,9 @@ Source's downloads), while still listing them. So:
   Night Shift's filter would miss. Delete asks first, on a second sheet with
   Cancel focused. What an action did (Deleted, Converting…, Saved X.mobi) is
   a notice in the library's header (`LibraryView.setNotice`), not a toast.
-- Converting writes `<name>.mobi` beside the EPUB, through a hidden `.part`
-  file renamed into place, on its own worker, one book at a time. The
-  library does not list MOBIs.
+- Converting writes `<name>.mobi` onto the SD card, beside a card EPUB or
+  into the card’s Books folder for a phone EPUB, through a hidden `.part`
+  file renamed into place. The library does not list MOBIs.
 
 ## Build and validation
 

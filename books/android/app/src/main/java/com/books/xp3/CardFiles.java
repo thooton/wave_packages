@@ -130,26 +130,23 @@ final class CardFiles implements Shelf.Reader {
         return !file.exists();
     }
 
-    /**
-     * Writes `epub` as a MOBI to `target` beside it, replacing an earlier
-     * one, through a hidden part file renamed into place. A FileNotFoundException
-     * says why the book couldn't be read, or has no message if the MOBI
-     * couldn't be written there.
-     */
-    void saveMobi(File epub, File target, Mobi.Images images) throws IOException {
+    /** Writes a MOBI through a hidden SD card part file renamed into place. */
+    File saveMobi(File epub, File target, Mobi.Images images, File card, Uri tree, boolean replace) throws IOException {
+        if (!CardGrant.on(card, target) || !card.equals(Card.root(context))) throw new FileNotFoundException();
         File book = readable(epub);
-        if (!onCard(target)) {
-            try {
-                Mobi.convert(book, target, images);
-            } catch (FileNotFoundException e) {
-                throw new FileNotFoundException();
+        File parent = target.getParentFile();
+        Uri folder = CardGrant.document(tree, card, parent);
+        if (!parent.isDirectory()) {
+            // Only the top-level Books folder can be missing (an EPUB on the card already has a parent).
+            if (!card.equals(parent.getParentFile())) throw new FileNotFoundException();
+            Uri made = DocumentsContract.createDocument(resolver, CardGrant.document(tree, card, card),
+                DocumentsContract.Document.MIME_TYPE_DIR, parent.getName());
+            if (made == null) throw new FileNotFoundException();
+            if (!parent.equals(CardGrant.file(card, made))) {
+                DocumentsContract.deleteDocument(resolver, made);
+                if (!parent.isDirectory()) throw new FileNotFoundException();
             }
-            return;
         }
-        File card = Card.root(context);
-        Uri tree = card == null ? null : CardGrant.tree(context, card);
-        if (tree == null) throw new FileNotFoundException();
-        Uri folder = CardGrant.document(tree, card, target.getParentFile());
         // A plain name, so the card takes it as it is.
         Uri part;
         try {
@@ -170,13 +167,16 @@ final class CardFiles implements Shelf.Reader {
             }
             try {
                 // The card would give a second file of the name a " (1)".
-                if (target.exists()) DocumentsContract.deleteDocument(resolver, CardGrant.document(tree, card, target));
+                if (replace && target.exists()) DocumentsContract.deleteDocument(resolver, CardGrant.document(tree, card, target));
                 Uri saved = DocumentsContract.renameDocument(resolver, part, target.getName());
-                if (saved != null) part = saved;
+                if (saved == null) throw new FileNotFoundException();
+                part = saved;
             } catch (IOException | RuntimeException e) {
                 throw new FileNotFoundException();
             }
-            if (!target.equals(CardGrant.file(card, part))) throw new FileNotFoundException();
+            File saved = CardGrant.file(card, part);
+            if (replace && !target.equals(saved)) throw new FileNotFoundException();
+            return saved;
         } catch (IOException | RuntimeException | Error e) {
             // Out of memory included: never leave half a book behind.
             try {

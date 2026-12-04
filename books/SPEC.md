@@ -80,8 +80,8 @@ where it was, focused.
 Notices replace the count for 5 seconds: "Deleted", "Couldn't delete it",
 "Not allowed to change storage", "Not allowed to use the SD card",
 "Already converting a book", "Converting…" (stays until the conversion ends),
-"Saved as MOBI", "Couldn't convert it", "Couldn't save it beside the book", or
-"Can't read it". Each is short enough to show whole.
+"Saved as MOBI on SD card", "Couldn't convert it", "Couldn't save it to the
+SD card", "Insert an SD card to save a MOBI", or "Can't read it". Each is short enough to show whole.
 
 ### Library action sheet
 
@@ -105,9 +105,12 @@ header "ERASE IT FROM THE PHONE?", then **Cancel** (focused) and **Delete** in
 red. Cancel, Back or Menu keeps the book. Delete erases the file, removes the
 book and its place, and the notice says "Deleted".
 
-**Convert to MOBI** writes `<same name>.mobi` beside the EPUB (replacing an
-earlier one), off the main thread, one book at a time. The header says
-"Converting…" then "Saved as MOBI". The list stays usable meanwhile.
+**Convert to MOBI** writes to the SD card only: beside an EPUB already on the
+card (replacing an earlier MOBI), or to `SD card/Books` for an EPUB on the
+phone (numbering a name already taken). If there is no card or the user
+doesn't grant access, nothing is saved. Conversions run off the main thread,
+one at a time. The header says "Converting…" then "Saved as MOBI on SD card".
+The list stays usable meanwhile.
 
 ### Reader
 
