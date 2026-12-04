@@ -503,8 +503,8 @@ public final class WaveIMessageStore {
                 + body.targetId + (m == null ? " (message not on this phone)" : " " + m.uri));
         if (m != null) {
             refresh(c);
-            if (body.enable && !mine && WaveIMessageDb.ME.equals(m.sender)) {
-                WaveTapbackNotify.reactedToMine(c, m, body);
+            if (!mine && WaveIMessageDb.ME.equals(m.sender)) {
+                WaveTapbackNotify.reaction(c, m, body);
             }
         }
     }

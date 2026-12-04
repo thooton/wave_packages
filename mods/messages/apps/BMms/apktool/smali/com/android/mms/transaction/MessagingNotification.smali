@@ -1824,6 +1824,9 @@
     .line 366
     invoke-static {p0, v2, v1}, Lcom/android/mms/transaction/MessagingNotification;->addSmsNotificationInfos(Landroid/content/Context;Ljava/util/Set;Ljava/util/SortedSet;)V
 
+    # FIX(tapback notify): reactions to my iMessages notify like an incoming text
+    invoke-static {p0, v2, v1}, Lcom/android/mms/transaction/WaveTapbackNotify;->addNotificationInfos(Landroid/content/Context;Ljava/util/Set;Ljava/util/SortedSet;)V
+
     .line 368
     invoke-interface {v1}, Ljava/util/SortedSet;->isEmpty()Z
 
@@ -3641,6 +3644,44 @@
     return-object v6
 .end method
 
+# FIX(tapback notify): bridge for WaveTapbackNotify.addNotificationInfos (an SMS-style entry
+# from address, with text, in threadId at when).
+.method static wave_reactionInfo(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;JIJ)Ljava/lang/Object;
+    .locals 13
+
+    move-object/from16 v0, p0
+
+    const/4 v1, 0x1
+
+    move-object/from16 v2, p1
+
+    move-object/from16 v3, p2
+
+    const/4 v4, 0x0
+
+    move-wide/from16 v5, p3
+
+    move/from16 v7, p5
+
+    move-wide/from16 v8, p6
+
+    const/4 v10, 0x0
+
+    const/4 v11, 0x0
+
+    invoke-static {v2, v11}, Lcom/android/mms/data/Contact;->get(Ljava/lang/String;Z)Lcom/android/mms/data/Contact;
+
+    move-result-object v11
+
+    const/4 v12, 0x0
+
+    invoke-static/range {v0 .. v12}, Lcom/android/mms/transaction/MessagingNotification;->getNewMessageNotificationInfo(Landroid/content/Context;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JIJLandroid/graphics/Bitmap;Lcom/android/mms/data/Contact;I)Lcom/android/mms/transaction/MessagingNotification$NotificationInfo;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
 .method private static final getNewMessageNotificationInfo(Landroid/content/Context;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;JIJLandroid/graphics/Bitmap;Lcom/android/mms/data/Contact;I)Lcom/android/mms/transaction/MessagingNotification$NotificationInfo;
     .locals 21
 
@@ -5437,6 +5478,9 @@
     .locals 2
 
     .prologue
+    # FIX(tapback notify): the conversation's tapback notifications have been seen
+    invoke-static {p0, p1}, Lcom/android/mms/transaction/WaveTapbackNotify;->threadShown(J)V
+
     .line 287
     sget-object v0, Lcom/android/mms/transaction/MessagingNotification;->sCurrentlyDisplayedThreadLock:Ljava/lang/Object;
 
