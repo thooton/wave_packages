@@ -31,7 +31,55 @@ public final class DataTests {
         check.run("links", () -> links(check));
         check.run("store", () -> store(check));
         check.run("sync", () -> sync(check));
+        check.run("saving to Downloads", () -> saving(check));
     }
+
+    private static void saving(Check check) throws Exception {
+        check.same("a teacher's name is kept", "Unit 3 (draft) – Bob's notes.pdf",
+            Saving.fileName("Unit 3 (draft) – Bob's notes.pdf"));
+        check.same("what a file system refuses becomes _", "a_b_c_d_.docx", Saving.fileName("a/b:c?d*.docx"));
+        check.same("no hidden or empty names", "File", Saving.fileName(" .. "));
+        check.same("a hidden name is shown", "notes.txt", Saving.fileName(".notes.txt"));
+        check.same("nothing is File", "File", Saving.fileName(null));
+        StringBuilder longName = new StringBuilder();
+        for (int i = 0; i < 200; i++) longName.append('x');
+        String cut = Saving.fileName(longName + ".pdf");
+        check.same("a long name is cut", Saving.LONGEST, cut.length());
+        check.ok("keeping its extension", cut.endsWith("xxx.pdf"));
+
+        File dir = java.nio.file.Files.createTempDirectory("saving").toFile();
+        File folder = new File(dir, "Download");
+        File one = new File(dir, "one");
+        File two = new File(dir, "two");
+        write(one, "first handout");
+        write(two, "second handout");
+        Saving.Saved first = Saving.copyInto(folder, one, "Handout.pdf");
+        check.ok("written", first.fresh);
+        check.same("under its own name", new File(folder, "Handout.pdf"), first.file);
+        check.same("whole", "first handout", read(first.file));
+        Saving.Saved again = Saving.copyInto(folder, one, "Handout.pdf");
+        check.ok("the same file again is not copied twice", !again.fresh);
+        check.same("it is the first copy", first.file, again.file);
+        Saving.Saved other = Saving.copyInto(folder, two, "Handout.pdf");
+        check.ok("a different file with that name is written", other.fresh);
+        check.same("as (2)", new File(folder, "Handout (2).pdf"), other.file);
+        check.same("with its own bytes", "second handout", read(other.file));
+        check.same("found again under (2)", other.file, Saving.copyInto(folder, two, "Handout.pdf").file);
+        Saving.Saved bare = Saving.copyInto(folder, two, "Notes");
+        check.same("a name with no extension", new File(folder, "Notes"), bare.file);
+        String[] left = folder.list();
+        java.util.Arrays.sort(left);
+        check.same("no partial files left", "[Handout (2).pdf, Handout.pdf, Notes]", java.util.Arrays.toString(left));
+        check.fails("a missing source fails", () -> Saving.copyInto(folder, new File(dir, "none"), "Gone.pdf"));
+        check.ok("and leaves nothing behind", !new File(folder, "Gone.pdf").exists()
+            && !new File(folder, ".Gone.pdf.part").exists());
+        for (File f : folder.listFiles()) f.delete();
+        folder.delete();
+        one.delete();
+        two.delete();
+        dir.delete();
+    }
+
 
     private static final long DAY = 24L * 60L * 60L * 1000L;
 

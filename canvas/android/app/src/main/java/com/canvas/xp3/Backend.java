@@ -299,7 +299,11 @@ final class Backend {
     /** Downloads a teacher's file to the phone, keeping it for reading offline. */
     File download(String fileId, Http.Sending progress) throws IOException, InterruptedException {
         Canvas client = client();
-        Map<String, Object> info = client.file(fileId);
+        return download(client, client.file(fileId), fileId, progress);
+    }
+
+    private File download(Canvas client, Map<String, Object> info, String fileId, Http.Sending progress)
+        throws IOException, InterruptedException {
         String name = Json.text(info, "display_name");
         if (name == null) name = "file";
         File target = store.download(fileId, name);
@@ -356,33 +360,38 @@ final class Backend {
     }
 
     /**
-     * Copies a file kept by the app into the Download folder on the SD card,
-     * where downloads go on this phone, under a name not already taken.
+     * Saves a teacher's file into the phone's Download folder under the name
+     * Canvas gives it (a link's text, `label`, often lacks the extension),
+     * downloading it first unless the app keeps it. With no signal, a copy
+     * kept from before is saved under the name it was kept with.
      */
-    File saveToCard(File card, File kept) throws IOException {
-        if (card == null) throw new IOException("No SD card");
-        File folder = new File(card, "Download");
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Couldn't open Download on the SD card.");
-        // Kept files are named "<id>-<name>"; the id is the app's business.
-        String name = kept.getName().substring(kept.getName().indexOf('-') + 1);
-        int dot = name.lastIndexOf('.');
-        String stem = dot > 0 ? name.substring(0, dot) : name;
-        String ext = dot > 0 ? name.substring(dot) : "";
-        File target = new File(folder, name);
-        for (int i = 2; target.exists(); i++) target = new File(folder, stem + " (" + i + ")" + ext);
-        InputStream in = new FileInputStream(kept);
+    com.canvas.xp3.data.Saving.Saved saveFile(String fileId, String label) throws IOException, InterruptedException {
+        Canvas client = client();
+        Map<String, Object> info;
         try {
-            OutputStream out = new FileOutputStream(target);
-            try {
-                byte[] buffer = new byte[32768];
-                for (int count; (count = in.read(buffer)) >= 0; ) out.write(buffer, 0, count);
-            } finally {
-                out.close();
-            }
-        } finally {
-            in.close();
+            info = client.file(fileId);
+        } catch (IOException e) {
+            File kept = store.kept(fileId);
+            if (kept == null) throw e;
+            return saveToDownloads(kept, kept.getName().substring(kept.getName().indexOf('-') + 1));
         }
-        return target;
+        File kept = download(client, info, fileId, null);
+        String name = Json.text(info, "display_name");
+        return saveToDownloads(kept, name != null && name.trim().length() > 0 ? name : label);
+    }
+
+    /**
+     * Copies a file kept by the app into the phone's own Download folder under
+     * `name`, or finds the copy saved before. The phone's storage, not the SD
+     * card: plain writes to the card need Android's card grant on this phone.
+     */
+    com.canvas.xp3.data.Saving.Saved saveToDownloads(File kept, String name) throws IOException {
+        if (!android.os.Environment.MEDIA_MOUNTED.equals(android.os.Environment.getExternalStorageState())) {
+            throw new IOException("The phone's storage isn't available.");
+        }
+        File folder = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS);
+        return com.canvas.xp3.data.Saving.copyInto(folder, kept, name);
     }
 
     // ------------------------------------------------------------------

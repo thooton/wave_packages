@@ -86,6 +86,7 @@ final class AssignmentScreen extends Screen {
                 out.add(new Sheet.Choice("Remove", R.drawable.ic_undo, null, () -> remove(piece)));
             }
         }
+        saving(key, out);
         if (canAdd(current())) out.add(new Sheet.Choice("Add work", R.drawable.ic_add, null, this::addWork));
         out.add(new Sheet.Choice("Private comments", R.drawable.ic_comment, null, this::comments));
         final Course course = app.course(item.courseId);
@@ -95,6 +96,35 @@ final class AssignmentScreen extends Screen {
                 R.drawable.ic_bell, null, () -> app.savePrefs(app.prefs.withQuiet(course.id, !quiet))));
         }
         return out;
+    }
+
+    /**
+     * Saving files into the phone's Download folder, to take them on to a
+     * tablet or computer: the one under the d-pad, and the teacher's files
+     * on the page all at once.
+     */
+    private void saving(String key, List<Sheet.Choice> out) {
+        if (detail == null) return;
+        Detail.FileRef focused = null;
+        if (key != null && key.startsWith("file:")) focused = file(detail.files, key.substring(5));
+        if (key != null && key.startsWith("sub:")) focused = file(detail.submittedFiles, key.substring(4));
+        if (focused != null) {
+            final List<Detail.FileRef> one = new ArrayList<>();
+            one.add(focused);
+            out.add(new Sheet.Choice("Save to Downloads", R.drawable.ic_folder, null, () -> Downloads.save(app, one)));
+        }
+        // The page shows the teacher's files only until the work comes back.
+        boolean shown = !detail.files.isEmpty() && !current().returned && !current().excused;
+        if (shown && (focused == null || detail.files.size() > 1)) {
+            final List<Detail.FileRef> all = new ArrayList<>(detail.files);
+            out.add(new Sheet.Choice(all.size() == 1 ? "Save file to Downloads" : "Save all to Downloads",
+                R.drawable.ic_folder, null, () -> Downloads.save(app, all)));
+        }
+    }
+
+    private static Detail.FileRef file(List<Detail.FileRef> files, String id) {
+        for (Detail.FileRef file : files) if (file.id.equals(id)) return file;
+        return null;
     }
 
     // ------------------------------------------------------------------
