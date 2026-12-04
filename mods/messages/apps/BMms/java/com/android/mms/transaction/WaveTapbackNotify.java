@@ -5,7 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
-import android.os.AsyncTask;
+import android.os.Process;
 import android.service.notification.StatusBarNotification;
 import android.telephony.SubscriptionManager;
 import android.text.TextUtils;
@@ -17,10 +17,14 @@ import com.android.mms.wave.WaveIMessageDb;
 import com.android.mms.wave.imsg.Body;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.SortedSet;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * FEAT(imessage), FIX(tapback notify): "Loved “see you at 5”" from Alex, as iPhones notify when
@@ -55,7 +59,16 @@ public final class WaveTapbackNotify {
         long when;
     }
 
-    private static List<Pending> sPending;
+    // Publish a new list on mutation. A null snapshot means the persisted entries have not
+    // been loaded; the display hook must not load them (or take the writer's lock) on main.
+    private static volatile List<Pending> sPending;
+    private static final ThreadPoolExecutor SEEN = new ThreadPoolExecutor(1, 1, 10,
+            TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> new Thread(() -> {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                task.run();
+            }, "Wave tapback seen"));
+
+    static { SEEN.allowCoreThreadTimeOut(true); }
 
     private WaveTapbackNotify() {}
 
@@ -91,7 +104,7 @@ public final class WaveTapbackNotify {
     /** Hook at the end of MessagingNotification's unseen SMS/MMS collection. */
     static void addNotificationInfos(Context c, Set<Long> threads, SortedSet<Object> infos) {
         try {
-            List<Pending> list = snapshot(c);
+            List<Pending> list = load(c);
             if (list.isEmpty()) return;
             int sub = SubscriptionManager.getDefaultSmsSubscriptionId();
             for (Pending p : list) {
@@ -111,21 +124,26 @@ public final class WaveTapbackNotify {
     /** Hook in MessagingNotification.setCurrentlyDisplayedThreadId: the conversation is on screen. */
     static void threadShown(long threadId) {
         if (threadId <= 0) return;
-        final Context c = MmsApp.getApplication();
+        List<Pending> list = sPending;
+        if (list != null && !hasThread(list, threadId)) return;
+        Context c = MmsApp.getApplication();
         if (c == null) return;
-        final long tid = threadId;
-        AsyncTask.THREAD_POOL_EXECUTOR.execute(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    if (removeThread(c, tid)) {
-                        MessagingNotification.blockingUpdateNewMessageIndicator(c, THREAD_NONE, false);
-                    }
-                } catch (Throwable t) {
-                    Log.w(TAG, "tapback notification seen", t);
+        SEEN.execute(() -> {
+            try {
+                if (removeThread(c, threadId)) {
+                    MessagingNotification.blockingUpdateNewMessageIndicator(c, THREAD_NONE, false);
                 }
+            } catch (Throwable t) {
+                Log.w(TAG, "tapback notification seen", t);
             }
         });
+    }
+
+    private static boolean hasThread(List<Pending> list, long threadId) {
+        for (int i = 0, n = list.size(); i < n; i++) {
+            if (list.get(i).threadId == threadId) return true;
+        }
+        return false;
     }
 
     /** Hook in Conversation.markAllConversationsAsSeen (inbox opened, notification dismissed). */
@@ -173,7 +191,7 @@ public final class WaveTapbackNotify {
     /** Entries are stored one per line: key, thread, address, time, text, separated by tabs. */
     private static synchronized List<Pending> load(Context c) {
         if (sPending != null) return sPending;
-        sPending = new ArrayList<>();
+        List<Pending> list = new ArrayList<>();
         try {
             String s = prefs(c).getString(KEY, null);
             if (s != null) {
@@ -186,19 +204,22 @@ public final class WaveTapbackNotify {
                     p.address = f[2];
                     p.when = Long.parseLong(f[3]);
                     p.text = f[4];
-                    sPending.add(p);
+                    list.add(p);
                 }
             }
         } catch (Throwable t) {
             Log.w(TAG, "tapback notification load", t);
         }
-        return sPending;
+        sPending = list;
+        return list;
     }
 
-    private static synchronized void save(Context c) {
+    // Called with the class monitor held. Never mutate a published list or its entries.
+    private static void save(Context c, List<Pending> list) {
+        sPending = list;
         try {
             StringBuilder sb = new StringBuilder();
-            for (Pending p : sPending) {
+            for (Pending p : list) {
                 if (sb.length() > 0) sb.append('\n');
                 sb.append(field(p.key)).append('\t').append(p.threadId).append('\t').append(field(p.address))
                         .append('\t').append(p.when).append('\t').append(field(p.text));
@@ -215,22 +236,19 @@ public final class WaveTapbackNotify {
         return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
     }
 
-    private static synchronized List<Pending> snapshot(Context c) {
-        return new ArrayList<>(load(c));
-    }
-
     private static synchronized void add(Context c, Pending p) {
-        List<Pending> list = load(c);
+        List<Pending> list = new ArrayList<>(load(c));
         removeKey(list, p.key);
         list.add(p);
         while (list.size() > MAX) list.remove(0);
-        save(c);
+        save(c, list);
     }
 
     /** Returns the removed entry's thread, or 0. */
     private static synchronized long remove(Context c, String key) {
-        long tid = removeKey(load(c), key);
-        if (tid != 0) save(c);
+        List<Pending> list = new ArrayList<>(load(c));
+        long tid = removeKey(list, key);
+        if (tid != 0) save(c, list);
         return tid;
     }
 
@@ -247,21 +265,18 @@ public final class WaveTapbackNotify {
     }
 
     private static synchronized boolean removeThread(Context c, long tid) {
-        boolean removed = false;
-        for (Iterator<Pending> it = load(c).iterator(); it.hasNext(); ) {
-            if (it.next().threadId == tid) {
-                it.remove();
-                removed = true;
-            }
+        List<Pending> list = load(c);
+        if (!hasThread(list, tid)) return false;
+        list = new ArrayList<>(list);
+        for (Iterator<Pending> it = list.iterator(); it.hasNext(); ) {
+            if (it.next().threadId == tid) it.remove();
         }
-        if (removed) save(c);
-        return removed;
+        save(c, list);
+        return true;
     }
 
     private static synchronized void clear(Context c) {
-        if (load(c).isEmpty()) return;
-        sPending.clear();
-        save(c);
+        if (!load(c).isEmpty()) save(c, Collections.emptyList());
     }
 
     private static SharedPreferences prefs(Context c) {
