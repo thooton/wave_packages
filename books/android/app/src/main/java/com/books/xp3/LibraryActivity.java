@@ -18,6 +18,7 @@ import android.widget.FrameLayout;
 
 import com.books.xp3.shelf.Shelf;
 import com.xp3.common.ui.BaseActivity;
+import com.xp3.common.ui.Card;
 import com.xp3.common.ui.CardGrant;
 import com.xp3.common.ui.Ui;
 
@@ -141,7 +142,13 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
         if (code != ASK_CARD) return;
         Runnable action = afterWrite;
         afterWrite = null;
-        if (CardGrant.answered(this, result, data)) {
+        boolean allowed = false;
+        try {
+            allowed = CardGrant.answered(this, result, data);
+        } catch (SecurityException ignored) {
+            // The result did not carry a grant we can keep.
+        }
+        if (allowed) {
             // Books that couldn't be read are given their titles and covers.
             scan();
             if (action != null) action.run();
@@ -382,7 +389,7 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
                 scan();
                 return;
             case MENU_CONVERT:
-                if (book != null) withWrite(book, () -> convert(book));
+                if (book != null) convert(book);
                 return;
             case MENU_DELETE:
                 if (book != null) confirmDelete(book);
@@ -452,18 +459,32 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
     }
 
     /**
-     * Writes the book as a MOBI beside it, under the same name (replacing an
-     * earlier conversion), off the main thread. The library doesn't list
-     * MOBIs; the file is there for a Kindle.
+     * Writes the MOBI beside a card EPUB, or into the card's Books folder
+     * for a phone EPUB. The library doesn't list MOBIs.
      */
     private void convert(Shelf.Entry book) {
         if (converting) {
             notice("Already converting a book");
             return;
         }
+        final File card = Card.root(this);
+        if (card == null) {
+            notice("Insert an SD card to save a MOBI");
+            return;
+        }
+        final Uri tree = CardGrant.tree(this, card);
+        if (tree == null) {
+            askCard(() -> {
+                if (card.equals(Card.root(this)) && CardGrant.tree(this, card) != null) convert(book);
+                else notice("Not allowed to use the SD card");
+            });
+            return;
+        }
         final File epub = book.file();
+        final boolean beside = CardGrant.on(card, epub);
         String name = epub.getName();
-        final File mobi = new File(epub.getParentFile(), name.substring(0, name.length() - ".epub".length()) + ".mobi");
+        final File mobi = new File(beside ? epub.getParentFile() : new File(card, BOOKS),
+            name.substring(0, name.length() - ".epub".length()) + ".mobi");
         converting = true;
         view.removeCallbacks(clearNotice);
         view.setNotice("Converting\u2026");
@@ -472,14 +493,14 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
         conversions.execute(() -> {
             String said;
             try {
-                files.saveMobi(epub, mobi, new KindleImages());
-                MediaScannerConnection.scanFile(app, new String[] {mobi.getAbsolutePath()}, null, null);
-                said = "Saved as MOBI";
+                File saved = files.saveMobi(epub, mobi, new KindleImages(), card, tree, beside);
+                MediaScannerConnection.scanFile(app, new String[] {saved.getAbsolutePath()}, null, null);
+                said = "Saved as MOBI on SD card";
             } catch (FileNotFoundException e) {
                 // "Can't read it" is the book; anything else, the MOBI couldn't be written.
                 String message = e.getMessage();
                 said = message != null && message.startsWith("Can\u2019t read")
-                    ? message : "Couldn\u2019t save it beside the book";
+                    ? message : "Couldn\u2019t save it to the SD card";
             } catch (IOException e) {
                 said = "Couldn\u2019t convert it";
             } catch (RuntimeException | OutOfMemoryError e) {
