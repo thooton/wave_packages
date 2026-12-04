@@ -5,8 +5,8 @@ The 1.9.6 love-preview hook runs in `ConversationListAdapter.bindView`, not in
 lookups run on an inbox worker, so opening a conversation from a notification
 does not start that work. Opening a conversation quickly from the inbox can
 still overlap an inbox load. 1.9.9 avoids rebinding the inbox when the completed
-preview data hasn't changed. We did not measure inbox-worker contention on the
-XP3800.
+preview data hasn't changed. 1.9.12 addresses the remaining inbox-worker overlap separately; see
+[chat openings](../inbox-chat-open/README.md).
 
 1.9.7 did add work to conversation open: the activity publishes its thread ID
 on resume, and the reaction seen hook queued a worker for *every* positive ID.

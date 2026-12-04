@@ -881,10 +881,25 @@
     .end packed-switch
 .end method
 
-.method public onPause()V
+# PERF(inbox reactions): share the foreground preview cache in selection mode.
+.method public onWindowFocusChanged(Z)V
     .locals 1
 
+    invoke-super {p0, p1}, Landroid/app/ListActivity;->onWindowFocusChanged(Z)V
+    iget-object v0, p0, Lcom/android/mms/ui/ConversationMultiSelectList;->mListAdapter:Lcom/android/mms/ui/ConversationListAdapter;
+    invoke-static {v0, p1}, Lcom/android/mms/ui/WaveInboxReactions;->windowFocus(Landroid/widget/CursorAdapter;Z)V
+    return-void
+.end method
+
+.method public onPause()V
+    .locals 2
+
     .prologue
+    # PERF(inbox reactions): stop processing preview batches when leaving selection mode.
+    iget-object v0, p0, Lcom/android/mms/ui/ConversationMultiSelectList;->mListAdapter:Lcom/android/mms/ui/ConversationListAdapter;
+    const/4 v1, 0x0
+    invoke-static {v0, v1}, Lcom/android/mms/ui/WaveInboxReactions;->windowFocus(Landroid/widget/CursorAdapter;Z)V
+
     .line 202
     invoke-super {p0}, Landroid/app/ListActivity;->onPause()V
 

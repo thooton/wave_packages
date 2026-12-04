@@ -3019,6 +3019,10 @@
     const/4 v0, 0x0
 
     .line 380
+    # PERF(inbox reactions): do not start or continue preview batches during conversation startup.
+    iget-object v1, p0, Lcom/android/mms/ui/ConversationList;->mListAdapter:Lcom/android/mms/ui/ConversationListAdapter;
+    invoke-static {v1, v0}, Lcom/android/mms/ui/WaveInboxReactions;->windowFocus(Landroid/widget/CursorAdapter;Z)V
+
     invoke-super {p0}, Landroid/app/ListActivity;->onPause()V
 
     .line 383
@@ -3595,6 +3599,9 @@
     .locals 1
 
     invoke-super {p0, p1}, Landroid/app/ListActivity;->onWindowFocusChanged(Z)V
+    # PERF(inbox reactions): only look up previews while the inbox is in focus.
+    iget-object v0, p0, Lcom/android/mms/ui/ConversationList;->mListAdapter:Lcom/android/mms/ui/ConversationListAdapter;
+    invoke-static {v0, p1}, Lcom/android/mms/ui/WaveInboxReactions;->windowFocus(Landroid/widget/CursorAdapter;Z)V
     iget-object v0, p0, Lcom/android/mms/ui/ConversationList;->mWaveThreadPrefetch:Lcom/android/mms/ui/WaveThreadPrefetch;
     invoke-static {v0, p1}, Lcom/android/mms/ui/WaveThreadPrefetch;->windowFocus(Lcom/android/mms/ui/WaveThreadPrefetch;Z)V
     return-void
@@ -3631,9 +3638,14 @@
 .end method
 
 .method public openThread(J)V
-    .locals 1
+    .locals 2
 
     .prologue
+    # PERF(inbox reactions): cancel queued preview work before handing off to Compose.
+    iget-object v0, p0, Lcom/android/mms/ui/ConversationList;->mListAdapter:Lcom/android/mms/ui/ConversationListAdapter;
+    const/4 v1, 0x0
+    invoke-static {v0, v1}, Lcom/android/mms/ui/WaveInboxReactions;->windowFocus(Landroid/widget/CursorAdapter;Z)V
+
     .line 1122
     invoke-static {p0, p1, p2}, Lcom/android/mms/ui/ComposeMessageActivity;->createIntent(Landroid/content/Context;J)Landroid/content/Intent;
 
