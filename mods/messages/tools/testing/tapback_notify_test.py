@@ -31,7 +31,8 @@ import java.util.HashMap;
 import java.util.Map;
 public class SharedPreferences {
     public final Map<String, String> values = new HashMap<>();
-    public String getString(String k, String d) { return values.containsKey(k) ? values.get(k) : d; }
+    public Thread readOn;
+    public String getString(String k, String d) { readOn = Thread.currentThread(); return values.getOrDefault(k, d); }
     public Editor edit() { return new Editor(); }
     public class Editor {
         public Editor putString(String k, String v) { values.put(k, v); return this; }
@@ -68,13 +69,15 @@ public class Uri {
     public String toString() { return s; }
 }
 """,
-    "android/os/AsyncTask.java": """
+    "android/os/Process.java": """
 package android.os;
-import java.util.concurrent.Executor;
-public class AsyncTask {
-    public static final Executor THREAD_POOL_EXECUTOR = new Executor() {
-        public void execute(Runnable r) { r.run(); }
-    };
+public class Process {
+    public static final int THREAD_PRIORITY_BACKGROUND = 10;
+    public static Thread background;
+    public static void setThreadPriority(int priority) {
+        if (priority != THREAD_PRIORITY_BACKGROUND) throw new AssertionError("not background priority");
+        background = Thread.currentThread();
+    }
 }
 """,
     "android/app/NotificationManager.java": """
@@ -211,6 +214,8 @@ import com.android.mms.MmsApp;
 import com.android.mms.wave.WaveIMessageDb;
 import com.android.mms.wave.imsg.Body;
 import java.lang.reflect.Field;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 public class TapbackNotifyTest {
     static void check(boolean c, String label) { if (!c) throw new AssertionError(label); }
 
@@ -232,9 +237,38 @@ public class TapbackNotifyTest {
         f.set(null, null);
     }
 
+    static ThreadPoolExecutor seenWorker() throws Exception {
+        Field f = WaveTapbackNotify.class.getDeclaredField("SEEN");
+        f.setAccessible(true);
+        return (ThreadPoolExecutor) f.get(null);
+    }
+
+    static void waitForSeen(ThreadPoolExecutor worker) throws Exception {
+        // The one-worker queue is FIFO, so this also publishes the results of threadShown.
+        worker.submit(() -> {}).get(3, TimeUnit.SECONDS);
+    }
+
     public static void main(String[] args) throws Exception {
+        ThreadPoolExecutor worker = seenWorker();
+        try {
+            exercise(worker);
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    static void exercise(ThreadPoolExecutor worker) throws Exception {
         MmsApp c = new MmsApp();
         MmsApp.app = c;
+
+        // From the inbox, pending state is already loaded. Opening an ordinary conversation
+        // should do no reaction work at all, not even queue a background task that finds nothing.
+        WaveTapbackNotify.markAllSeen(c);
+        long tasks = worker.getTaskCount();
+        MessagingNotification.setCurrentlyDisplayedThreadId(7);
+        check(worker.getTaskCount() == tasks, "no cleanup worker when there are no pending reactions");
+        check(MessagingNotification.updates.isEmpty(), "no notification rebuild on ordinary open");
+        MessagingNotification.setCurrentlyDisplayedThreadId(-2);
 
         // A love on my message is one more entry in the stock notification, with sound.
         WaveTapbackNotify.reaction(c, mine("g1", "see you at 5"), love("tel:+12025550123", true));
@@ -263,9 +297,23 @@ public class TapbackNotifyTest {
         check(MessagingNotification.updates.equals(java.util.Arrays.asList(-2L)), "silent refresh");
         check(MessagingNotification.shown.size() == 1, "taken back");
 
-        // Opening the conversation clears its entries.
+        // A pending reaction in another thread does not trigger cleanup on open either.
+        tasks = worker.getTaskCount();
+        MessagingNotification.setCurrentlyDisplayedThreadId(8);
+        check(worker.getTaskCount() == tasks, "no cleanup worker for a different thread");
+        check(MessagingNotification.shown.size() == 1, "other thread still unseen");
+
+        // Opening straight from a notification in a cold process still clears persisted entries.
+        restart();
+        c.prefs.readOn = null;
         MessagingNotification.setCurrentlyDisplayedThreadId(7);
-        check(MessagingNotification.shown.isEmpty(), "seen when the conversation opens");
+        waitForSeen(worker);
+        check(c.prefs.readOn != null && c.prefs.readOn == android.os.Process.background,
+                "cold preferences read only on the background-priority worker");
+        check(MessagingNotification.shown.isEmpty(), "seen when the cold conversation opens");
+        tasks = worker.getTaskCount();
+        MessagingNotification.setCurrentlyDisplayedThreadId(7);
+        check(worker.getTaskCount() == tasks, "no repeated cleanup once the thread is seen");
 
         // While reading the conversation: only the in-conversation sound, nothing left behind.
         c.resolver.threadId = 7;
@@ -301,7 +349,10 @@ def check_hooks():
                         r"\n    # FIX\(tapback notify\)[^\n]*\n    invoke-static \{p0, v2, v1\}, "
                         + re.escape(t) + r"->addNotificationInfos", mn)
     assert collect, "addNotificationInfos hook after the unseen SMS collection"
-    assert (t + "->threadShown(J)V") in mn, "setCurrentlyDisplayedThreadId hook"
+    setter = mn.split(".method public static setCurrentlyDisplayedThreadId(J)V", 1)[1].split(".end method", 1)[0]
+    assert re.search(r"monitor-exit v0\n\n    # PERF\(tapback notify\)[^\n]*\n"
+                     r"    invoke-static \{p0, p1\}, " + re.escape(t) + r"->threadShown\(J\)V", setter), (
+        "threadShown must run after the displayed thread is published and the monitor is released")
     assert ".method static wave_reactionInfo(" in mn, "NotificationInfo bridge"
     seen = (SMALI / "data/Conversation$5.smali").read_text()
     assert (t + "->markAllSeen(Landroid/content/Context;)V") in seen, "markAllConversationsAsSeen hook"

@@ -5478,9 +5478,6 @@
     .locals 2
 
     .prologue
-    # FIX(tapback notify): the conversation's tapback notifications have been seen
-    invoke-static {p0, p1}, Lcom/android/mms/transaction/WaveTapbackNotify;->threadShown(J)V
-
     .line 287
     sget-object v0, Lcom/android/mms/transaction/MessagingNotification;->sCurrentlyDisplayedThreadLock:Ljava/lang/Object;
 
@@ -5493,6 +5490,9 @@
     .catchall {:try_start_0 .. :try_end_0} :catchall_0
 
     monitor-exit v0
+
+    # PERF(tapback notify): check for pending entries after publishing the visible thread.
+    invoke-static {p0, p1}, Lcom/android/mms/transaction/WaveTapbackNotify;->threadShown(J)V
 
     .line 293
     return-void
