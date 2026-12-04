@@ -22,6 +22,7 @@ This supplements the stock Messages behavior and the features listed in [README.
 
 - When the latest inbox activity is an active iMessage love, the summary says `Loved "The message"` in a one-to-one chat, `Contact loved "The message"` in a group chat, and `You loved "The message"` for your own reaction.
 - The preview quotes the message that was loved, even when it isn't the newest message. A new message, a later active non-love reaction, or removing or replacing the only love restores the usual summary. Inbox order, drafts and unread state stay unchanged.
+- Returning to the inbox (for example from a conversation) shows the love preview right away. It never briefly shows the usual summary first.
 
 ## Reaction notifications
 

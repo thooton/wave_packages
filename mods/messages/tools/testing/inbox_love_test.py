@@ -143,11 +143,33 @@ STUBS = {
                 preview(1, 411, false, null); // newer message
                 preview(1, 100, true, null);  // draft preserved
                 preview(404, 100, false, null);
+                // Back from a conversation: the inbox requeries, and the new cursor shows the
+                // loves at once instead of the stock summary until its worker finishes.
+                adapter.cursor = new Cursor();
+                preview(1, 100, false, "Loved \"The message\"");
+                preview(3, 100, false, "You loved \"The message\"");
+                Handler.runNext();
+                if (adapter.rebinds != 1) throw new AssertionError("unchanged reload rebound the inbox");
+                preview(1, 100, false, "Loved \"The message\"");
+                // The other way around: a newer reaction replaces the love once the reload lands.
                 WaveIMessageDb.rows[2] = new Object[]{"content://sms/1", "someone", 1, 510L, "replacement", 0};
                 adapter.cursor = new Cursor();
-                preview(1, 100, false, null);
+                preview(1, 100, false, "Loved \"The message\"");  // previous load until the new one finishes
                 Handler.runNext();
+                if (adapter.rebinds != 2) throw new AssertionError("changed reload didn't rebind");
                 preview(1, 100, false, null);  // replacement reaction, not a stale love
+                preview(3, 100, false, "You loved \"The message\"");
+                // Removing every love still clears the previews.
+                WaveIMessageDb.rows = new Object[0][];
+                adapter.cursor = new Cursor();
+                preview(3, 100, false, "You loved \"The message\"");
+                Handler.runNext();
+                if (adapter.rebinds != 3) throw new AssertionError("emptied reload didn't rebind");
+                preview(3, 100, false, null);
+                adapter.cursor = new Cursor();
+                preview(3, 100, false, null);
+                Handler.runNext();
+                if (adapter.rebinds != 3) throw new AssertionError("empty reload rebound the inbox");
                 System.out.println("PASS: inbox love previews select and quote the latest live reaction");
             } catch (Throwable t) {
                 t.printStackTrace();
