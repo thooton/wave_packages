@@ -88,33 +88,14 @@
 
     .line 571
     :try_start_0
-    new-instance v0, Ljava/io/File;
+    # FIX(sd-downloads): prefer the granted SD card template mirror; old phone copies are read-only.
+    invoke-virtual {p0}, Lcom/android/mms/MessageTemplateProvider;->getContext()Landroid/content/Context;
 
-    new-instance v1, Ljava/lang/StringBuilder;
+    move-result-object v0
 
-    invoke-direct {v1}, Ljava/lang/StringBuilder;-><init>()V
+    invoke-static {v0, p1}, Lcom/android/mms/ui/WaveCardTemplates;->find(Landroid/content/Context;Ljava/lang/String;)Ljava/io/File;
 
-    invoke-static {}, Landroid/os/Environment;->getExternalStorageDirectory()Ljava/io/File;
-
-    move-result-object v4
-
-    invoke-virtual {v1, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    .line 572
-    const-string/jumbo v4, "/Templates"
-
-    .line 571
-    invoke-virtual {v1, v4}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v1
-
-    invoke-virtual {v1}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v1
-
-    invoke-direct {v0, v1, p1}, Ljava/io/File;-><init>(Ljava/lang/String;Ljava/lang/String;)V
+    move-result-object v0
 
     iput-object v0, p0, Lcom/android/mms/MessageTemplateProvider;->mLanguageTemplateFile:Ljava/io/File;
 
@@ -137,11 +118,16 @@
 
     .line 576
     :try_start_1
-    new-instance v0, Ljava/io/FileInputStream;
+    # FIX(sd-downloads): read card templates through the grant.
+    invoke-virtual {p0}, Lcom/android/mms/MessageTemplateProvider;->getContext()Landroid/content/Context;
+
+    move-result-object v0
 
     iget-object v1, p0, Lcom/android/mms/MessageTemplateProvider;->mLanguageTemplateFile:Ljava/io/File;
 
-    invoke-direct {v0, v1}, Ljava/io/FileInputStream;-><init>(Ljava/io/File;)V
+    invoke-static {v0, v1}, Lcom/android/mms/ui/WaveCardTemplates;->open(Landroid/content/Context;Ljava/io/File;)Ljava/io/InputStream;
+
+    move-result-object v0
     :try_end_1
     .catch Ljava/io/FileNotFoundException; {:try_start_1 .. :try_end_1} :catch_0
     .catch Ljava/io/IOException; {:try_start_1 .. :try_end_1} :catch_2
@@ -732,74 +718,16 @@
 .end method
 
 .method private updateLanguageTemplatesFile(Ljava/io/File;)V
-    .locals 3
+    .locals 1
 
-    .prologue
-    .line 665
-    :try_start_0
-    new-instance v0, Ljava/io/File;
-
+    # FIX(sd-downloads): automatic template mirrors never write to shared phone storage.
     invoke-virtual {p0}, Lcom/android/mms/MessageTemplateProvider;->getContext()Landroid/content/Context;
 
-    move-result-object v1
+    move-result-object v0
 
-    invoke-virtual {v1}, Landroid/content/Context;->getFilesDir()Ljava/io/File;
+    invoke-static {v0, p1}, Lcom/android/mms/ui/WaveCardTemplates;->mirror(Landroid/content/Context;Ljava/io/File;)V
 
-    move-result-object v1
-
-    const-string/jumbo v2, "message_template.xml"
-
-    invoke-direct {v0, v1, v2}, Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V
-
-    .line 666
-    new-instance v1, Ljava/util/Scanner;
-
-    invoke-direct {v1, v0}, Ljava/util/Scanner;-><init>(Ljava/io/File;)V
-
-    .line 667
-    new-instance v0, Ljava/io/PrintWriter;
-
-    invoke-direct {v0, p1}, Ljava/io/PrintWriter;-><init>(Ljava/io/File;)V
-
-    .line 668
-    :goto_0
-    invoke-virtual {v1}, Ljava/util/Scanner;->hasNextLine()Z
-
-    move-result v2
-
-    if-eqz v2, :cond_0
-
-    .line 669
-    invoke-virtual {v1}, Ljava/util/Scanner;->nextLine()Ljava/lang/String;
-
-    move-result-object v2
-
-    .line 670
-    invoke-virtual {v0, v2}, Ljava/io/PrintWriter;->write(Ljava/lang/String;)V
-    :try_end_0
-    .catch Ljava/io/FileNotFoundException; {:try_start_0 .. :try_end_0} :catch_0
-
-    goto :goto_0
-
-    .line 674
-    :catch_0
-    move-exception v0
-
-    .line 675
-    invoke-virtual {v0}, Ljava/io/FileNotFoundException;->printStackTrace()V
-
-    .line 677
-    :goto_1
     return-void
-
-    .line 672
-    :cond_0
-    :try_start_1
-    invoke-virtual {v0}, Ljava/io/PrintWriter;->flush()V
-    :try_end_1
-    .catch Ljava/io/FileNotFoundException; {:try_start_1 .. :try_end_1} :catch_0
-
-    goto :goto_1
 .end method
 
 .method private updateXML()V
@@ -1641,54 +1569,18 @@
     if-nez v3, :cond_2
 
     .line 406
-    new-instance v3, Ljava/io/File;
-
-    new-instance v4, Ljava/lang/StringBuilder;
-
-    invoke-direct {v4}, Ljava/lang/StringBuilder;-><init>()V
-
-    invoke-static {}, Landroid/os/Environment;->getExternalStorageDirectory()Ljava/io/File;
-
-    move-result-object v5
-
-    invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
-
-    move-result-object v4
-
-    .line 407
-    const-string/jumbo v5, "/Templates"
-
-    .line 406
-    invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v4
-
-    invoke-virtual {v4}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v4
-
-    .line 407
+    # FIX(sd-downloads): prefer the granted SD card template mirror; old phone copies are read-only.
     iget-object v5, p0, Lcom/android/mms/MessageTemplateProvider;->mLocale:Ljava/lang/String;
 
-    .line 406
-    invoke-direct {v3, v4, v5}, Ljava/io/File;-><init>(Ljava/lang/String;Ljava/lang/String;)V
+    invoke-virtual {p0}, Lcom/android/mms/MessageTemplateProvider;->getContext()Landroid/content/Context;
 
-    .line 408
-    invoke-virtual {v3}, Ljava/io/File;->exists()Z
+    move-result-object v3
 
-    move-result v4
+    invoke-static {v3, v5}, Lcom/android/mms/ui/WaveCardTemplates;->find(Landroid/content/Context;Ljava/lang/String;)Ljava/io/File;
 
-    if-nez v4, :cond_1
+    move-result-object v3
 
-    .line 410
-    :try_start_1
-    invoke-virtual {v3}, Ljava/io/File;->createNewFile()Z
-    :try_end_1
-    .catch Ljava/io/IOException; {:try_start_1 .. :try_end_1} :catch_1
-
-    .line 417
-    :cond_1
-    :goto_0
+    # FIX(sd-downloads): the card writer creates the mirror; never create a phone copy here.
     invoke-direct {p0, v3}, Lcom/android/mms/MessageTemplateProvider;->updateLanguageTemplatesFile(Ljava/io/File;)V
 
     .line 419
@@ -1696,33 +1588,14 @@
     iput-object v2, p0, Lcom/android/mms/MessageTemplateProvider;->mLocale:Ljava/lang/String;
 
     .line 420
-    new-instance v3, Ljava/io/File;
+    # FIX(sd-downloads): prefer the granted SD card template mirror; old phone copies are read-only.
+    invoke-virtual {p0}, Lcom/android/mms/MessageTemplateProvider;->getContext()Landroid/content/Context;
 
-    new-instance v4, Ljava/lang/StringBuilder;
+    move-result-object v3
 
-    invoke-direct {v4}, Ljava/lang/StringBuilder;-><init>()V
+    invoke-static {v3, v2}, Lcom/android/mms/ui/WaveCardTemplates;->find(Landroid/content/Context;Ljava/lang/String;)Ljava/io/File;
 
-    invoke-static {}, Landroid/os/Environment;->getExternalStorageDirectory()Ljava/io/File;
-
-    move-result-object v5
-
-    invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/Object;)Ljava/lang/StringBuilder;
-
-    move-result-object v4
-
-    .line 421
-    const-string/jumbo v5, "/Templates"
-
-    .line 420
-    invoke-virtual {v4, v5}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
-
-    move-result-object v4
-
-    invoke-virtual {v4}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
-
-    move-result-object v4
-
-    invoke-direct {v3, v4, v2}, Ljava/io/File;-><init>(Ljava/lang/String;Ljava/lang/String;)V
+    move-result-object v3
 
     iput-object v3, p0, Lcom/android/mms/MessageTemplateProvider;->mLanguageTemplateFile:Ljava/io/File;
 
@@ -1773,22 +1646,6 @@
 
     .line 454
     return-object v7
-
-    .line 411
-    :catch_1
-    move-exception v4
-
-    .line 413
-    const-string/jumbo v5, "MessageTemplateProvider"
-
-    const-string/jumbo v6, "Open file exception!"
-
-    invoke-static {v5, v6}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;)I
-
-    .line 414
-    invoke-virtual {v4}, Ljava/io/IOException;->printStackTrace()V
-
-    goto :goto_0
 
     .line 425
     :cond_4

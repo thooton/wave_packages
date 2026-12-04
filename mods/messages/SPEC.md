@@ -2,6 +2,12 @@
 
 This supplements the stock Messages behavior and the features listed in [README.md](README.md).
 
+## Saving attachments
+
+- Save attachment, Save all and Download file write to `SD card/Download` only. The first save to a card asks for the whole-card Android grant, then continues when the grant is kept. A missing card, a refused grant or a failed write never saves to the phone's own shared storage.
+- iMessage exports the original when available; carrier MMS and an offline iMessage preview are copied from their local parts. Successful saves are media-scanned. Duplicate names are numbered and incomplete documents are removed if the write fails.
+- The optional stock locale template mirrors write to `SD card/Templates` only when card access has already been granted. Message storage and app-private state are unchanged; legacy phone template copies can still be read.
+
 ## MMS and iMessage network routing
 
 - Stock MMS continues to use the carrier MMS network during a transaction and can keep the network available briefly for the next transaction.
