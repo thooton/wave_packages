@@ -35,6 +35,8 @@ Recipes 1.0.0 was a recipe box that kept recipes in `files/recipes.json`.
 
 ## Look
 
+The launcher and package icons show the whisk and bowl on a rounded orange tile.
+
 Its own look, not the family's hue: ink on white and cream, with one red.
 The red means one of three things: where the d-pad is, what is ticked
 off, and an amount the servings changed.
