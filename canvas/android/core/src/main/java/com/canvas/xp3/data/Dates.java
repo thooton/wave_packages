@@ -74,6 +74,11 @@ public final class Dates {
         return format("EEEE, MMM d", when);
     }
 
+    /** "Tuesday, October 20, 2026": a date spelled out, for a PDF read away from the app. */
+    public static String fullDay(long when) {
+        return format("EEEE, MMMM d, yyyy", when);
+    }
+
     /**
      * "10:30" for the timeline's time column, which has room for the clock
      * and not the AM or PM; on a 12 hour phone that goes under it.

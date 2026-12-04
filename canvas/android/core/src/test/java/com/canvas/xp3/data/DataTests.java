@@ -29,6 +29,7 @@ public final class DataTests {
         check.run("mapping", () -> mapping(check));
         check.run("html", () -> html(check));
         check.run("links", () -> links(check));
+        check.run("printout", () -> printout(check));
         check.run("store", () -> store(check));
         check.run("sync", () -> sync(check));
         check.run("saving to Downloads", () -> saving(check));
@@ -207,6 +208,62 @@ public final class DataTests {
         check.ok("a 24 hour phone gets 24 hour times", !Dates.time(now).contains("M"));
         Dates.setTwentyFourHour(false);
         check.ok("a 12 hour phone gets 12 hour times", Dates.time(now).contains("M"));
+    }
+
+    private static void printout(Check check) {
+        Dates.setTwentyFourHour(false);
+        Calendar due = Calendar.getInstance(Locale.US);
+        due.set(2026, Calendar.OCTOBER, 20, 23, 59, 0);
+        Course course = new Course("7", "Thermofluids", "THF 101", "2026 Fall C",
+            java.util.Arrays.asList("Ada Lovelace"), 0, null, null);
+        Assignment work = new Assignment("7", "9", "Lab report", "THF 101", Long.valueOf(due.getTimeInMillis()),
+            20, false, false, null, null, false, Assignment.kinds(Assignment.TEXT, Assignment.UPLOAD, Assignment.URL),
+            null, null, false, null, null, 3, 1, false);
+        Detail detail = new Detail("Body", new ArrayList<Detail.FileRef>(), new ArrayList<Detail.Criterion>(),
+            java.util.Arrays.asList("pdf", "docx"), null, null, null, new ArrayList<Detail.FileRef>(),
+            new ArrayList<Detail.Comment>(), true, 0);
+        List<Printout.Fact> facts = Printout.facts(work, course, detail, "Assigned");
+        StringBuilder all = new StringBuilder();
+        for (Printout.Fact fact : facts) all.append(fact.label).append(": ").append(fact.value).append('\n');
+        check.same("facts spell everything out",
+            "Class: THF 101 · Thermofluids\nTeacher: Ada Lovelace\nDue: Tuesday, October 20, 2026 at 11:59 PM\n"
+                + "Points: 20\nStatus: Assigned\nTurn in: Typed answer, file upload or link\n"
+                + "File types: PDF, DOCX\nTries: 1 of 3 used\n", all.toString());
+
+        Assignment bare = new Assignment("7", "10", "Reading", "Bio", null, 0, false, false, null, null, false);
+        List<Printout.Fact> few = Printout.facts(bare, null, null, null);
+        check.same("no course, no date, no points", 2, few.size());
+        check.same("the class falls back to the record's name", "Bio", few.get(0).value);
+        check.same("undated work says so", "No due date", few.get(1).value);
+
+        Assignment returned = new Assignment("7", "11", "Quiz 1", "THF 101", null, 10, false, true,
+            Long.valueOf(due.getTimeInMillis()), Double.valueOf(8.5), false, Assignment.kinds(Assignment.ON_PAPER),
+            null, null, true, null, "8.5", -1, 1, false);
+        StringBuilder graded = new StringBuilder();
+        for (Printout.Fact fact : Printout.facts(returned, course, null, "Returned")) {
+            graded.append(fact.label).append('=').append(fact.value).append(';');
+        }
+        check.ok("a returned grade is listed", graded.toString().contains("Grade=8.5/10;"));
+        check.ok("paper work says so", graded.toString().contains("Turn in=On paper;"));
+        check.ok("turned in time is listed", graded.toString().contains("Turned in=Tuesday, October 20, 2026"));
+        check.same("nothing to send", "Nothing to turn in",
+            Printout.turnIn(new Assignment("7", "12", "Read", "Bio", null, 0, false, false, null, null, false,
+                Assignment.kinds(Assignment.NONE), null, null, false, null, null, -1, 0, false)));
+        check.same("an old record without types says nothing", null, Printout.turnIn(bare));
+        check.same("code equal to the title is said once", "ENG",
+            Printout.className(bare, new Course("1", "ENG", "ENG", null, null, 0, null, null)));
+
+        check.same("file name carries the class code", "Lab report - THF 101.pdf", Printout.fileName(work, course));
+        check.same("file name without a course", "Reading.pdf", Printout.fileName(bare, null));
+
+        java.net.URI base = java.net.URI.create("https://school.instructure.com/courses/7/assignments/9");
+        check.same("relative links resolve against the page", "https://school.instructure.com/courses/7/files/3",
+            Printout.address("/courses/7/files/3", base));
+        check.same("absolute links stay", "https://example.com/a?b=c", Printout.address("https://example.com/a?b=c", base));
+        check.same("mail addresses stay", "mailto:teacher@example.com", Printout.address("mailto:teacher@example.com", base));
+        check.same("scripts are dropped", null, Printout.address("javascript:alert(1)", base));
+        check.same("broken targets are dropped", null, Printout.address("http://exa mple.com/ x", base));
+        check.same("empty targets are dropped", null, Printout.address(" ", base));
     }
 
     private static Assignment work(String id, Long due, boolean missing, boolean done, Double score) {
