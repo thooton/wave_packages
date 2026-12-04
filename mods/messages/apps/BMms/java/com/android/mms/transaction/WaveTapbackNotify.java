@@ -1,60 +1,155 @@
 package com.android.mms.transaction;
 
-import android.app.Notification;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
-import android.preference.PreferenceManager;
+import android.os.AsyncTask;
+import android.service.notification.StatusBarNotification;
+import android.telephony.SubscriptionManager;
+import android.text.TextUtils;
 import android.util.Log;
 
-import com.android.mms.ui.ComposeMessageActivity;
+import com.android.mms.MmsApp;
+import com.android.mms.wave.WaveIMessageConfig;
 import com.android.mms.wave.WaveIMessageDb;
 import com.android.mms.wave.imsg.Body;
 
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+import java.util.SortedSet;
+
 /**
- * FEAT(imessage): "Alex loved “see you at 5”", as iPhones notify when someone reacts to one of
- * your messages. Tapping it opens the conversation. Follows the stock "Notifications" setting.
+ * FEAT(imessage), FIX(tapback notify): "Loved “see you at 5”" from Alex, as iPhones notify when
+ * someone reacts to one of your messages, shown as a normal text message notification.
+ *
+ * Before 1.9.7 this posted its own notification with the stock {@code stat_notify_sms} icon, which on
+ * the XP3800 is a smiley in a speech bubble, and without what the stock notification has (popup alert,
+ * avatar, ringtone, reply, external display). Now an unseen reaction is one more entry in the stock
+ * notification: {@code MessagingNotification.blockingUpdateNewMessageIndicator} calls
+ * {@link #addNotificationInfos} next to its unseen SMS and MMS, so the stock code builds, sounds and
+ * clears it like an incoming text from that person in that conversation.
+ *
+ * An entry stays until its conversation is opened ({@code setCurrentlyDisplayedThreadId} hook),
+ * everything is marked seen ({@code Conversation.markAllConversationsAsSeen}: the inbox is opened or
+ * the notification dismissed), or the reaction is taken back. Entries are kept in shared preferences
+ * so a later refresh in a new process still shows them.
  */
-final class WaveTapbackNotify {
+public final class WaveTapbackNotify {
     private static final String TAG = "WaveIMsg";
-    private static final int NOTIF_BASE = 0x57410000;
+    private static final String PREFS = "wave_tapback_notify";
+    private static final String KEY = "pending";
+    private static final int MAX = 20;
+    private static final int LEGACY_ID_BASE = 0x57410000;
+    /** setCurrentlyDisplayedThreadId's "no conversation" values are 0 and below. */
+    private static final long THREAD_NONE = -2L;
+
+    private static final class Pending {
+        String key;      // apple message id | reactor | kind
+        long threadId;
+        String address;  // the reactor, as the notification's sender
+        String text;     // Loved “see you at 5”
+        long when;
+    }
+
+    private static List<Pending> sPending;
 
     private WaveTapbackNotify() {}
 
-    static void reactedToMine(Context c, WaveIMessageDb.Msg msg, Body body) {
+    /** Someone else reacted to one of my messages ({@code enable == true}) or took a reaction back. */
+    static void reaction(Context c, WaveIMessageDb.Msg msg, Body body) {
         try {
-            if (!PreferenceManager.getDefaultSharedPreferences(c).getBoolean("pref_key_enable_notifications", true)) {
+            String key = key(msg.appleId, body);
+            if (!body.enable) {
+                long tid = remove(c, key);
+                if (tid != 0) MessagingNotification.blockingUpdateNewMessageIndicator(c, THREAD_NONE, false);
                 return;
             }
             long tid = threadId(c, msg.uri);
-            String who = WaveIMessageStore.displayName(c, body.sender);
-            String what = verb(body.reaction, body.emoji);
-            String quoted = msg.text == null || msg.text.isEmpty() ? "your message"
-                    : "\u201C" + WaveIMessageStore.snippet(msg.text, 60) + "\u201D";
-            Intent open = new Intent(c, ComposeMessageActivity.class);
-            if (tid > 0) open.setData(Uri.parse("content://mms-sms/conversations/" + tid));
-            open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            int id = NOTIF_BASE + (msg.appleId.hashCode() & 0xFFFF);
-            PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_UPDATE_CURRENT);
-            int icon = c.getResources().getIdentifier("stat_notify_sms", "drawable", c.getPackageName());
-            Notification n = new Notification.Builder(c)
-                    .setSmallIcon(icon != 0 ? icon : android.R.drawable.stat_notify_chat)
-                    .setContentTitle(who)
-                    .setContentText(what + " " + quoted)
-                    .setStyle(new Notification.BigTextStyle().bigText(what + " " + quoted))
-                    .setContentIntent(pi)
-                    .setAutoCancel(true)
-                    .setDefaults(Notification.DEFAULT_ALL)
-                    .setCategory(Notification.CATEGORY_MESSAGE)
-                    .setWhen(System.currentTimeMillis())
-                    .build();
-            ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).notify(TAG, id, n);
+            if (tid <= 0) return;
+            Pending p = new Pending();
+            p.key = key;
+            p.threadId = tid;
+            p.address = WaveIMessageConfig.stripHandlePrefix(body.sender);
+            if (TextUtils.isEmpty(p.address)) p.address = body.sender == null ? "" : body.sender;
+            p.text = text(body.reaction, body.emoji, msg.text);
+            p.when = System.currentTimeMillis();
+            add(c, p);
+            Log.i(TAG, "tapback notification for thread " + tid);
+            MessagingNotification.blockingUpdateNewMessageIndicator(c, tid, false);
+            // Already reading that conversation: the stock code only played the in-conversation
+            // sound, as for a text, and there is nothing left to notify.
+            if (tid == MessagingNotification.getCurrentlyDisplayedThreadId()) remove(c, key);
         } catch (Throwable t) {
             Log.w(TAG, "tapback notification", t);
         }
+    }
+
+    /** Hook at the end of MessagingNotification's unseen SMS/MMS collection. */
+    static void addNotificationInfos(Context c, Set<Long> threads, SortedSet<Object> infos) {
+        try {
+            List<Pending> list = snapshot(c);
+            if (list.isEmpty()) return;
+            int sub = SubscriptionManager.getDefaultSmsSubscriptionId();
+            for (Pending p : list) {
+                long when = p.when;
+                // The stock set is ordered by time and drops equal times.
+                for (int i = 0; i < 8; i++, when--) {
+                    Object info = MessagingNotification.wave_reactionInfo(c, p.address, p.text, p.threadId, sub, when);
+                    if (info == null || infos.add(info)) break;
+                }
+                threads.add(p.threadId);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "tapback notification infos", t);
+        }
+    }
+
+    /** Hook in MessagingNotification.setCurrentlyDisplayedThreadId: the conversation is on screen. */
+    static void threadShown(long threadId) {
+        if (threadId <= 0) return;
+        final Context c = MmsApp.getApplication();
+        if (c == null) return;
+        final long tid = threadId;
+        AsyncTask.THREAD_POOL_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (removeThread(c, tid)) {
+                        MessagingNotification.blockingUpdateNewMessageIndicator(c, THREAD_NONE, false);
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "tapback notification seen", t);
+                }
+            }
+        });
+    }
+
+    /** Hook in Conversation.markAllConversationsAsSeen (inbox opened, notification dismissed). */
+    public static void markAllSeen(Context c) {
+        try {
+            clear(c);
+            // Reaction notifications posted before 1.9.7 (tag WaveIMsg, ids 0x5741xxxx).
+            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            for (StatusBarNotification n : nm.getActiveNotifications()) {
+                if (TAG.equals(n.getTag()) && (n.getId() & 0xFFFF0000) == LEGACY_ID_BASE) {
+                    nm.cancel(TAG, n.getId());
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "tapback notification clear", t);
+        }
+    }
+
+    // -----------------------------------------------------------------------------------------
+
+    static String text(int kind, String emoji, String target) {
+        String quoted = target == null || target.trim().isEmpty() ? "your message"
+                : "\u201C" + WaveIMessageStore.snippet(target, 60) + "\u201D";
+        return verb(kind, emoji) + " " + quoted;
     }
 
     private static String verb(int kind, String emoji) {
@@ -66,8 +161,111 @@ final class WaveTapbackNotify {
             case Body.REACT_EMPHASIZE: return "Emphasized";
             case Body.REACT_QUESTION: return "Questioned";
             case Body.REACT_STICKER: return "Put a sticker on";
-            default: return "Reacted " + (emoji == null ? "" : emoji) + " to";
+            default: return "Reacted " + (emoji == null ? "" : emoji + " ") + "to";
         }
+    }
+
+    private static String key(String appleId, Body body) {
+        return field(appleId + "|" + (body.sender == null ? "" : body.sender.toLowerCase()) + "|" + body.reaction
+                + (body.reaction == Body.REACT_EMOJI && body.emoji != null ? body.emoji : ""));
+    }
+
+    /** Entries are stored one per line: key, thread, address, time, text, separated by tabs. */
+    private static synchronized List<Pending> load(Context c) {
+        if (sPending != null) return sPending;
+        sPending = new ArrayList<>();
+        try {
+            String s = prefs(c).getString(KEY, null);
+            if (s != null) {
+                for (String line : s.split("\n")) {
+                    String[] f = line.split("\t", 5);
+                    if (f.length < 5) continue;
+                    Pending p = new Pending();
+                    p.key = f[0];
+                    p.threadId = Long.parseLong(f[1]);
+                    p.address = f[2];
+                    p.when = Long.parseLong(f[3]);
+                    p.text = f[4];
+                    sPending.add(p);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "tapback notification load", t);
+        }
+        return sPending;
+    }
+
+    private static synchronized void save(Context c) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (Pending p : sPending) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(field(p.key)).append('\t').append(p.threadId).append('\t').append(field(p.address))
+                        .append('\t').append(p.when).append('\t').append(field(p.text));
+            }
+            SharedPreferences.Editor e = prefs(c).edit();
+            if (sb.length() == 0) e.remove(KEY); else e.putString(KEY, sb.toString());
+            e.apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "tapback notification save", t);
+        }
+    }
+
+    private static String field(String s) {
+        return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private static synchronized List<Pending> snapshot(Context c) {
+        return new ArrayList<>(load(c));
+    }
+
+    private static synchronized void add(Context c, Pending p) {
+        List<Pending> list = load(c);
+        removeKey(list, p.key);
+        list.add(p);
+        while (list.size() > MAX) list.remove(0);
+        save(c);
+    }
+
+    /** Returns the removed entry's thread, or 0. */
+    private static synchronized long remove(Context c, String key) {
+        long tid = removeKey(load(c), key);
+        if (tid != 0) save(c);
+        return tid;
+    }
+
+    private static long removeKey(List<Pending> list, String key) {
+        long tid = 0;
+        for (Iterator<Pending> it = list.iterator(); it.hasNext(); ) {
+            Pending p = it.next();
+            if (p.key.equals(key)) {
+                tid = p.threadId;
+                it.remove();
+            }
+        }
+        return tid;
+    }
+
+    private static synchronized boolean removeThread(Context c, long tid) {
+        boolean removed = false;
+        for (Iterator<Pending> it = load(c).iterator(); it.hasNext(); ) {
+            if (it.next().threadId == tid) {
+                it.remove();
+                removed = true;
+            }
+        }
+        if (removed) save(c);
+        return removed;
+    }
+
+    private static synchronized void clear(Context c) {
+        if (load(c).isEmpty()) return;
+        sPending.clear();
+        save(c);
+    }
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     private static long threadId(Context c, Uri uri) {

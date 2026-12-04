@@ -22,3 +22,9 @@ This supplements the stock Messages behavior and the features listed in [README.
 
 - When the latest inbox activity is an active iMessage love, the summary says `Loved "The message"` in a one-to-one chat, `Contact loved "The message"` in a group chat, and `You loved "The message"` for your own reaction.
 - The preview quotes the message that was loved, even when it isn't the newest message. A new message, a later active non-love reaction, or removing or replacing the only love restores the usual summary. Inbox order, drafts and unread state stay unchanged.
+
+## Reaction notifications
+
+- When someone else reacts to one of your iMessages (for example a love), the reaction notifies like an incoming text message from that person in that conversation: the stock Messages notification with its usual icon, title, sound, popup alert and reply action, reading `Loved “The message”` (`Loved your message` when the message has no text). Messages never posts a separate reaction notification with its own (smiley) status bar icon.
+- Several unseen messages and reactions are combined like several unseen texts. Opening the conversation, opening the inbox, or dismissing the notification clears the reaction as it does a text; reading the conversation when the reaction arrives only plays the in-conversation sound. Taking the reaction back removes it from the notification without a sound.
+- Reactions to other people's messages, your own reactions, and reactions from blocked numbers do not notify. The stock Notifications setting applies.

@@ -55,6 +55,9 @@
     .line 1458
     iget-object v0, p0, Lcom/android/mms/data/Conversation$5;->val$context:Landroid/content/Context;
 
+    # FIX(tapback notify): tapback notifications are seen with the messages
+    invoke-static {v0}, Lcom/android/mms/transaction/WaveTapbackNotify;->markAllSeen(Landroid/content/Context;)V
+
     .line 1459
     const-wide/16 v2, -0x2
 

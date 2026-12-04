@@ -167,8 +167,12 @@ resources, or conversation UI.
      reacted with what; the message menu (Menu with a message selected, `onPrepareOptionsMenu`, and the
      context menu) has **React** (the six standard tapbacks; choosing your
      current one removes it) and **Reactions**. When someone reacts to one of your messages you
-     get a notification like iPhones show (`Alex Loved "see you at 5"`, `WaveTapbackNotify`; follows
-     the stock Notifications setting).
+     get a notification like iPhones show (`Loved "see you at 5"` from Alex). Since 1.9.7 it is
+     part of the stock text message notification (`WaveTapbackNotify`: a hook in
+     `MessagingNotification.blockingUpdateNewMessageIndicator` adds each unseen reaction to the stock
+     unseen SMS/MMS set, so it gets the normal icon, sound, popup alert and reply, and clears when the
+     conversation or inbox is opened or the notification dismissed). Earlier versions posted their own
+     notification with the stock `stat_notify_sms` icon, a smiley on the XP3800.
    - **Edits** replace the stored text and add ` (edited)`, and every earlier version is kept
      (`WaveIMessageDb.editHistory`: original first, current last, each with when it was written).
      **Unsends** keep the message (text, attachments, tapbacks) and add a last line `Unsent`;
