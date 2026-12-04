@@ -533,6 +533,42 @@ public final class MainActivity extends BaseActivity {
         requestPermissions(new String[] { permission }, 1);
     }
 
+    /**
+     * Runs `then` once files may be saved into the SD card's Download folder:
+     * storage permission, then Android's "Allow Canvas to access SD card?",
+     * asked once and kept. Android 8.1 refuses plain writes on the card even
+     * with WRITE_EXTERNAL_STORAGE (the root AGENTS.md). Saves never go to the
+     * phone's own storage, whose flash wears out, so with no card, or the
+     * card refused, nothing runs and the toast says why.
+     */
+    void withDownloads(final Runnable then) {
+        withPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE, () -> {
+            if (com.xp3.common.ui.Card.root(this) == null) {
+                say(Backend.NO_CARD);
+                return;
+            }
+            if (com.xp3.common.ui.CardGrant.ready(this)) {
+                then.run();
+                return;
+            }
+            Intent ask = com.xp3.common.ui.CardGrant.ask(this);
+            if (ask == null) {
+                say(Backend.NO_GRANT);
+                return;
+            }
+            pendingResult = (code, data) -> {
+                if (com.xp3.common.ui.CardGrant.answered(this, code, data)) then.run();
+                else say(Backend.NO_GRANT);
+            };
+            try {
+                startActivityForResult(ask, 2);
+            } catch (android.content.ActivityNotFoundException e) {
+                pendingResult = null;
+                say(Backend.NO_GRANT);
+            }
+        });
+    }
+
     @Override
     public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         Runnable then = afterPermission;

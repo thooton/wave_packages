@@ -124,8 +124,10 @@ Then call `MediaScannerConnection.scanFile` on the saved paths so other
 apps see them.
 
 Mail avoids the problem by falling back to its own `Android/data` folder.
-Canvas saves into the phone's own Download folder instead
-(`Backend.saveToDownloads`), which plain writes reach.
+Canvas writes SD card/Download through the grant (`canvas/.../CardFolder.java`,
+asked for by `MainActivity.withDownloads`) and never falls back to the
+phone's own storage, whose flash wears out: with no card, or the grant
+refused, it says so and saves nothing.
 
 ## Building
 

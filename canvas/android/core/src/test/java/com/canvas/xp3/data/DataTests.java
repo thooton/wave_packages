@@ -73,6 +73,47 @@ public final class DataTests {
         check.fails("a missing source fails", () -> Saving.copyInto(folder, new File(dir, "none"), "Gone.pdf"));
         check.ok("and leaves nothing behind", !new File(folder, "Gone.pdf").exists()
             && !new File(folder, ".Gone.pdf.part").exists());
+
+        // The SD card: a file there that can't be read (another app's, on
+        // Android 8.1) is never taken for ours, and the name the card gives
+        // a write is the one said.
+        final File card = new File(dir, "card");
+        check.ok("a card folder", card.mkdirs());
+        write(new File(card, "Handout.pdf"), "first handout");
+        final List<String> writes = new ArrayList<>();
+        Saving.Place place = new Saving.Place() {
+            @Override
+            public boolean has(String name) {
+                return new File(card, name).exists();
+            }
+
+            @Override
+            public File file(String name) {
+                return new File(card, name);
+            }
+
+            @Override
+            public java.io.InputStream read(String name) throws java.io.IOException {
+                throw new java.io.FileNotFoundException("refused");
+            }
+
+            @Override
+            public File write(File source, String name) throws java.io.IOException {
+                writes.add(name);
+                File made = new File(card, name + " (renamed)");
+                java.nio.file.Files.copy(source.toPath(), made.toPath());
+                return made;
+            }
+        };
+        Saving.Saved unreadable = Saving.copyInto(place, one, "Handout.pdf");
+        check.ok("an unreadable file of the name is not taken for the copy", unreadable.fresh);
+        check.same("the next name is asked for", "[Handout (2).pdf]", writes.toString());
+        check.same("the card's name is the one said", new File(card, "Handout (2).pdf (renamed)"), unreadable.file);
+        check.fails("a missing source writes nothing on the card",
+            () -> Saving.copyInto(place, new File(dir, "none"), "Gone.pdf"));
+        check.same("nothing was written for it", 1, writes.size());
+        for (File f : card.listFiles()) f.delete();
+        card.delete();
         for (File f : folder.listFiles()) f.delete();
         folder.delete();
         one.delete();

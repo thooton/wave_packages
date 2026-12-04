@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * What OK on a link in a teacher's text offers: read it here, or save it to
- * the phone's Download folder. An assignment link simply opens it.
+ * the SD card's Download folder. An assignment link simply opens it.
  */
 final class LinkMenu {
 
@@ -31,7 +31,7 @@ final class LinkMenu {
         List<Sheet.Choice> choices = new ArrayList<>();
         choices.add(new Sheet.Choice("Open", R.drawable.ic_open, link.kind == Link.WEB ? link.site() : null,
             () -> open(app, link, title)));
-        choices.add(new Sheet.Choice("Save to Downloads", R.drawable.ic_folder, null, () -> save(app, link, title)));
+        choices.add(new Sheet.Choice("Save to SD card", R.drawable.ic_folder, null, () -> save(app, link, title)));
         Sheet.menu(app, title, choices);
     }
 
