@@ -6,6 +6,12 @@ live SMS/MMS row IDs to thread IDs in bounded batches. A snapshot is shared by
 rows bound to the same inbox cursor. The usual SMS/MMS observer starts a new
 query after a reaction change, including an optimistic send or rollback.
 
+Every new inbox cursor (for example the requery when returning from a
+conversation) starts with the last finished load, so loved rows keep their love
+preview instead of briefly showing the stock summary. When its own load
+finishes, the inbox rebinds only if the previews changed. A removed love can
+therefore stay visible until that load lands, a split second at most.
+
 The newest active reaction on a surviving message in each thread is compared
 with the stock thread date. Only a heart can replace the preview. The quote
 uses the stored iMessage text (not an inline-reply header or an MMS subject).

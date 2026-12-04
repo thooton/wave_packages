@@ -35,6 +35,10 @@ public final class WaveInboxReactions {
     // Main thread only. A new inbox cursor gets a fresh snapshot after any provider change,
     // including the notifyChange from WaveTapbacks.changed for incoming and local tapbacks.
     private static final Map<Cursor, Snapshot> SNAPSHOTS = new WeakHashMap<>();
+    // Main thread only. The newest finished load. A new cursor (e.g. the requery when the inbox
+    // returns from a conversation) shows these until its own load finishes, so loved rows don't
+    // drop back to the stock summary for a moment and then flip to the love again.
+    private static Map<Long, Preview> latest = Collections.emptyMap();
 
     private WaveInboxReactions() {}
 
@@ -49,6 +53,14 @@ public final class WaveInboxReactions {
         Preview(long time, String text) {
             this.time = time;
             this.text = text;
+        }
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Preview && ((Preview) o).time == time && ((Preview) o).text.equals(text);
+        }
+
+        @Override public int hashCode() {
+            return 31 * Long.hashCode(time) + text.hashCode();
         }
     }
 
@@ -72,7 +84,8 @@ public final class WaveInboxReactions {
     public static void bind(CursorAdapter adapter, Cursor cursor, ConversationListItem row, Conversation conv) {
         Snapshot snapshot = SNAPSHOTS.get(cursor);
         if (snapshot == null) {
-            final Snapshot pending = new Snapshot();
+            final Snapshot pending = snapshot = new Snapshot();
+            pending.previews = latest;
             SNAPSHOTS.put(cursor, pending);
             Context app = row.getContext().getApplicationContext();
             WeakReference<CursorAdapter> owner = new WeakReference<>(adapter);
@@ -85,8 +98,9 @@ public final class WaveInboxReactions {
                     Log.w(TAG, "Couldn't load inbox reactions", e);
                     return;
                 }
-                if (previews.isEmpty()) return;
                 MAIN.post(() -> {
+                    latest = previews;
+                    if (previews.equals(pending.previews)) return; // already on screen
                     pending.previews = previews;
                     CursorAdapter current = owner.get();
                     Cursor expected = source.get();
@@ -95,7 +109,6 @@ public final class WaveInboxReactions {
                     }
                 });
             });
-            return;
         }
         Preview preview = snapshot.previews.get(conv.getThreadId());
         if (preview != null && preview.time >= conv.getDate() && !conv.hasDraft()) {
