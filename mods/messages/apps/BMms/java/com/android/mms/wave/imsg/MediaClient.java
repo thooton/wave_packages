@@ -2,6 +2,8 @@ package com.android.mms.wave.imsg;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -19,6 +21,13 @@ import javax.net.ssl.SSLSocket;
  * asks the server to continue from where it stopped.
  */
 public final class MediaClient {
+    /** Phone-side aggregate budget; the bridge independently validates each upload. */
+    public static final int OUTGOING_MESSAGE_LIMIT = 30 * 1024 * 1024;
+
+    public interface UploadSource {
+        InputStream open() throws IOException;
+    }
+
     /** The server may need minutes to download from Apple and convert a long video. */
     private static final int READ_TIMEOUT_MS = 5 * 60 * 1000;
     private static final int CONNECT_TIMEOUT_MS = 15_000;
@@ -224,12 +233,18 @@ public final class MediaClient {
 
     /** Uploads {@code data} and returns its upload id, to name in a SEND_MESSAGE. */
     public synchronized String upload(byte[] data, Progress progress) throws IOException {
+        return upload(() -> new ByteArrayInputStream(data), data.length, progress);
+    }
+
+    /** Reopens the source for each retry, using one frame of memory regardless of file size. */
+    public synchronized String upload(UploadSource source, long length, Progress progress) throws IOException {
+        if (length < 0 || length > OUTGOING_MESSAGE_LIMIT) throw new IOException("Invalid upload size: " + length);
         String id = "u-" + UUID.randomUUID().toString();
         IOException last = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             boolean reused = sock != null;
             try {
-                uploadOnce(id, data, progress);
+                uploadOnce(id, source, length, progress);
                 done();
                 return id;
             } catch (ServerError e) {
@@ -253,21 +268,26 @@ public final class MediaClient {
         throw last;
     }
 
-    private void uploadOnce(String id, byte[] data, Progress progress) throws IOException {
-        open();
-        {
+    private void uploadOnce(String id, UploadSource source, long total, Progress progress) throws IOException {
+        try (InputStream data = source.open()) {
+            if (data == null) throw new IOException("Couldn't open attachment");
+            open();
             OutputStream out = sockOut;
             InputStream in = sockIn;
-            long total = data.length;
-            int off = 0;
+            long off = 0;
             do {
-                int n = Math.min(Frame.MEDIA_CHUNK_LEN, data.length - off);
+                int n = (int) Math.min(Frame.MEDIA_CHUNK_LEN, total - off);
                 byte[] chunk = new byte[n];
-                System.arraycopy(data, off, chunk, 0, n);
+                for (int pos = 0; pos < n;) {
+                    int read = data.read(chunk, pos, n - pos);
+                    if (read <= 0) throw new EOFException("Attachment ended during upload");
+                    pos += read;
+                }
+                if (off + n == total && data.read() != -1) throw new IOException("Attachment grew during upload");
                 out.write(Frame.mediaPut(id, off, total, chunk).encode());
                 off += n;
                 if (progress != null) progress.onProgress(off, total);
-            } while (off < data.length);
+            } while (off < total);
             out.flush();
             Frame f = Frame.readFrom(in);
             if (f == null) throw new IOException("media connection closed during upload");

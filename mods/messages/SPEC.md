@@ -35,3 +35,9 @@ This supplements the stock Messages behavior and the features listed in [README.
 - When someone else reacts to one of your iMessages (for example a love), the reaction notifies like an incoming text message from that person in that conversation: the stock Messages notification with its usual icon, title, sound, popup alert and reply action, reading `Loved “The message”` (`Loved your message` when the message has no text). Messages never posts a separate reaction notification with its own (smiley) status bar icon.
 - Several unseen messages and reactions are combined like several unseen texts. Opening the conversation, opening the inbox, or dismissing the notification clears the reaction as it does a text; reading the conversation when the reaction arrives only plays the in-conversation sound. Taking the reaction back removes it from the notification without a sound.
 - Reactions to other people's messages, your own reactions, and reactions from blocked numbers do not notify. The stock Notifications setting applies.
+
+## Sending attachments
+
+- In an iMessage conversation, attaching an existing photo, video, or audio file uses the phone's 30 MiB total iMessage attachment budget, not the carrier MMS limit or its image resizing. Unsupported formats still show an error. Above the iMessage budget, Messages explains the limit instead of switching to MMS.
+- A media attachment selected for iMessage stays iMessage-only, including after saving a draft, changing recipients, a connection loss or restarting Messages. If it cannot be sent via iMessage, the composer keeps it or the conversation shows a failed send. Neither automatic retry nor retrying the failed message sends it by carrier. Delete the attachment or start a new MMS to choose the carrier instead.
+- Ordinary carrier attachments still use the stock carrier size limit, resizing and send flow. Text-only fallback is unchanged.

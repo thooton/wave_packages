@@ -611,6 +611,20 @@
     .line 172
     :cond_0
     :goto_2
+    # FIX(imessage-attachments): show the stock failed-send state without a carrier retry.
+    if-nez v5, :wave_stock_retry
+
+    move-object/from16 v0, p0
+
+    move-object/from16 v1, p1
+
+    invoke-static {v0, v1}, Lcom/android/mms/data/WaveIMessageAttachments;->isIMessageOnly(Landroid/content/Context;Landroid/net/Uri;)Z
+
+    move-result v4
+
+    if-nez v4, :cond_8
+
+    :wave_stock_retry
     invoke-virtual {v6}, Lcom/android/mms/transaction/DefaultRetryScheme;->getRetryLimit()I
 
     move-result v4

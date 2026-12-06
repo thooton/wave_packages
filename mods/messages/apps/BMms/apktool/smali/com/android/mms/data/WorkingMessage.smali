@@ -1237,6 +1237,9 @@
 
     move-result-object v6
 
+    # FIX(imessage-attachments): persist the route with a newly created draft/outbox row.
+    invoke-static {p2, p1}, Lcom/android/mms/data/WaveIMessageAttachments;->write(Lcom/android/mms/model/SlideshowModel;Lcom/google/android/mms/pdu/SendReq;)V
+
     .line 1825
     invoke-virtual {p1, v6}, Lcom/google/android/mms/pdu/SendReq;->setBody(Lcom/google/android/mms/pdu/PduBody;)V
 
@@ -2060,6 +2063,11 @@
     move-result-object v0
 
     iput-object v0, p0, Lcom/android/mms/data/WorkingMessage;->mSlideshow:Lcom/android/mms/model/SlideshowModel;
+
+    # FIX(imessage-attachments): carry send intent through drafts and manual retries.
+    iget-object v1, p0, Lcom/android/mms/data/WorkingMessage;->mActivity:Landroid/app/Activity;
+
+    invoke-static {v1, p1, v0}, Lcom/android/mms/data/WaveIMessageAttachments;->restore(Landroid/content/Context;Landroid/net/Uri;Lcom/android/mms/model/SlideshowModel;)V
     :try_end_0
     .catch Lcom/google/android/mms/MmsException; {:try_start_0 .. :try_end_0} :catch_0
 
@@ -3725,6 +3733,14 @@
 
     invoke-static {v4}, Lcom/android/common/userhappiness/UserHappinessSignals;->userAcceptedImeText(Landroid/content/Context;)V
 
+    # FIX(imessage-attachments): neither charge iMessage rows to the carrier outbox budget
+    # nor make an iMessage wait behind queued carrier MMS.
+    move-object/from16 v4, p4
+
+    iget-boolean v4, v4, Lcom/android/mms/model/SlideshowModel;->waveIMessageOnly:Z
+
+    if-nez v4, :cond_e
+
     .line 1642
     move-object/from16 v0, p0
 
@@ -3739,7 +3755,7 @@
 
     sget-object v7, Lcom/android/mms/data/WorkingMessage;->MMS_OUTBOX_PROJECTION:[Ljava/lang/String;
 
-    const/4 v8, 0x0
+    sget-object v8, Lcom/android/mms/data/WaveIMessageAttachments;->CARRIER_OUTBOX_SELECTION:Ljava/lang/String;
 
     const/4 v9, 0x0
 
@@ -6150,6 +6166,9 @@
 
     .line 1889
     :cond_1
+    # FIX(imessage-attachments): preserve an iMessage-only draft when rewriting its headers.
+    invoke-static {p2, p3}, Lcom/android/mms/data/WaveIMessageAttachments;->write(Lcom/android/mms/model/SlideshowModel;Lcom/google/android/mms/pdu/SendReq;)V
+
     invoke-virtual {p1, p0, p3}, Lcom/google/android/mms/pdu/PduPersister;->updateHeaders(Landroid/net/Uri;Lcom/google/android/mms/pdu/SendReq;)V
 
     .line 1891
@@ -8239,7 +8258,20 @@
     goto :goto_0
 .end method
 
+# FIX(imessage-attachments): scope the stock slideshow size check to this attachment operation.
 .method public setAttachment(ILandroid/net/Uri;Z)I
+    .locals 1
+
+    iget-object v0, p0, Lcom/android/mms/data/WorkingMessage;->mActivity:Landroid/app/Activity;
+
+    invoke-static {p0, v0, p1, p2, p3}, Lcom/android/mms/data/WaveIMessageAttachments;->attach(Lcom/android/mms/data/WorkingMessage;Landroid/app/Activity;ILandroid/net/Uri;Z)I
+
+    move-result v0
+
+    return v0
+.end method
+
+.method waveSetAttachment(ILandroid/net/Uri;Z)I
     .locals 6
 
     .prologue

@@ -1,17 +1,23 @@
 package com.android.mms.ui;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.EditText;
+import android.widget.Toast;
 
 import com.android.mms.data.Contact;
 import com.android.mms.data.ContactList;
 import com.android.mms.data.Conversation;
+import com.android.mms.data.WaveIMessageAttachments;
 import com.android.mms.data.WorkingMessage;
+import com.android.mms.model.SlideshowModel;
+import com.android.mms.transaction.WaveIMessageSend;
 import com.android.mms.wave.WaveIMessageConfig;
 import com.android.mms.wave.WaveIMessageHost;
+import com.android.mms.wave.imsg.MediaClient;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -81,56 +87,70 @@ public final class WaveIMessageUi {
             Conversation conv,
             RecipientsEditor recipientsEditor
     ) {
-        boolean requiresMms = wm != null && wm.requiresMms();
-
-        WaveIMessageHost host = WaveIMessageHost.sending();
-        if (host == null) {
-            return requiresMms ? HINT_MMS : HINT_SMS;
-        }
-
-        List<String> targets = collectNormalizedTargets(activity, conv, recipientsEditor, host.config());
-        if (targets.isEmpty()) {
-            return requiresMms ? HINT_MMS : HINT_SMS;
-        }
-
-        WaveIMessageConfig cfg = host.config();
-        List<String> unknown = null;
-        boolean allRegistered = true;
-        boolean anyUnregistered = false;
-
-        for (int i = 0, n = targets.size(); i < n; i++) {
-            String target = targets.get(i);
-            int cap = cfg.getCapability(target);
-            if (cap == WaveIMessageConfig.CAP_REGISTERED) {
-                continue;
-            }
-            if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
-                anyUnregistered = true;
-                allRegistered = false;
-                continue;
-            }
-            if (unknown == null) unknown = new ArrayList<String>(n);
-            unknown.add(target);
-            if (n == 1 && target.startsWith("mailto:")) {
-                continue;
-            }
-            allRegistered = false;
-        }
-
-        if (unknown != null) {
-            host.requestTargetCheckAsync(unknown);
-        }
-
-        if (allRegistered && !anyUnregistered) {
+        if (hasIMessageOnlyAttachment(wm) || canUseIMessage(activity, conv, recipientsEditor)) {
             return HINT_IMESSAGE;
         }
-        return requiresMms ? HINT_MMS : HINT_SMS;
+        return wm != null && wm.requiresMms() ? HINT_MMS : HINT_SMS;
     }
 
-    private static long sCachedConvId = -1;
-    private static int sCachedConvCount = -1;
-    private static String sCachedFirstNum;
-    private static List<String> sCachedTargets;
+    static boolean canUseIMessage(ComposeMessageActivity activity, Conversation conv,
+                                  RecipientsEditor recipientsEditor) {
+        WaveIMessageHost host = WaveIMessageHost.sending();
+        if (host == null) return false;
+        WaveIMessageConfig cfg = host.config();
+        List<String> targets = collectNormalizedTargets(activity, conv, recipientsEditor, cfg);
+        if (targets.isEmpty()) return false;
+        List<String> unknown = new ArrayList<>();
+        boolean allCapable = true;
+        for (String target : targets) {
+            int cap = cfg.getCapability(target);
+            if (cap == WaveIMessageConfig.CAP_REGISTERED) continue;
+            if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
+                allCapable = false;
+            } else {
+                unknown.add(target);
+                if (targets.size() != 1 || !target.startsWith("mailto:")) allCapable = false;
+            }
+        }
+        if (!unknown.isEmpty()) host.requestTargetCheckAsync(unknown);
+        return allCapable;
+    }
+
+    private static boolean hasIMessageOnlyAttachment(WorkingMessage wm) {
+        return wm != null && wm.hasAttachment() && wm.getSlideshow() != null
+                && wm.getSlideshow().waveIMessageOnly;
+    }
+
+    /** -1 uses the stock size check; 0 sends; 1 leaves the attachment in the composer. */
+    static int checkAttachmentSend(ComposeMessageActivity activity, WorkingMessage wm) {
+        if (wm == null || !wm.hasAttachment() || wm.getSlideshow() == null) return -1;
+        SlideshowModel slideshow = wm.getSlideshow();
+        boolean eligible = activity.waveCanUseIMessage();
+        if (!slideshow.waveIMessageOnly
+                && (!eligible || !WaveIMessageSend.hasMedia(slideshow.toPduBody()))) return -1;
+        if (!eligible) {
+            Toast.makeText(activity, "iMessage is unavailable for this attachment. Not sent as MMS.",
+                    Toast.LENGTH_LONG).show();
+            return 1;
+        }
+        if (slideshow.getTotalMessageSize() > MediaClient.OUTGOING_MESSAGE_LIMIT) {
+            Toast.makeText(activity, WaveIMessageAttachments.LIMIT_MESSAGE, Toast.LENGTH_LONG).show();
+            return 1;
+        }
+        slideshow.waveIMessageOnly = true;
+        return 0;
+    }
+
+    static int attachmentDisplayLimit(ComposeMessageActivity activity, WorkingMessage wm, int mmsLimit) {
+        return hasIMessageOnlyAttachment(wm) || activity.waveCanUseIMessage()
+                ? MediaClient.OUTGOING_MESSAGE_LIMIT : mmsLimit;
+    }
+
+    static boolean showAttachmentLimit(Context context, int result) {
+        if (result != WaveIMessageAttachments.LIMIT_ERROR) return false;
+        MAIN.post(() -> Toast.makeText(context, WaveIMessageAttachments.LIMIT_MESSAGE, Toast.LENGTH_LONG).show());
+        return true;
+    }
 
     private static List<String> collectNormalizedTargets(
             ComposeMessageActivity activity,
@@ -139,44 +159,24 @@ public final class WaveIMessageUi {
             WaveIMessageConfig cfg
     ) {
         boolean editorVisible = recipientsEditor != null && recipientsEditor.getVisibility() == View.VISIBLE;
-        ContactList contacts = null;
+        ContactList contacts;
         try {
-            if (editorVisible) {
-                ContactList ed = recipientsEditor.constructContactsFromInput(false);
-                if (ed != null && !ed.isEmpty()) {
-                    contacts = ed;
-                }
-            }
-        } catch (Throwable ignored) {
+            contacts = editorVisible ? recipientsEditor.constructContactsFromInput(false)
+                    : conv == null ? null : conv.getRecipients();
+        } catch (RuntimeException e) {
+            return java.util.Collections.emptyList();
         }
-        if ((contacts == null || contacts.isEmpty()) && conv != null) {
-            try {
-                contacts = conv.getRecipients();
-            } catch (Throwable ignored) {
-            }
-        }
-
         if (contacts == null || contacts.isEmpty()) return java.util.Collections.emptyList();
-
-        // Fast path for existing conversations while typing: recipients don't change on every keystroke.
-        long convId = (!editorVisible && conv != null) ? conv.getThreadId() : -1L;
         int count = contacts.size();
-        Contact first = contacts.get(0);
-        String firstNum = first != null ? first.getNumber() : null;
-        if (convId > 0 && convId == sCachedConvId && count == sCachedConvCount
-                && TextUtils.equals(firstNum, sCachedFirstNum) && sCachedTargets != null) {
-            return sCachedTargets;
-        }
-
         List<String> out = new ArrayList<String>(count);
         List<String> myHandles = cfg.getHandles();
         for (int i = 0; i < count; i++) {
             Contact contact = contacts.get(i);
-            if (contact == null) continue;
+            if (contact == null) return java.util.Collections.emptyList();
             String num = contact.getNumber();
-            if (TextUtils.isEmpty(num)) continue;
+            if (TextUtils.isEmpty(num)) return java.util.Collections.emptyList();
             String target = WaveIMessageConfig.toIMessageTarget(activity, num);
-            if (target == null) continue;
+            if (target == null) return java.util.Collections.emptyList();
             if (WaveIMessageConfig.isOwnHandle(target, myHandles)) continue;
             boolean dup = false;
             for (String existing : out) {
@@ -186,12 +186,6 @@ public final class WaveIMessageUi {
                 }
             }
             if (!dup) out.add(target);
-        }
-        if (convId > 0) {
-            sCachedConvId = convId;
-            sCachedConvCount = count;
-            sCachedFirstNum = firstNum;
-            sCachedTargets = out;
         }
         return out;
     }
