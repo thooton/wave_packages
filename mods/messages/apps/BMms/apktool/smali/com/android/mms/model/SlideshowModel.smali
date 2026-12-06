@@ -21,6 +21,8 @@
 
 
 # instance fields
+# FIX(imessage-attachments): restored from the local PDU marker on draft/retry load.
+.field public waveIMessageOnly:Z
 .field private mContext:Landroid/content/Context;
 
 .field private mCurrentMessageSize:I

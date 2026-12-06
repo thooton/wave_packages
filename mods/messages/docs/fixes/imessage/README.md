@@ -74,8 +74,7 @@ resources, or conversation UI.
      back from the outbox when the sender gives up, and the dead socket is closed abortively (RST)
      so a MSG left in its buffer can't reach the server minutes later after its SMS went out. A send
      the server has (ACKed) but hasn't answered for isn't sent another way: the sender waits up to
-     5 min for its result, then shows a text as failed (the user can resend; a picture message
-     still goes as MMS then, the stock MMS sender has no failed-without-sending state). If a result comes after
+     5 min for its result, then shows the send as failed (the user can retry; iMessage-only media is never sent as MMS). If a result comes after
      its SMS fallback was queued (no service) or failed, the fallback is dropped and the message
      becomes the sent iMessage. Covered by `PushClientInteropTest` (the real client through a relay
      that goes silent).
@@ -137,7 +136,14 @@ resources, or conversation UI.
      on a message that also has photos downloads its files too. Older servers only sent the
      placeholder text, so their files can't be downloaded. Outgoing MMS with photos,
      video, audio or a contact go over iMessage (`MEDIA_PUT` uploads, then `SEND_MESSAGE`); the
-     server converts them for iPhones. Anything else, or a failed upload, still goes as carrier MMS.
+     server converts them for iPhones. The iMessage composer accepts existing photos, video and audio
+     up to **30 MiB total per message** (the phone-side budget; current imsg-server independently caps
+     each upload at **100 MiB**, and Apple or the bridge can still reject media). It does not apply the
+     carrier MMS byte limit or resize a photo to fit MMS. Other stock format and recording restrictions
+     still apply. The sender streams stored parts over TLS and checks their sizes again before sending.
+     An attachment selected for iMessage stays iMessage-only even after reopening a draft, changing
+     recipients, or retrying a failed send. The local MMS-storage row's message class records this intent;
+     failure never reaches the carrier PDU composer. Ordinary MMS retains the stock size and resize path.
    - **Ordered, durable inbox** (`WaveIMessageInbox`): the push client hands every message-changing
      body to an on-disk queue before it ACKs, and one worker stores them in order. A failed
      attachment download keeps the message queued and retries for up to 6 hours, then stores it

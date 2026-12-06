@@ -658,7 +658,8 @@
 
     move-result-object v3
 
-    invoke-virtual {v0, v3}, Lcom/google/android/mms/pdu/SendReq;->setMessageClass([B)V
+    # FIX(imessage-attachments): this local-only marker survives the stock send preparation.
+    invoke-static {v0, v3}, Lcom/android/mms/data/WaveIMessageAttachments;->setCarrierMessageClass(Lcom/google/android/mms/pdu/SendReq;[B)V
 
     .line 105
     invoke-static {}, Ljava/lang/System;->currentTimeMillis()J

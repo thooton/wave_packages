@@ -4257,6 +4257,13 @@
 
     invoke-direct {v1, p0, p1, p2}, Lcom/android/mms/ui/ComposeMessageActivity$65;-><init>(Lcom/android/mms/ui/ComposeMessageActivity;Landroid/net/Uri;Z)V
 
+    # FIX(imessage-attachments): capture iMessage eligibility before dispatching the video worker.
+    iget-object v2, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
+
+    invoke-static {p0, v2, v1}, Lcom/android/mms/data/WaveIMessageAttachments;->wrapVideo(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;Ljava/lang/Runnable;)Ljava/lang/Runnable;
+
+    move-result-object v1
+
     .line 5943
     const/4 v2, 0x0
 
@@ -5139,6 +5146,19 @@
 
 .method private checkMessageSizeExceeded()Z
     .locals 8
+
+    # FIX(imessage-attachments): validate a selected iMessage attachment before queuing it.
+    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
+
+    invoke-static {p0, v0}, Lcom/android/mms/ui/WaveIMessageUi;->checkAttachmentSend(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;)I
+
+    move-result v0
+
+    if-ltz v0, :wave_stock_mms_size
+
+    return v0
+
+    :wave_stock_mms_size
 
     .prologue
     const/4 v1, 0x1
@@ -9028,6 +9048,17 @@
 
 .method private handleAddAttachmentError(II)V
     .locals 3
+
+    # FIX(imessage-attachments): report the iMessage limit, not the carrier MMS limit.
+    invoke-static {p0, p1}, Lcom/android/mms/ui/WaveIMessageUi;->showAttachmentLimit(Landroid/content/Context;I)Z
+
+    move-result v0
+
+    if-eqz v0, :wave_stock_attachment_error
+
+    return-void
+
+    :wave_stock_attachment_error
 
     .prologue
     .line 5835
@@ -20658,6 +20689,30 @@
     return v0
 .end method
 
+# FIX(imessage-attachments): recheck the same route used for the hint rather than reading its label.
+.method public waveCanUseIMessage()Z
+    .locals 3
+
+    iget-boolean v0, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mIsSmsEnabled:Z
+
+    if-eqz v0, :wave_cannot_send
+
+    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mConversation:Lcom/android/mms/data/Conversation;
+
+    iget-object v1, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mRecipientsEditor:Lcom/android/mms/ui/RecipientsEditor;
+
+    invoke-static {p0, v0, v1}, Lcom/android/mms/ui/WaveIMessageUi;->canUseIMessage(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/Conversation;Lcom/android/mms/ui/RecipientsEditor;)Z
+
+    move-result v2
+
+    return v2
+
+    :wave_cannot_send
+    const/4 v2, 0x0
+
+    return v2
+.end method
+
 # FEAT(imessage): package bridge for WaveIMessageUi compose hint
 .method waveUpdateComposeHint()V
     .locals 6
@@ -21165,6 +21220,13 @@
 
     move-result v2
 
+    # FIX(imessage-attachments): display the selected transport's size budget.
+    iget-object v5, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
+
+    invoke-static {p0, v5, v2}, Lcom/android/mms/ui/WaveIMessageUi;->attachmentDisplayLimit(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;I)I
+
+    move-result v2
+
     div-int/lit16 v2, v2, 0x400
 
     invoke-static {v2}, Ljava/lang/Integer;->valueOf(I)Ljava/lang/Integer;
@@ -21235,6 +21297,13 @@
     aput-object v1, v2, v6
 
     invoke-static {}, Lcom/android/mms/MmsConfig;->getMaxMessageSize()I
+
+    move-result v1
+
+    # FIX(imessage-attachments): display the selected transport's size budget.
+    iget-object v5, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
+
+    invoke-static {p0, v5, v1}, Lcom/android/mms/ui/WaveIMessageUi;->attachmentDisplayLimit(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;I)I
 
     move-result v1
 

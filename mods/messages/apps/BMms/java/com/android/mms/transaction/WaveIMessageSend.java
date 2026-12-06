@@ -12,6 +12,7 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.mms.MmsApp;
+import com.android.mms.data.WaveIMessageAttachments;
 import com.android.mms.ui.WaveIMessageUi;
 import com.android.mms.wave.WaveIMessageConfig;
 import com.android.mms.wave.WaveIMessageDb;
@@ -24,7 +25,9 @@ import com.google.android.mms.pdu.PduPart;
 import com.google.android.mms.pdu.PduPersister;
 import com.google.android.mms.pdu.SendReq;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
@@ -45,7 +48,7 @@ import java.util.Set;
  * - MMS (photos, video, audio, contacts), email recipients and group messages (TransactionService
  *   + SendTransaction hooks): bypasses carrier MMS APN when iMessage can take the message (1:1
  *   email, 1:1 number, or a group where every participant is registered on iMessage), uploads the
- *   attachments over a media connection and sends via iMessage; falls back to MMS on failure.
+ *   attachments over a media connection. Only text may fall back to MMS after an iMessage attempt.
  * - No-service queued SMS (SmsReceiverService hook): drains queued SMS to iMessage recipients
  *   over Wi-Fi when cellular service is unavailable.
  */
@@ -54,8 +57,6 @@ public final class WaveIMessageSend {
     private static final long SEND_TIMEOUT_MS = 25_000L;
     /** Attachments go to Apple before the server answers; a video over cellular takes a while. */
     private static final long MEDIA_SEND_TIMEOUT_MS = 180_000L;
-    /** Larger attachments go as carrier MMS (iPhones get them as MMS too). */
-    private static final long MAX_IMESSAGE_MEDIA_BYTES = 30L * 1024L * 1024L;
 
     private static final ThreadLocal<Boolean> BYPASS = new ThreadLocal<Boolean>();
     private static final Set<Uri> BYPASSED_MMS = new HashSet<Uri>();
@@ -341,7 +342,8 @@ public final class WaveIMessageSend {
      * process already handed it to the server, use that send's result instead of sending it a
      * second time. Null when there is none, or it failed: send it now.
      */
-    private static WaveIMessageHost.SendOutcome resumeEarlierSend(WaveIMessageHost host, WaveIMessageConfig cfg, Uri uri) {
+    private static WaveIMessageHost.SendOutcome resumeEarlierSend(WaveIMessageHost host, WaveIMessageConfig cfg, Uri uri,
+                                                               boolean only) {
         WaveIMessageConfig.PendingSend ps = cfg.pendingSendForUri(uri);
         if (ps == null || SESSION.equals(ps.session)) return null;
         WaveIMessageHost.SendOutcome r;
@@ -357,7 +359,7 @@ public final class WaveIMessageSend {
             r = host.awaitSendResult(ps.id, MEDIA_SEND_TIMEOUT_MS);
             if (!r.ok && r.mayFallBack()) r = null;
         }
-        cfg.removePendingSend(ps.id);
+        if (r == null || r.ok || r.mayFallBack() || !only) cfg.removePendingSend(ps.id);
         if (r != null) Log.i(TAG, "mms " + uri + ": earlier send " + ps.id + " -> " + r);
         return r;
     }
@@ -527,15 +529,17 @@ public final class WaveIMessageSend {
             f.setAccessible(true);
             Uri uri = (Uri) f.get(t);
             if (uri == null) return false;
-            WaveIMessageHost host = sendingOrResuming(MmsApp.getApplication(), uri);
+            Context c = MmsApp.getApplication();
+            // An iMessage-only row never needs the carrier, even to report a failure offline.
+            if (WaveIMessageAttachments.isIMessageOnly(c, uri)) return true;
+            WaveIMessageHost host = sendingOrResuming(c, uri);
             if (host == null) return false;
             synchronized (BYPASSED_MMS) {
                 if (IMSG_FAILED_MMS.contains(uri)) return false;
                 if (BYPASSED_MMS.contains(uri)) return true;
             }
-            Context c = MmsApp.getApplication();
             SendReq req = (SendReq) PduPersister.getPduPersister(c).load(uri);
-            if (!canRouteMmsOverIMessage(c, host.config(), req)) return false;
+            if (!canRouteMmsOverIMessage(c, host.config(), req, false)) return false;
             synchronized (BYPASSED_MMS) {
                 BYPASSED_MMS.add(uri);
             }
@@ -552,29 +556,64 @@ public final class WaveIMessageSend {
      * Returns Sent-box URI on success, or null to fall back to stock MMS.
      */
     public static Uri interceptMms(Context c, SendReq req, Uri uri) {
+        boolean only = (req != null && WaveIMessageAttachments.isIMessageOnly(req))
+                || WaveIMessageAttachments.isIMessageOnly(c, uri);
         synchronized (BYPASSED_MMS) {
-            if (uri != null && IMSG_FAILED_MMS.remove(uri)) return null;
+            if (IMSG_FAILED_MMS.remove(uri) && !only) return null;
         }
-        Uri sent = interceptMmsInner(c, req, uri);
-        if (sent != null) {
-            synchronized (BYPASSED_MMS) { BYPASSED_MMS.remove(uri); }
-            return sent;
+        // A share/forward can take this path without a prior composer choice. Only route its
+        // media to known iMessage targets (otherwise this is ordinary carrier MMS), and save
+        // the route before attempting the first upload.
+        WaveIMessageHost host = sendingOrResuming(c, uri);
+        if (!only && host != null && req != null && hasMedia(req.getBody())
+                && canRouteMmsOverIMessage(c, host.config(), req, false)) {
+            ContentValues values = new ContentValues(1);
+            values.put("m_cls", WaveIMessageAttachments.MESSAGE_CLASS);
+            if (c.getContentResolver().update(uri, values, null, null) != 1) {
+                throw new IllegalStateException("Couldn't mark iMessage attachment");
+            }
+            WaveIMessageAttachments.markIMessageOnly(req);
+            only = true;
         }
-        boolean bypassed;
-        synchronized (BYPASSED_MMS) { bypassed = BYPASSED_MMS.remove(uri); }
-        if (bypassed) {
-            synchronized (BYPASSED_MMS) { IMSG_FAILED_MMS.add(uri); }
-            throw new IllegalStateException("iMessage send failed, retry as MMS: " + uri);
+        String error = "iMessage is unavailable for this attachment.";
+        Uri sent = null;
+        try {
+            sent = interceptMmsInner(c, host, req, uri, only);
+        } catch (IOException e) {
+            Log.w(TAG, "iMessage attachment upload failed", e);
+            error = e instanceof AttachmentLimit ? WaveIMessageAttachments.LIMIT_MESSAGE
+                    : "Couldn't upload iMessage attachment.";
+            if (e instanceof SendFailure) error = "iMessage send failed.";
+            if ((e instanceof MediaClient.ServerError || e instanceof SendFailure)
+                    && !TextUtils.isEmpty(e.getMessage())) error += " " + e.getMessage();
+        } finally {
+            if (sent != null || only) {
+                synchronized (BYPASSED_MMS) { BYPASSED_MMS.remove(uri); }
+            }
+        }
+        if (sent != null) return sent;
+        if (only) {
+            final String feedback = error + " Not sent as MMS.";
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                    android.widget.Toast.makeText(c, feedback, android.widget.Toast.LENGTH_LONG).show());
+            // The stock transaction reports failure; RetryScheduler marks it permanent.
+            throw new IllegalStateException(feedback);
+        }
+        synchronized (BYPASSED_MMS) {
+            if (BYPASSED_MMS.remove(uri)) {
+                IMSG_FAILED_MMS.add(uri);
+                throw new IllegalStateException("iMessage send failed, retry as MMS: " + uri);
+            }
         }
         return null;
     }
 
-    private static Uri interceptMmsInner(Context c, SendReq req, Uri uri) {
+    private static Uri interceptMmsInner(Context c, WaveIMessageHost host, SendReq req, Uri uri, boolean only)
+            throws IOException {
         try {
-            WaveIMessageHost host = uri == null ? null : sendingOrResuming(c, uri);
             if (host == null || req == null) return null;
             WaveIMessageConfig cfg = host.config();
-            if (!canRouteMmsOverIMessage(c, cfg, req)) return null;
+            if (!canRouteMmsOverIMessage(c, cfg, req, only)) return null;
 
             List<String> targets = extractTargets(c, cfg, req);
             String text = extractText(c, req);
@@ -583,10 +622,9 @@ public final class WaveIMessageSend {
             String guid = cfg.getSenderGuid(convKey);
 
             // Stock MMS retries a message whose sender died; the earlier send may have gone out.
-            WaveIMessageHost.SendOutcome r = resumeEarlierSend(host, cfg, uri);
+            WaveIMessageHost.SendOutcome r = resumeEarlierSend(host, cfg, uri, only);
             if (r == null) {
                 List<Body.OutAttachment> attachments = uploadMedia(c, host, req);
-                if (attachments == null) return null;
                 if (TextUtils.isEmpty(text) && attachments.isEmpty()) return null;
 
                 String clientMsgId = host.sendMessage(targets, text, guid, attachments);
@@ -595,15 +633,21 @@ public final class WaveIMessageSend {
                 Log.i(TAG, "mms " + uri + " -> imessage " + clientMsgId + " (" + targets.size() + " recipients, "
                         + attachments.size() + " attachments)");
                 r = host.awaitSendResult(clientMsgId, attachments.isEmpty() ? SEND_TIMEOUT_MS : MEDIA_SEND_TIMEOUT_MS);
-                cfg.removePendingSend(clientMsgId);
+                if (!r.ok && !r.mayFallBack() && only) {
+                    cfg.putPendingSend(clientMsgId, "mms", "gave-up", uri);
+                } else {
+                    cfg.removePendingSend(clientMsgId);
+                }
             }
             if (!r.ok) {
                 if (r.isNotRegisteredError() && targets.size() == 1) {
                     cfg.setCapability(targets.get(0), false);
                     WaveIMessageUi.refreshActiveComposeHint();
                 }
-                Log.w(TAG, "mms iMessage failed (" + r + ") for " + uri
-                        + (r.mayFallBack() ? "" : "; the server has it, sending as MMS anyway (may arrive twice)"));
+                Log.w(TAG, "mms iMessage failed (" + r + ") for " + uri);
+                if (only) {
+                    throw new SendFailure(r.mayFallBack() ? r.error : "No confirmation from iMessage.");
+                }
                 return null;
             }
 
@@ -616,7 +660,9 @@ public final class WaveIMessageSend {
             recordSent(c, r.appleMsgId, sent, text, targets, guid);
             WaveIMessageUi.refreshActiveComposeHint();
             return sent;
-        } catch (Throwable t) {
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception t) {
             Log.w(TAG, "interceptMms", t);
             return null;
         }
@@ -635,22 +681,31 @@ public final class WaveIMessageSend {
         }
     }
 
-    /** Bytes in a part, whether held in memory or in the MMS part store. */
-    private static long partSize(Context c, PduPart p) {
-        if (p.getData() != null) return p.getData().length;
-        Uri u = p.getDataUri();
-        if (u == null) return 0;
-        try {
-            android.content.res.AssetFileDescriptor fd = c.getContentResolver().openAssetFileDescriptor(u, "r");
-            if (fd == null) return 0;
-            try {
-                long n = fd.getLength();
-                return n >= 0 ? n : fd.getParcelFileDescriptor().getStatSize();
-            } finally {
-                fd.close();
+    private static final class AttachmentLimit extends IOException {}
+
+    private static final class SendFailure extends IOException {
+        SendFailure(String message) { super(message); }
+    }
+
+    private static long partSize(Context c, PduPart p, byte[] data, long remaining) throws IOException {
+        if (data != null) return data.length;
+        Uri uri = p.getDataUri();
+        if (uri == null) throw new IOException("Missing attachment URI");
+        try (android.content.res.AssetFileDescriptor fd = c.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+            if (fd == null) throw new IOException("Couldn't open attachment");
+            long n = fd.getLength();
+            if (n >= 0) return n;
+            // A provider may return a pipe with no length. Count in bounded space before upload.
+            try (InputStream in = fd.createInputStream()) {
+                byte[] buffer = new byte[16 * 1024];
+                long size = 0;
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    size += count;
+                    if (size > remaining) throw new AttachmentLimit();
+                }
+                return size;
             }
-        } catch (Throwable t) {
-            return 0;
         }
     }
 
@@ -686,46 +741,70 @@ public final class WaveIMessageSend {
         return "attachment" + (i + 1) + ext;
     }
 
-    /** Uploads the message's media parts; null if one couldn't be uploaded (send as MMS instead). */
-    private static List<Body.OutAttachment> uploadMedia(Context c, WaveIMessageHost host, SendReq req) {
-        List<Body.OutAttachment> out = new ArrayList<Body.OutAttachment>();
-        PduBody body = req.getBody();
-        int n = body == null ? 0 : body.getPartsNum();
-        MediaClient mc = null;
-        try {
-            for (int i = 0; i < n; i++) {
-                PduPart p = body.getPart(i);
-                String ct = normalizeMime(p.getContentType());
-                if (!isSendableMedia(ct)) continue;
-                try {
-                    byte[] data = readPartData(c, p);
-                    if (data == null || data.length == 0) continue;
-                    if (mc == null) {
-                        mc = host.mediaClient();
-                        if (mc == null) return null;
-                        mc.keepOpen(); // one media connection for all of the message's parts
-                    }
-                    String name = partName(p, i, ct);
-                    String id = mc.upload(data, null);
-                    Log.i(TAG, "uploaded " + name + " (" + ct + ", " + data.length + " bytes) as " + id);
-                    out.add(new Body.OutAttachment(id, name, ct));
-                } catch (Throwable t) {
-                    Log.w(TAG, "attachment upload failed; sending as MMS", t);
-                    return null;
-                }
-            }
-            return out;
-        } finally {
-            if (mc != null) mc.close();
+    public static boolean hasMedia(PduBody body) {
+        for (int i = 0; body != null && i < body.getPartsNum(); i++) {
+            String mime = normalizeMime(body.getPart(i).getContentType());
+            if (mime.startsWith("image/") || mime.startsWith("video/") || mime.startsWith("audio/")
+                    || "application/ogg".equals(mime)) return true;
+        }
+        return false;
+    }
+
+    private static final class UploadPart {
+        final String name, mime;
+        final long size;
+        final MediaClient.UploadSource source;
+
+        UploadPart(String name, String mime, long size, MediaClient.UploadSource source) {
+            this.name = name;
+            this.mime = mime;
+            this.size = size;
+            this.source = source;
         }
     }
 
-    private static boolean canRouteMmsOverIMessage(Context c, WaveIMessageConfig cfg, SendReq req) {
+    /** Check the aggregate size before uploading; don't copy a video or song into the heap. */
+    private static List<Body.OutAttachment> uploadMedia(Context c, WaveIMessageHost host, SendReq req)
+            throws IOException {
+        PduBody body = req.getBody();
+        List<UploadPart> parts = new ArrayList<>();
+        long remaining = MediaClient.OUTGOING_MESSAGE_LIMIT;
+        for (int i = 0; body != null && i < body.getPartsNum(); i++) {
+            PduPart p = body.getPart(i);
+            String ct = normalizeMime(p.getContentType());
+            if (!isSendableMedia(ct)) continue;
+            byte[] data = p.getData();
+            long size = partSize(c, p, data, remaining);
+            if (size > remaining) throw new AttachmentLimit();
+            if (size <= 0) throw new IOException("Empty attachment");
+            remaining -= size;
+            parts.add(new UploadPart(partName(p, i, ct), ct, size, () -> data != null
+                    ? new ByteArrayInputStream(data) : c.getContentResolver().openInputStream(p.getDataUri())));
+        }
+        List<Body.OutAttachment> out = new ArrayList<>();
+        if (parts.isEmpty()) return out;
+        MediaClient mc = host.mediaClient();
+        if (mc == null) throw new IOException("No media connection");
+        mc.keepOpen();
+        try {
+            for (UploadPart part : parts) {
+                String id = mc.upload(part.source, part.size, null);
+                Log.i(TAG, "uploaded " + part.name + " (" + part.mime + ", " + part.size + " bytes) as " + id);
+                out.add(new Body.OutAttachment(id, part.name, part.mime));
+            }
+            return out;
+        } finally {
+            mc.close();
+        }
+    }
+
+    private static boolean canRouteMmsOverIMessage(Context c, WaveIMessageConfig cfg, SendReq req,
+                                                 boolean alreadySelected) {
         if (req == null) return false;
         PduBody body = req.getBody();
         int n = body == null ? 0 : body.getPartsNum();
         boolean hasContent = false;
-        long mediaBytes = 0;
+        boolean hasMedia = hasMedia(body);
         for (int i = 0; i < n; i++) {
             PduPart p = body.getPart(i);
             String ct = normalizeMime(p.getContentType());
@@ -736,9 +815,7 @@ public final class WaveIMessageSend {
             }
             if (!isSendableMedia(ct)) return false; // unknown attachment type -> real MMS
             hasContent = true;
-            mediaBytes += partSize(c, p);
         }
-        if (mediaBytes > MAX_IMESSAGE_MEDIA_BYTES) return false;
         EncodedStringValue sub = req.getSubject();
         if (!hasContent && (sub == null || TextUtils.isEmpty(sub.getString()))) return false;
 
@@ -747,14 +824,17 @@ public final class WaveIMessageSend {
 
         if (targets.size() == 1) {
             String t = targets.get(0);
-            return cfg.getCapability(t) != WaveIMessageConfig.CAP_UNREGISTERED;
+            int cap = cfg.getCapability(t);
+            return cap != WaveIMessageConfig.CAP_UNREGISTERED && (alreadySelected
+                    || !hasMedia || cap == WaveIMessageConfig.CAP_REGISTERED || t.startsWith("mailto:"));
         }
         // Group text: route via iMessage only when every recipient is known registered on iMessage
         // (or is an email address).
         for (String t : targets) {
             int cap = cfg.getCapability(t);
             if (cap == WaveIMessageConfig.CAP_UNREGISTERED) return false;
-            if (cap != WaveIMessageConfig.CAP_REGISTERED && !t.startsWith("mailto:")) return false;
+            if (!alreadySelected && cap != WaveIMessageConfig.CAP_REGISTERED
+                    && (!t.startsWith("mailto:") || hasMedia)) return false;
         }
         return true;
     }
