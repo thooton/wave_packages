@@ -4,6 +4,8 @@ import com.xp3.common.Check;
 import com.xp3.common.Json;
 
 import java.io.File;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
@@ -21,7 +23,8 @@ public final class ClassroomTests {
         check.run("week strip", () -> week(check));
         check.run("draft plans", () -> plans(check));
         check.run("formatted answers", () -> formatting(check));
-        check.run("reminders", () -> reminders(check));
+        check.run("nightly alarm timing", () -> alarmTiming(check));
+        check.run("nightly assignment window", () -> reminders(check));
         check.run("notices", () -> notices(check));
         check.run("details", () -> details(check));
         check.run("classroom store", () -> store(check));
@@ -164,27 +167,66 @@ public final class ClassroomTests {
             Rich.fromHtml("<p><b>Hi</b> <u>there</u></p><ul><li>one</li></ul>"));
     }
 
+    private static long local(String timestamp, ZoneId zone) {
+        return LocalDateTime.parse(timestamp).atZone(zone).toInstant().toEpochMilli();
+    }
+
+    private static void alarmTiming(Check check) {
+        ZoneId zone = ZoneId.of("America/New_York");
+        long refresh = local("2026-03-07T17:55", zone);
+        long reminder = local("2026-03-07T18:00", zone);
+        Reminders.Slot fetch = Reminders.Slot.REFRESH;
+        Reminders.Slot post = Reminders.Slot.REMINDER;
+        check.same("refresh at 17:55 local", 1772924100000L, refresh);
+        check.same("refresh is armed before 17:55", refresh, fetch.next(refresh - 1, zone));
+        check.same("reminder stays at 18:00 after refresh", reminder, post.next(refresh, zone));
+        check.same("the slots are five minutes apart", 300000L, reminder - refresh);
+        check.same("next refresh stays at 17:55 over DST", local("2026-03-08T17:55", zone), fetch.next(refresh, zone));
+        check.same("next reminder stays at 18:00 over DST", local("2026-03-08T18:00", zone), post.next(reminder, zone));
+        check.ok("exact refresh can run", fetch.due(refresh, refresh, zone));
+        check.ok("exact reminder can run", post.due(reminder, reminder, zone));
+        check.ok("never post early", !post.due(reminder, reminder - 1, zone));
+        check.ok("a delayed refresh can run that evening", fetch.due(refresh, reminder + 1, zone));
+        check.ok("a delayed reminder still belongs to its own evening", post.due(reminder, reminder + 1, zone));
+        check.ok("don't post yesterday's reminder today", !post.due(reminder, local("2026-03-08T00:00", zone), zone));
+        check.ok("don't run a job left over from yesterday", !fetch.due(refresh, local("2026-03-08T00:00", zone), zone));
+        check.ok("discard an alarm from the old zone", !post.due(reminder, reminder, ZoneId.of("America/Phoenix")));
+    }
+
     private static void reminders(Check check) {
-        long monday = at(Calendar.OCTOBER, 19, 12, 0);
-        long tuesdayDue = at(Calendar.OCTOBER, 20, 10, 30);
-        List<Assignment> all = new ArrayList<>();
-        all.add(work("a", Long.valueOf(tuesdayDue), false));
-        all.add(work("b", Long.valueOf(at(Calendar.OCTOBER, 20, 9, 0)), true));
-        HashSet<String> quiet = new HashSet<>();
-        Reminders.Next evening = Reminders.next(monday, Prefs.EVENING, all, quiet);
-        check.same("the evening before", at(Calendar.OCTOBER, 19, 18, 0), evening.at);
-        check.same("naming only open work", 1, evening.work.size());
-        Reminders.Next morning = Reminders.next(monday, Prefs.MORNING, all, quiet);
-        check.same("or the morning of", at(Calendar.OCTOBER, 20, 8, 0), morning.at);
-        Reminders.Next first = Reminders.next(at(Calendar.OCTOBER, 19, 19, 0), Prefs.BOTH, all, quiet);
-        check.same("both: whichever is next", at(Calendar.OCTOBER, 20, 8, 0), first.at);
-        check.same("off is off", null, Reminders.next(monday, Prefs.OFF, all, quiet));
-        check.same("a 12-hour label", "Evening before, 6 PM", Prefs.reminderLabel(Prefs.EVENING, false));
-        check.same("a 24-hour label", "Morning of, 08:00", Prefs.reminderLabel(Prefs.MORNING, true));
-        quiet.add("1");
-        check.same("a quiet class is left out", null, Reminders.next(monday, Prefs.EVENING, all, quiet));
-        check.ok("the line states the date", Reminders.text(evening).contains("due Oct 20"));
-        check.ok("and never hurries", !Reminders.text(evening).toLowerCase(Locale.US).contains("soon"));
+        ZoneId zone = ZoneId.of("America/New_York");
+        long firing = local("2026-03-07T18:00", zone);
+        long midnight = local("2026-03-08T00:00", zone);
+        long cutoff = local("2026-03-08T23:30", zone);
+        List<Assignment> all = Arrays.asList(
+            work("cutoff", cutoff, false),
+            work("tomorrow-late", cutoff - 1, false),
+            work("today-early", firing - 1, false),
+            work("midnight", midnight, false),
+            work("today", firing, false),
+            work("today-late", midnight - 1, false),
+            work("later", local("2026-03-09T12:00", zone), false),
+            work("undated", null, false),
+            work("done", cutoff - 1, true),
+            work("checked", cutoff - 1, false),
+            new Assignment("2", "quiet", "Quiet", "Chem", midnight, 10, false, false, null, null, false));
+        Sync.Result known = new Sync.Result(all, new ArrayList<Course>(), new ArrayList<String>(), 0,
+            java.util.Collections.emptyMap(), java.util.Collections.singleton("checked"));
+        Prefs nightly = Prefs.defaults().withQuiet("2", true);
+        List<Assignment> due = Reminders.due(firing, zone, known, nightly);
+        check.same("count only open work in the local window", 4, due.size());
+        check.same("list every title, in due date order", "Wtoday\nWtoday-late\nWmidnight\nWtomorrow-late",
+            Reminders.text(due));
+        check.same("plural notification title", "4 assignments due", Reminders.title(due.size()));
+        check.same("singular notification title", "1 assignment due", Reminders.title(1));
+        check.ok("don't notify without cached work", Reminders.due(firing, zone, null, nightly).isEmpty());
+        check.ok("off stays off", Reminders.due(firing, zone, known, nightly.withReminders(Prefs.OFF)).isEmpty());
+        check.same("a 12-hour label", "Nightly, 6 PM", Prefs.reminderLabel(Prefs.NIGHTLY, false));
+        check.same("a 24-hour label", "Nightly, 18:00", Prefs.reminderLabel(Prefs.NIGHTLY, true));
+        for (String oldMode : Arrays.asList("morning", "evening", "both", "off")) {
+            check.same("migrate " + oldMode, oldMode.equals("off") ? Prefs.OFF : Prefs.NIGHTLY,
+                Prefs.parse("{\"reminders\":\"" + oldMode + "\"}").reminders);
+        }
     }
 
     private static void notices(Check check) {
@@ -243,7 +285,7 @@ public final class ClassroomTests {
         directory.mkdirs();
         try {
             Store store = new Store(directory);
-            check.same("default reminders", Prefs.EVENING, store.prefs().reminders);
+            check.same("default reminders", Prefs.NIGHTLY, store.prefs().reminders);
             check.same("weeks follow the region by default", null, store.prefs().weekStart);
             store.savePrefs(store.prefs().withTheme(Prefs.DARK).withQuiet("7", true));
             check.same("a theme is kept", Prefs.DARK, store.prefs().theme);

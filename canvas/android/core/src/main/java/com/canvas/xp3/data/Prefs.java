@@ -4,7 +4,6 @@ import com.xp3.common.Json;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -26,9 +25,7 @@ public final class Prefs {
     public static final String LARGE = "large";
 
     public static final String OFF = "off";
-    public static final String MORNING = "morning";
-    public static final String EVENING = "evening";
-    public static final String BOTH = "both";
+    public static final String NIGHTLY = "nightly";
 
     public static final String MONDAY = "monday";
     public static final String SUNDAY = "sunday";
@@ -52,7 +49,8 @@ public final class Prefs {
                  Set<String> quiet, long noticesSeen) {
         this.theme = pick(theme, PHONE, LIGHT, DARK, PHONE);
         this.textSize = pick(textSize, NORMAL, NORMAL, LARGE);
-        this.reminders = pick(reminders, EVENING, OFF, MORNING, EVENING, BOTH);
+        // Any previously enabled morning/evening mode moves to the nightly schedule.
+        this.reminders = pick(reminders, NIGHTLY, OFF, NIGHTLY);
         this.weekStart = weekStart == null ? null : pick(weekStart, null, MONDAY, SUNDAY);
         this.downloads = pick(downloads, WIFI, ALWAYS, WIFI, NEVER);
         this.quiet = quiet == null ? new LinkedHashSet<String>() : quiet;
@@ -132,17 +130,6 @@ public final class Prefs {
     /** The reminder setting's words as Settings shows them, in the phone's 12/24-hour style. */
     public static String reminderLabel(String value, boolean twentyFourHour) {
         if (OFF.equals(value)) return "Off";
-        if (MORNING.equals(value)) return "Morning of, " + (twentyFourHour ? "08:00" : "8 AM");
-        if (BOTH.equals(value)) return "Both";
-        return "Evening before, " + (twentyFourHour ? "18:00" : "6 PM");
-    }
-
-    public static List<String> reminderChoices() {
-        List<String> out = new ArrayList<>();
-        out.add(OFF);
-        out.add(MORNING);
-        out.add(EVENING);
-        out.add(BOTH);
-        return out;
+        return "Nightly, " + (twentyFourHour ? "18:00" : "6 PM");
     }
 }

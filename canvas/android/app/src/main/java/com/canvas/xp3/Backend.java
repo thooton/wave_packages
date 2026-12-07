@@ -209,6 +209,14 @@ final class Backend {
         return result;
     }
 
+    void refreshNightly(java.util.function.BooleanSupplier stillCurrent) throws IOException, InterruptedException {
+        Sync current = sync;
+        if (current == null) return;
+        // The display address is learned in the foreground; this only fetches assignments.
+        Sync.Result result = current.run(cached(), null);
+        if (stillCurrent.getAsBoolean()) save(result);
+    }
+
     void save(Sync.Result result) {
         try {
             store.saveCache(result);

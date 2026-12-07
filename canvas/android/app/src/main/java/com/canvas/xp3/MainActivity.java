@@ -110,6 +110,7 @@ public final class MainActivity extends BaseActivity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         Dates.setTwentyFourHour(DateFormat.is24HourFormat(this));
         backend = Backend.open(this);
+        Alarms.schedule(this, backend, false);
         if (!backend.canvasReady() && !Setup.require(this)) return;
         setupStamp = Setup.stamp(this);
         prefs = backend.prefs();
@@ -126,7 +127,6 @@ public final class MainActivity extends BaseActivity {
         if (opening) refresh(false);
         else refreshIfStale();
         listenForSignal();
-        Alarms.schedule(this, backend);
     }
 
     @Override
@@ -140,6 +140,7 @@ public final class MainActivity extends BaseActivity {
             // starts over with the setup now in force.
             Backend next = Backend.open(this);
             if (!next.canvasReady() || !next.config().sameAccount(backend.config())) backend.signOut();
+            Alarms.schedule(this, next, true);
             recreate();
             return;
         }
@@ -244,10 +245,11 @@ public final class MainActivity extends BaseActivity {
 
     void savePrefs(Prefs next) {
         boolean restyle = !next.theme.equals(prefs.theme) || !next.textSize.equals(prefs.textSize);
+        boolean remindersChanged = !next.reminders.equals(prefs.reminders);
         prefs = next;
         backend.savePrefs(next);
         applyWeekStart();
-        Alarms.schedule(this, backend);
+        if (remindersChanged) Alarms.schedule(this, backend, true);
         if (!restyle) {
             redraw();
             return;
@@ -679,7 +681,6 @@ public final class MainActivity extends BaseActivity {
                 snapshot = result;
                 todos.replace(result.work);
                 todos.check(result.checked);
-                Alarms.schedule(this, backend);
                 if (announce) toast(result.complete() ? "Up to date" : "Updated. Some classes couldn't be read.");
                 refreshNotices();
             } else {

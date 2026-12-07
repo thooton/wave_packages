@@ -70,7 +70,7 @@ rationale comments beside the implementation.
     page. Reading screens that scroll by hand use `Screen.read` so Up and
     Down stop at links on screen.
   - `TurnInJob` sends queued turn-ins when the phone reconnects; `Alarms`
-    posts the reminders chosen in Settings.
+    schedules a nightly refresh (`NightlyRefresh`) and one assignment reminder.
   - `Backend.java` is the only bridge from the UI to disk and network work.
   - The shared `Markdown` (`common/ui`, also used by other apps) renders the
     dialect emitted by core `Html.java`; changes to one side often require
