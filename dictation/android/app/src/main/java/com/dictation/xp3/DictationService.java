@@ -56,7 +56,6 @@ public final class DictationService extends Service {
         new DecodeScheduling(new AndroidDecodeSchedulingOs());
     private final Object sessionLock = new Object();
 
-    private static final long SCREEN_LOCK_MAX_MS = 10L * 60L * 1000L;
     private final Object screenLockMonitor = new Object();
     private PowerManager.WakeLock screenLock;
     private CaretOverlay caretOverlay;
@@ -395,7 +394,7 @@ public final class DictationService extends Service {
         return true;
     }
 
-    /** Keeps the screen on while dictating so it cannot time out mid-dictation. */
+    /** Keeps the screen bright while dictating, until the session stops. */
     @SuppressWarnings("deprecation")
     private void acquireScreenOn() {
         synchronized (screenLockMonitor) {
@@ -403,10 +402,10 @@ public final class DictationService extends Service {
                 if (screenLock == null) {
                     PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
                     if (pm == null) return;
-                    screenLock = pm.newWakeLock(PowerManager.SCREEN_DIM_WAKE_LOCK, "dictation:screen");
+                    screenLock = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK, "dictation:screen");
                     screenLock.setReferenceCounted(false);
                 }
-                if (!screenLock.isHeld()) screenLock.acquire(SCREEN_LOCK_MAX_MS);
+                if (!screenLock.isHeld()) screenLock.acquire();
             } catch (RuntimeException e) {
                 Log.w(TAG, "Screen wake lock failed", e);
             }
