@@ -45,6 +45,6 @@ This supplements the stock Messages behavior and the features listed in [README.
 ## MMS group replies
 
 - When someone replies to one message of an MMS group from a phone that sends the reply as a header slide ("Replied to a message:", "Alex replied to a message:", `Replied to “The message”`) followed by the reply, the conversation shows the reply text directly in the bubble, without opening the slideshow.
-- When the header quotes the replied-to message, the quote appears above the reply like an inline reply. Otherwise a small `↩ Replied to a message` marker appears above it. A text-only reply is an ordinary text bubble; a photo reply keeps its photo and shows the reply text as its caption.
+- When the header quotes the replied-to message, the quote appears above the reply like an inline reply. Otherwise a small `↩ Replied to a message` marker appears above it. The marker and the edge of the quote card line up with the body or caption inset, with no extra gap before the reply text. A text-only reply is an ordinary text bubble; a photo reply keeps its photo and shows the reply text as its caption.
 - The inbox line and the new-message notification show `↩ ` and the reply text instead of "SlideShow" or the header.
 - Ordinary slideshows, photo messages and text MMS, including ones whose text merely mentions replying, are unchanged. A message that is only the header stays as it is.
