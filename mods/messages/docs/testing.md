@@ -23,8 +23,14 @@ reset on reboot.
   posted: M-Send.req with recipients and report flags, NotifyResp/Ack), `GET /ctl/reset`.
 * `tools/testing/testnet.sh on|off`: adb reverse :8098, `debug.wave.mms.testnet=1` (skip the
   carrier MMS APN), `debug.wave.mms.mmsc=http://127.0.0.1:8098/mmsc`.
-* `tools/testing/mms_inject.sh <from> <to,...> <text>`: creates a message at the MMSC and delivers
-  its WAP push (prints `MMSC_ID`).
+* `tools/testing/mms_inject.sh <from> <to,...> <text> [json extras]`: creates a message at the
+  MMSC and delivers its WAP push (prints `MMSC_ID`). `"slides": [{"text", "image"}, ...]` sends a
+  multi-slide message (MMS group replies, slideshows).
+* Phone reached through `oak adb` (a TCP bridge): don't use `testnet.sh`; `adb reverse` fails there
+  ("more than one device/emulator"); on 2026-12-07 the shared XP3800 went offline right after. Use
+  `tools/testing/phone_mmsc.sh on|off` (busybox httpd on the phone serves the downloads) and
+  `PHONE_MMSC=1 tools/testing/mms_inject.sh ...`. Receive only; not yet run on the phone (checked
+  with busybox httpd on the host).
 * `tools/testing/mms_suite.sh`: receive regression suite (8 checks, see its header). Spoofs our
   number with `debug.wave.self_number=+15550002`.
 * `tools/testing/mms_watch.sh <s>`: samples pdu rows / notification twice a second.
