@@ -15,6 +15,8 @@ Control API (JSON over HTTP, same port):
                    "subject": null, "image": false, "delay": 0, "fail": false}
                   -> {"id": "...", "push_hex": "<M-Notification.ind bytes>"}
                   delay = seconds before the retrieve answers; fail = answer 404
+                  "slides": [{"text": "...", "image": true}, ...] sends a multi-slide message
+                  instead of text/image (one <par> per slide)
   GET  /ctl/log   -> everything the phone sent (decoded headers) and fetched
   GET  /ctl/reset
 Phone-facing:
@@ -90,6 +92,7 @@ SMIL = ('<smil><head><layout><root-layout/><region id="Image" top="0" left="0" h
         'width="100%%"/><region id="Text" top="80%%" left="0" height="20%%" width="100%%"/>'
         '</layout></head><body><par dur="5000ms">%s<text src="text_0.txt" region="Text"/></par>'
         '</body></smil>')
+SMIL_HEAD = SMIL.split('<body>')[0].replace('%%', '%') + '<body>'
 
 # 1x1 red JPEG
 JPEG = bytes.fromhex(
@@ -101,6 +104,30 @@ JPEG = bytes.fromhex(
     '696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3'
     'c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda0008010100003f00fb'
     'd3ffd9')
+
+def slideshow(slides):
+    """Content-Type header + body of a multi-slide message: one <par> per slide, each with an
+    optional image and an optional text part (slides: [{"text": "...", "image": true}, ...])."""
+    parts, pars = [], []
+    for i, s in enumerate(slides):
+        par = ''
+        if s.get('image'):
+            name = 'image_%d.jpg' % i
+            parts.append((ct_part('image/jpeg', name=name),
+                          b'\xc0' + text('"<image_%d>' % i) + b'\x8e' + text(name), JPEG))
+            par += '<img src="%s" region="Image"/>' % name
+        if s.get('text') is not None:
+            name = 'text_%d.txt' % i
+            parts.append((ct_part('text/plain', charset_utf8=True),
+                          b'\xc0' + text('"<text_%d>' % i) + b'\x8e' + text(name),
+                          s['text'].encode('utf-8')))
+            par += '<text src="%s" region="Text"/>' % name
+        pars.append('<par dur="5000ms">%s</par>' % par)
+    smil = (SMIL_HEAD + ''.join(pars) + '</body></smil>').encode()
+    parts.insert(0, (ct_part('application/smil', charset_utf8=True),
+                     b'\xc0' + b'"<smil>\x00' + b'\x8e' + text('smil.xml'), smil))
+    ctv = b'\xb3' + b'\x89' + text('application/smil') + b'\x8a' + text('<smil>')
+    return hdr('content_type', value_length(len(ctv)) + ctv) + multipart(parts)
 
 def retrieve_conf(m):
     out = hdr('message_type', bytes([0x80 | 0x04]))  # placeholder, fixed below
@@ -117,6 +144,8 @@ def retrieve_conf(m):
     out += hdr('message_class', b'\x80')
     out += hdr('delivery_report', b'\x81')
     out += hdr('read_report', b'\x81')
+    if m.get('slides'):
+        return out + slideshow(m['slides'])
     parts = []
     img = ''
     if m.get('image'):
@@ -239,7 +268,8 @@ class Handler(BaseHTTPRequestHandler):
             m = dict(id=mid, tid='T' + mid, mid='M' + mid + '@fake.mmsc',
                      to=req.get('to') or [], cc=req.get('cc') or [], text=req.get('text', ''),
                      subject=req.get('subject'), image=req.get('image', False),
-                     delay=req.get('delay', 0), fail=req.get('fail', False))
+                     delay=req.get('delay', 0), fail=req.get('fail', False),
+                     slides=req.get('slides'))
             m['from'] = req['from']
             m['size'] = len(retrieve_conf(m))
             with LOCK: STATE['msgs'][mid] = m

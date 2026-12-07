@@ -88,7 +88,20 @@ nothing after it is left as stock shows it.
   still show as before.
 - The XP3800 build, bubbles, inbox and notifications weren't run on the phone.
   The stock app can't run in the AOSP emulator, so the smali hooks were checked
-  by the build's dex and link checks and the host tests only.
+  by the build's dex and link checks and the host tests only. On 2026-12-07 the
+  published 1.9.14 zip was installed on the shared lab XP3800 (no SIM) and
+  booted, but the phone dropped off `oak adb` before any reply was received.
+  The lab phone has no SIM, so a real reply from another phone can't reach it;
+  only synthetic messages through the fake MMSC can.
+
+Synthetic check on the lab phone (no SIM, through `oak adb`): run
+`fake_mmsc.py` on the host and `tools/testing/phone_mmsc.sh on`, then inject
+with `PHONE_MMSC=1 tools/testing/mms_inject.sh` and `"slides"`, for example
+`[{"text": "Replied to a message:"}, {"text": "On my way"}]`, the same with
+`{"image": true, "text": "Look"}` or a quoted header, and an ordinary
+three-slide slideshow. This exercises the real WAP push, download, PDU
+storage, bubble, inbox and notification code, but the PDU layout is our guess
+at what senders do, not a capture.
 
 On an authorized phone: from a Google Messages phone with RCS off (or in a
 group that includes an SMS-only member), reply to a message of an MMS group
