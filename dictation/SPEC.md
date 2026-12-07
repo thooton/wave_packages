@@ -23,6 +23,8 @@ speak.
   - Continuous silence of about **8 seconds**: auto-stop and commit.
   - `onFinishInput`, focus loss, keyboard hide, screen off, incoming call, or
     loss of audio focus: stop listening and commit.
+- **Screen**: while listening, keep the screen bright and on despite inactivity;
+  when listening stops, normal dimming and timeout resume.
 - **Cursor look**: an iOS-blue (`#007AFF`) vertical caret slightly wider than
   the app's own caret, paired with a compact iOS-blue microphone glyph drawn
   right beside it (flipping left near the 240px right screen edge). Hidden
