@@ -103,10 +103,8 @@ final class SettingsScreen extends Screen {
     }
 
     private void reminders() {
-        List<String> values = Prefs.reminderChoices();
-        String[] labels = new String[values.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = Prefs.reminderLabel(values.get(i), Dates.twentyFourHour());
-        choose("Remind me about due work", values.toArray(new String[0]), labels, app.prefs.reminders,
+        choose("Remind me about due work", new String[] { Prefs.OFF, Prefs.NIGHTLY },
+            new String[] { "Off", Prefs.reminderLabel(Prefs.NIGHTLY, Dates.twentyFourHour()) }, app.prefs.reminders,
             "You can turn reminders off for one class from its menu.",
             value -> app.savePrefs(app.prefs.withReminders(value)));
     }

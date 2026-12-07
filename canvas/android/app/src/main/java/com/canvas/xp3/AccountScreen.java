@@ -80,6 +80,7 @@ final class AccountScreen extends Screen {
         Sheet.ask(app, "Sign out?", "The setup, your saved work and everything fetched are removed from this phone.", "Sign out", "Cancel", () -> {
                 Setup.forget(app);
                 app.backend.signOut();
+                Alarms.schedule(app, Backend.open(app), true);
                 app.recreate();
             });
     }

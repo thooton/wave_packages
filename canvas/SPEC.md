@@ -294,8 +294,8 @@ Home.
 ### Settings, Account, field
 
 - Settings: Theme (Light, Dark, Follow phone), Text size (Default,
-  Large), Reminders (Off, Morning of 08:00, Evening before 18:00, Both;
-  8 AM and 6 PM on a 12-hour phone),
+  Large), Reminders (Off or Nightly, 18:00; 6 PM on a 12-hour phone;
+  Nightly by default and for previously enabled reminder modes),
   Week starts on (Monday, Sunday; "(region)" until chosen), Download
   files (Always, On Wi-Fi only, Never), Account (the Canvas host, or "Not
   set up"). OK opens the choices; theme and size apply at once.
@@ -348,10 +348,19 @@ Home.
   in. An online failure: "Couldn't turn in" and "Your work is saved on the
   phone." Uploaded files are never sent twice; the draft goes only once
   Canvas has the submission.
-- Reminders: one notification at 08:00 for work due that day and/or 18:00
-  for the next day's: "Reminder for Wednesday", "<title>, due Oct 21 and N
-  more". Never for work already in or a silenced class; re-set after a
-  reboot.
+- Nightly reminders use the phone's local time, not the Canvas display
+  zone. At 17:55 Canvas asks the configured school for assignments even if
+  the app is closed or there is no cache. At 18:00 it uses the latest cache
+  for one notification, "X assignments due" ("1 assignment due"), with the
+  assignment titles in due-date order. The window starts at 18:00 inclusive
+  that evening and ends just before 23:30 the following day. No notification
+  if there is no qualifying work; exclude work already turned in, marked
+  complete, or in a muted class. Off disables both scheduled events.
+  Reschedule on reboot, package update, or clock/time-zone changes. Android
+  can delay the alarms and background network work; a late reminder keeps
+  its original window and is dropped if delivered on a later local day.
+  If the refresh is offline, delayed past the reminder, or fails, use the
+  cache already on the phone.
 - Dates use the Time zone setting or the phone's; times follow the
   phone's 12/24-hour setting. Errors are short and never show Canvas
   data, cookies or tokens.
@@ -365,11 +374,9 @@ DESIGN.md "Canvas: Week Strip" holds. Text sizes are 1.15x (Default) and
 
 1. "Download files" is saved but nothing reads it: teacher files always
    download when opened. Should it control that, or go?
-2. Reminders default to "Evening before, 18:00", yet README and AGENTS.md
-   call them opt-in. Should the default be Off?
-3. Lines that tell the user what to do survive the "show, don't tell"
+2. Lines that tell the user what to do survive the "show, don't tell"
    sweep: "Press 0 for today.", "Press OK to stop.", "Fit the page inside
    the corners", "Sign in under Settings, then Account.", the token and
    time zone help, the per-class reminders note, "Type the whole address,
    like https://example.com". Keep or cut?
-4. PDF pages wrap from the last back to the first. Intended?
+3. PDF pages wrap from the last back to the first. Intended?
