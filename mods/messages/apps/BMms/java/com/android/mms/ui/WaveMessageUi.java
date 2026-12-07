@@ -133,6 +133,7 @@ public final class WaveMessageUi {
     private static final String UNSENT_TEXT = "This message was unsent";
     private static final String EDITED_SUFFIX = " (edited)";
     private static final String REPLY_PREFIX = "\u21A9 \u201C";
+    private static final String MMS_REPLY_MARKER = "\u21A9 Replied to a message";
     private static final Pattern E164_PAT = Pattern.compile("\\+[1-9][0-9]{7,14}");
 
     private static final int COLOR_FALLBACK_ACCENT = 0xFF0099CC;
@@ -570,6 +571,16 @@ public final class WaveMessageUi {
                     displayBody = rawBody.substring(endQuote + 2);
                 }
             }
+            // MMS group reply ("Replied to a message:" slide + reply slide): quote the replied-to
+            // text when the header names it, else a small reply marker. See WaveMmsReply.
+            boolean replyMarker = false;
+            if (quote == null && mi.isMms()) {
+                WaveMmsReplyText.Reply mmsReply = WaveMmsReply.forItem(mi);
+                if (mmsReply != null) {
+                    quote = mmsReply.quote;
+                    replyMarker = quote == null;
+                }
+            }
 
             if (info != null && (info.edited() || info.unsent())) {
                 if (!TextUtils.isEmpty(info.text) || isUnsent) {
@@ -652,7 +663,7 @@ public final class WaveMessageUi {
 
             // 5. Quoted reply block inside vertical LinearLayout message_block (right above text)
             QuoteView quoteView = h.quoteView;
-            if (!TextUtils.isEmpty(quote)) {
+            if (!TextUtils.isEmpty(quote) || replyMarker) {
                 if (quoteView == null) {
                     quoteView = new QuoteView(ctx);
                     quoteView.setId(ID_WAVE_QUOTE);
@@ -666,7 +677,11 @@ public final class WaveMessageUi {
                     block.addView(quoteView, Math.min(insertIdx, block.getChildCount()), qlp);
                     h.quoteView = quoteView;
                 }
-                quoteView.bind(quote, isMe, activeAccentColor());
+                if (replyMarker) {
+                    quoteView.bindMarker(isMe);
+                } else {
+                    quoteView.bind(quote, isMe, activeAccentColor());
+                }
                 if (quoteView.getVisibility() != View.VISIBLE) {
                     quoteView.setVisibility(View.VISIBLE);
                 }
@@ -1556,8 +1571,19 @@ public final class WaveMessageUi {
             barBg.setColor(isMe ? accent : 0xCCFFFFFF);
             bar.setBackground(barBg);
 
+            bar.setVisibility(View.VISIBLE);
+            text.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
             text.setTextColor(isMe ? 0xFF636366 : 0xE6FFFFFF);
             text.setText(quote.trim());
+        }
+
+        /** A reply whose target message is unknown: a one-line marker, no quote bar. */
+        void bindMarker(boolean isMe) {
+            setBackground(null);
+            bar.setVisibility(View.GONE);
+            text.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+            text.setTextColor(isMe ? 0xFF8E8E93 : 0xB3FFFFFF);
+            text.setText(MMS_REPLY_MARKER);
         }
     }
 

@@ -256,6 +256,8 @@ public final class WaveInboxUi {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor();
     private static final LruCache<Long, String> MEDIA_LABEL_CACHE = new LruCache<>(128);
+    private static final LruCache<Long, String> MMS_REPLY_CACHE = new LruCache<>(128);
+    private static final int STR_SLIDESHOW = 0x7f070357; // R.string.mms_attachment_type_slideshow
 
     private static final class Holder {
         final TextView subjectTv;
@@ -376,6 +378,7 @@ public final class WaveInboxUi {
                             snippetTv.setVisibility(View.GONE);
                         }
                     }
+                    maybeShowMmsReply(row, h, threadId, binding, infoStr);
                     return;
                 }
             }
@@ -442,6 +445,56 @@ public final class WaveInboxUi {
     /** Clears cached media labels when conversations update. */
     public static void invalidate() {
         MEDIA_LABEL_CACHE.evictAll();
+        MMS_REPLY_CACHE.evictAll();
+    }
+
+    /**
+     * FEAT(mms replies): the stored MMS line of threads whose newest message is a group reply
+     * says "SlideShow" (or "Replied to a message:") when it was saved before this feature. Show
+     * the reply text instead; new messages already store "↩ reply" (WaveMmsReply.attachmentInfo).
+     */
+    private static void maybeShowMmsReply(ConversationListItem row, final Holder h,
+            final long threadId, final int binding, final String info) {
+        if (threadId <= 0) return;
+        if (!WaveMmsReplyText.mayBeHeader(info)
+                && !info.equals(row.getContext().getString(STR_SLIDESHOW))) {
+            return;
+        }
+        String cached = MMS_REPLY_CACHE.get(threadId);
+        if (cached != null) {
+            if (!cached.isEmpty()) {
+                h.attachInfoTv.setText(sameStyle(h.attachInfoTv.getText(), cached));
+            }
+            return;
+        }
+        final Context app = row.getContext().getApplicationContext();
+        IO_EXEC.execute(() -> {
+            String preview = WaveMmsReply.latestPreview(app, threadId);
+            MMS_REPLY_CACHE.put(threadId, preview == null ? "" : preview);
+            if (preview == null) return;
+            MAIN.post(() -> {
+                if (h.binding != binding || h.showingReaction || h.attachInfoTv == null) return;
+                CharSequence cur = h.attachInfoTv.getText();
+                if (cur != null && info.equals(cur.toString())) {
+                    h.attachInfoTv.setText(sameStyle(cur, preview));
+                }
+            });
+        });
+    }
+
+    /** New text with the whole-line styles (stock bolds unread rows) of the text it replaces. */
+    private static CharSequence sameStyle(CharSequence old, String text) {
+        if (!(old instanceof android.text.Spanned)) return text;
+        android.text.Spanned sp = (android.text.Spanned) old;
+        android.text.SpannableString out = new android.text.SpannableString(text);
+        for (android.text.style.CharacterStyle span
+                : sp.getSpans(0, sp.length(), android.text.style.CharacterStyle.class)) {
+            if (sp.getSpanStart(span) == 0 && sp.getSpanEnd(span) == sp.length()) {
+                out.setSpan(android.text.style.CharacterStyle.wrap(span), 0, text.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        return out;
     }
 
     private static void applyFallbackSnippet(Holder h, String encoded, boolean unread) {
@@ -530,7 +583,11 @@ public final class WaveInboxUi {
             }
         } catch (Throwable ignored) {}
 
-        if (textPart != null) return cleanSnippet(textPart);
+        if (textPart != null) {
+            String reply = WaveMmsReplyText.mayBeHeader(textPart)
+                    ? WaveMmsReply.latestPreview(app, threadId) : null;
+            return cleanSnippet(reply != null ? reply : textPart);
+        }
 
         int total = photos + videos + audios + vcards + other;
         if (total == 0) return "";

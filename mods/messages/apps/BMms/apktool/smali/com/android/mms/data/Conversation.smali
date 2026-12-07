@@ -2998,6 +2998,16 @@
     .locals 5
 
     .prologue
+    # FEAT(mms replies): the inbox line of a group reply is the reply, not "SlideShow"
+    invoke-static {p0, p1}, Lcom/android/mms/ui/WaveMmsReply;->attachmentInfo(Landroid/content/Context;Landroid/net/Uri;)Ljava/lang/String;
+
+    move-result-object v0
+
+    if-eqz v0, :wave_not_reply
+
+    return-object v0
+
+    :wave_not_reply
     const/4 v4, 0x1
 
     const/4 v3, 0x0
