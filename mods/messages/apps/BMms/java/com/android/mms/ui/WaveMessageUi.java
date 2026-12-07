@@ -573,14 +573,10 @@ public final class WaveMessageUi {
             }
             // MMS group reply ("Replied to a message:" slide + reply slide): quote the replied-to
             // text when the header names it, else a small reply marker. See WaveMmsReply.
-            boolean replyMarker = false;
-            if (quote == null && mi.isMms()) {
-                WaveMmsReplyText.Reply mmsReply = WaveMmsReply.forItem(mi);
-                if (mmsReply != null) {
-                    quote = mmsReply.quote;
-                    replyMarker = quote == null;
-                }
-            }
+            WaveMmsReplyText.Reply mmsReply = quote == null && mi.isMms()
+                    ? WaveMmsReply.forItem(mi) : null;
+            if (mmsReply != null) quote = mmsReply.quote;
+            boolean replyMarker = mmsReply != null && quote == null;
 
             if (info != null && (info.edited() || info.unsent())) {
                 if (!TextUtils.isEmpty(info.text) || isUnsent) {
@@ -670,13 +666,10 @@ public final class WaveMessageUi {
                     int insertIdx = hasCustomMedia ? 1 : 0;
                     LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    qlp.leftMargin = dp(ctx, 8);
-                    qlp.rightMargin = dp(ctx, 8);
-                    qlp.topMargin = dp(ctx, 2);
-                    qlp.bottomMargin = dp(ctx, 3);
                     block.addView(quoteView, Math.min(insertIdx, block.getChildCount()), qlp);
                     h.quoteView = quoteView;
                 }
+                quoteView.applySpacing(mmsReply != null ? bodyTv : null, replyMarker);
                 if (replyMarker) {
                     quoteView.bindMarker(isMe);
                 } else {
@@ -1545,7 +1538,6 @@ public final class WaveMessageUi {
             super(ctx);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(dp(ctx, 6), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4));
 
             bar = new View(ctx);
             LayoutParams blp = new LayoutParams(dp(ctx, 3), ViewGroup.LayoutParams.MATCH_PARENT);
@@ -1558,6 +1550,44 @@ public final class WaveMessageUi {
             text.setEllipsize(TextUtils.TruncateAt.END);
             addView(text, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        void applySpacing(TextView mmsBody, boolean marker) {
+            Context ctx = getContext();
+            // Start MMS headers at the same inset as the reply body/caption. Let the
+            // body's own top padding provide the gap below the header, not another margin.
+            int left = mmsBody != null ? mmsBody.getCompoundPaddingLeft() : dp(ctx, 8);
+            int right = mmsBody != null ? mmsBody.getCompoundPaddingRight() : dp(ctx, 8);
+            int top = mmsBody != null ? mmsBody.getPaddingTop() : dp(ctx, 2);
+            int bottom = mmsBody != null ? 0 : dp(ctx, 3);
+            LayoutParams lp = (LayoutParams) getLayoutParams();
+            if (lp.leftMargin != left || lp.rightMargin != right
+                    || lp.topMargin != top || lp.bottomMargin != bottom) {
+                lp.setMargins(left, top, right, bottom);
+                setLayoutParams(lp);
+            }
+
+            // A bare marker is a line of text, not a padded quote card. Reset both
+            // settings for real quotes because the same view can be recycled for them.
+            int padLeft = marker ? 0 : dp(ctx, 6);
+            int padRight = marker ? 0 : dp(ctx, 8);
+            int padY = marker ? 0 : dp(ctx, 4);
+            if (getPaddingLeft() != padLeft || getPaddingRight() != padRight
+                    || getPaddingTop() != padY || getPaddingBottom() != padY) {
+                setPadding(padLeft, padY, padRight, padY);
+            }
+            text.setIncludeFontPadding(!marker);
+
+            // A long MMS quote must not grow a text bubble past the stock body width.
+            int maxWidth = mmsBody != null ? mmsBody.getMaxWidth() : -1;
+            if (maxWidth >= 0 && maxWidth < Integer.MAX_VALUE) {
+                LayoutParams barLp = (LayoutParams) bar.getLayoutParams();
+                int barWidth = marker ? 0 : barLp.width + barLp.rightMargin;
+                maxWidth = Math.max(0, maxWidth - left - right - padLeft - padRight - barWidth);
+            } else {
+                maxWidth = Integer.MAX_VALUE;
+            }
+            if (text.getMaxWidth() != maxWidth) text.setMaxWidth(maxWidth);
         }
 
         void bind(String quote, boolean isMe, int accent) {

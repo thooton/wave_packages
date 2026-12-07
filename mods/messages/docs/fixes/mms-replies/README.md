@@ -55,7 +55,10 @@ replied-to text isn't guessed from older messages.
   - `MessagingNotification.addMmsNotificationInfos` hook: the notification text
     is `↩ reply`.
 - `WaveMessageUi.onBindRow` draws the quote (the existing `QuoteView`) or the
-  reply marker for these rows.
+  reply marker for these rows. For an MMS reply, both use the stock body or
+  caption's side insets and let the body's own top padding space the text
+  below. The bare marker has no quote-card padding, and a long quote respects
+  the stock text bubble's width limit. iMessage quotes keep their own spacing.
 - `WaveInboxUi`: rows stored before this version still say "SlideShow" (or the
   header). If the newest MMS of the thread is a reply, the line is replaced with
   `↩ reply` on a worker, keeping the stock unread bold.
@@ -90,4 +93,10 @@ nothing after it is left as stock shows it.
 On an authorized phone: from a Google Messages phone with RCS off (or in a
 group that includes an SMS-only member), reply to a message of an MMS group
 with text, then with a photo. Check the bubble, the inbox line and the
-notification. Send an ordinary multi-slide slideshow and check it's unchanged.
+notification. Compare a short and a wrapping reply to a plain text message:
+the marker should start at the same inset as the reply and leave only the
+body's usual padding before it. A quoted reply should keep its quote card
+and a photo reply's marker should line up with the caption. Scroll away and
+back to check that recycled rows keep the right spacing and don't leave a
+blank marker gap on ordinary messages. Send an ordinary multi-slide slideshow
+and check it's unchanged.
