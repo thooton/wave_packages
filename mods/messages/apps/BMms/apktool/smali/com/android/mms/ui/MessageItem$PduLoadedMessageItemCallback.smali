@@ -386,6 +386,10 @@
 
     .line 614
     :cond_7
+    # FEAT(mms replies): a group reply's first slide only says "Replied to a message:"
+    iget-object v6, p0, Lcom/android/mms/ui/MessageItem$PduLoadedMessageItemCallback;->this$0:Lcom/android/mms/ui/MessageItem;
+    invoke-static {v6, v0}, Lcom/android/mms/ui/WaveMmsReply;->onPduLoaded(Lcom/android/mms/ui/MessageItem;Lcom/google/android/mms/pdu/MultimediaMessagePdu;)V
+
     iget-object v6, p0, Lcom/android/mms/ui/MessageItem$PduLoadedMessageItemCallback;->this$0:Lcom/android/mms/ui/MessageItem;
 
     iget-object v1, p0, Lcom/android/mms/ui/MessageItem$PduLoadedMessageItemCallback;->this$0:Lcom/android/mms/ui/MessageItem;

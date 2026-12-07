@@ -21,6 +21,8 @@ What it changes (the UI stays as it is):
 * **Group MMS appears once, in the right conversation** (no 1:1 "Downloading..." first):
   [mms-receive-placeholder](docs/fixes/mms-receive-placeholder/README.md),
   [self-number](docs/fixes/self-number/README.md)
+* **MMS group replies show the reply text** (not "Replied to a message" and a slideshow):
+  [mms-replies](docs/fixes/mms-replies/README.md)
 * **No 10-recipient cap**: [recipient-limit](docs/fixes/recipient-limit/README.md)
 * **Receipt policy** (send delivery receipts, never request any, no read receipts):
   [receipts](docs/fixes/receipts/README.md), [mms-ack](docs/fixes/mms-ack/README.md)

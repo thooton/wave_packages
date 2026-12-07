@@ -51,6 +51,7 @@ public final class WaveTextMms {
         item.mMessageSize = cursor.getInt(size);
         item.mTextContentType = "text/plain";
         item.mAttachmentType = 0;
+        WaveMmsReply.onInlineText(item); // FEAT(mms replies): header and reply in one part
         if (!item.isOutgoingMessage()) {
             item.mWaveTimestampMillis = date;
             item.mWaveTimestampPending = true;

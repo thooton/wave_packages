@@ -728,6 +728,15 @@
 
     .line 878
     :cond_4
+    # FEAT(mms replies): "Replied to a message:" becomes the reply text
+    move-object/from16 v2, p0
+
+    move-object/from16 v3, v16
+
+    invoke-static {v2, v3, v5}, Lcom/android/mms/ui/WaveMmsReply;->notificationText(Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v5
+
     # PERF(mms notification): remember what was loaded
     invoke-static {v15, v5, v14}, Lcom/android/mms/transaction/WavePerf;->mmsRemember(Landroid/database/Cursor;Ljava/lang/String;I)V
 

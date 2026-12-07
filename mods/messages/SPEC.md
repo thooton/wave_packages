@@ -41,3 +41,10 @@ This supplements the stock Messages behavior and the features listed in [README.
 - In an iMessage conversation, attaching an existing photo, video, or audio file uses the phone's 30 MiB total iMessage attachment budget, not the carrier MMS limit or its image resizing. Unsupported formats still show an error. Above the iMessage budget, Messages explains the limit instead of switching to MMS.
 - A media attachment selected for iMessage stays iMessage-only, including after saving a draft, changing recipients, a connection loss or restarting Messages. If it cannot be sent via iMessage, the composer keeps it or the conversation shows a failed send. Neither automatic retry nor retrying the failed message sends it by carrier. Delete the attachment or start a new MMS to choose the carrier instead.
 - Ordinary carrier attachments still use the stock carrier size limit, resizing and send flow. Text-only fallback is unchanged.
+
+## MMS group replies
+
+- When someone replies to one message of an MMS group from a phone that sends the reply as a header slide ("Replied to a message:", "Alex replied to a message:", `Replied to “The message”`) followed by the reply, the conversation shows the reply text directly in the bubble, without opening the slideshow.
+- When the header quotes the replied-to message, the quote appears above the reply like an inline reply. Otherwise a small `↩ Replied to a message` marker appears above it. A text-only reply is an ordinary text bubble; a photo reply keeps its photo and shows the reply text as its caption.
+- The inbox line and the new-message notification show `↩ ` and the reply text instead of "SlideShow" or the header.
+- Ordinary slideshows, photo messages and text MMS, including ones whose text merely mentions replying, are unchanged. A message that is only the header stays as it is.
