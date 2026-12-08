@@ -737,6 +737,11 @@
 
     move-result-object v5
 
+    # FEAT(mms replies): a reply isn't labelled "Slideshow"
+    invoke-static {v3, v14}, Lcom/android/mms/ui/WaveMmsReply;->notificationType(Landroid/net/Uri;I)I
+
+    move-result v14
+
     # PERF(mms notification): remember what was loaded
     invoke-static {v15, v5, v14}, Lcom/android/mms/transaction/WavePerf;->mmsRemember(Landroid/database/Cursor;Ljava/lang/String;I)V
 

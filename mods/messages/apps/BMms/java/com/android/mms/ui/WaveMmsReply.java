@@ -27,6 +27,15 @@ public final class WaveMmsReply {
     private static final String SMIL = "application/smil";
     private static final String TEXT = "text/plain";
 
+    // Stock notification attachment types (MessagingNotification.getAttachmentType).
+    private static final int TYPE_NONE = 0;
+    private static final int TYPE_IMAGE = 1;
+    private static final int TYPE_VIDEO = 2;
+    private static final int TYPE_AUDIO = 3;
+
+    /** Notification type for the message whose text {@link #notificationText} just replaced. */
+    private static final ThreadLocal<Object[]> NOTIFIED = new ThreadLocal<>();
+
     /** Parsed replies by message URI, for the row binder (which only sees the final body). */
     private static final LruCache<String, WaveMmsReplyText.Reply> REPLIES = new LruCache<>(256);
 
@@ -100,23 +109,42 @@ public final class WaveMmsReply {
     public static String attachmentInfo(Context ctx, Uri uri) {
         try {
             if (ctx == null || uri == null || !"mms".equals(uri.getAuthority())) return null;
-            return WaveMmsReplyText.preview(parseStored(ctx, uri));
+            Stored s = stored(ctx, uri);
+            return s == null ? null : s.preview();
         } catch (Throwable t) {
             Log.w(TAG, "attachmentInfo failed", t);
             return null;
         }
     }
 
-    /** Hook: MMS notification text. A reply header becomes "↩ reply". */
+    /**
+     * Hook: MMS notification text. A reply header becomes "↩ reply", or "↩ Picture" for a photo
+     * without a caption. {@link #notificationType} then fixes the attachment label.
+     */
     public static String notificationText(Context ctx, Uri uri, String text) {
+        NOTIFIED.remove();
         if (!WaveMmsReplyText.mayBeHeader(text)) return text;
         try {
-            String preview = WaveMmsReplyText.preview(parseStored(ctx, uri));
-            return preview != null ? preview : text;
+            Stored s = stored(ctx, uri);
+            String preview = s == null ? null : s.preview();
+            if (preview == null) return text;
+            NOTIFIED.set(new Object[] {uri, s.notificationType()});
+            return preview;
         } catch (Throwable t) {
             Log.w(TAG, "notificationText failed", t);
             return text;
         }
+    }
+
+    /**
+     * Hook: the notification's attachment type, right after {@link #notificationText}. Stock
+     * labels a reply "Slideshow" (it has two slides): a text reply gets no label, a photo or
+     * video reply with a caption its media label. Other messages keep {@code type}.
+     */
+    public static int notificationType(Uri uri, int type) {
+        Object[] n = NOTIFIED.get();
+        NOTIFIED.remove();
+        return n != null && n[0] == uri ? (Integer) n[1] : type;
     }
 
     /** "↩ reply" for the newest MMS of a thread when it is a reply, else null. Off the UI thread. */
@@ -128,31 +156,59 @@ public final class WaveMmsReply {
             if (c != null && c.moveToFirst()) id = c.getLong(0);
         } catch (Throwable ignored) {}
         if (id <= 0) return null;
-        return WaveMmsReplyText.preview(parseStored(ctx, Uri.parse("content://mms/" + id)));
+        Stored s = stored(ctx, Uri.parse("content://mms/" + id));
+        return s == null ? null : s.preview();
     }
 
-    /** Parses a stored MMS from its text parts. */
-    static WaveMmsReplyText.Reply parseStored(Context ctx, Uri uri) {
-        List<String> texts = textParts(ctx, uri);
-        return texts == null ? null : WaveMmsReplyText.parse(texts);
+    /** A stored MMS: its reply (if it is one) and the kind of its first media part. */
+    static final class Stored {
+        final WaveMmsReplyText.Reply reply;
+        /** First media part: TYPE_IMAGE/VIDEO/AUDIO, TYPE_NONE for another kind, -1 for none. */
+        final int media;
+
+        Stored(WaveMmsReplyText.Reply reply, int media) {
+            this.reply = reply;
+            this.media = media;
+        }
+
+        /** "↩ reply", "↩ Picture" for media without a caption, or null (not a reply). */
+        String preview() {
+            return WaveMmsReplyText.preview(reply, media < 0 ? null : MEDIA_LABELS[media]);
+        }
+
+        int notificationType() {
+            return reply.text.isEmpty() || media < 0 ? TYPE_NONE : media;
+        }
     }
 
-    /** The text parts of a stored MMS in order, or null when there are none. */
-    static List<String> textParts(Context ctx, Uri uri) {
+    private static final String[] MEDIA_LABELS = {"Attachment", "Picture", "Video", "Audio"};
+
+    /** Parses a stored MMS from its parts, or null when it has no text. */
+    static Stored stored(Context ctx, Uri uri) {
         List<String> texts = null;
+        int media = -1;
         try (Cursor c = ctx.getContentResolver().query(Uri.parse(uri.toString() + "/part"),
                 new String[] {"ct", "text"}, null, null, "_id ASC")) {
             while (c != null && c.moveToNext()) {
-                if (!TEXT.equals(lower(c.getString(0)))) continue;
+                String ct = lower(c.getString(0));
+                if (ct == null || SMIL.equals(ct)) continue;
+                if (!TEXT.equals(ct)) {
+                    if (media < 0) media = ct.startsWith("image/") ? TYPE_IMAGE
+                            : ct.startsWith("video/") ? TYPE_VIDEO
+                            : ct.startsWith("audio/") ? TYPE_AUDIO : TYPE_NONE;
+                    continue;
+                }
                 String t = c.getString(1);
                 if (TextUtils.isEmpty(t)) continue;
                 if (texts == null) texts = new ArrayList<>();
                 texts.add(t);
             }
         } catch (Throwable t) {
-            Log.w(TAG, "textParts failed", t);
+            Log.w(TAG, "stored parts failed", t);
         }
-        return texts;
+        if (texts == null) return null;
+        WaveMmsReplyText.Reply reply = WaveMmsReplyText.parse(texts);
+        return reply == null ? null : new Stored(reply, media);
     }
 
     private static String contentType(byte[] ct) {

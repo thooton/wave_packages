@@ -51,9 +51,12 @@ replied-to text isn't guessed from older messages.
   - `WaveTextMms.bind`: the same for a one-part text MMS read from the
     provider's inline text, when the header and reply share that part.
   - `Conversation.getAttachmentInfo` hook: the stored inbox line of a new reply
-    is `↩ reply` instead of "SlideShow".
-  - `MessagingNotification.addMmsNotificationInfos` hook: the notification text
-    is `↩ reply`.
+    is `↩ reply` instead of "SlideShow" (`↩ Picture`, `↩ Video`, ... for a
+    reply that is only media).
+  - `MessagingNotification.addMmsNotificationInfos` hooks: the notification text
+    is the same line, and `notificationType` replaces stock's "Slideshow" label
+    (a reply has two slides): none for a text reply or a media-only reply, the
+    media label ("Picture") for a photo reply with a caption.
 - `WaveMessageUi.onBindRow` draws the quote (the existing `QuoteView`) or the
   reply marker for these rows. For an MMS reply, both use the stock body or
   caption's side insets and let the body's own top padding space the text
@@ -86,13 +89,24 @@ nothing after it is left as stock shows it.
   reports (Reddit, Apple Community) of what the other side sees. Senders that
   localize the header (for example Spanish) aren't recognized; their replies
   still show as before.
-- The XP3800 build, bubbles, inbox and notifications weren't run on the phone.
-  The stock app can't run in the AOSP emulator, so the smali hooks were checked
-  by the build's dex and link checks and the host tests only. On 2026-12-07 the
-  published 1.9.14 zip was installed on the shared lab XP3800 (no SIM) and
-  booted, but the phone dropped off `oak adb` before any reply was received.
-  The lab phone has no SIM, so a real reply from another phone can't reach it;
-  only synthetic messages through the fake MMSC can.
+- No real reply from another phone: the lab XP3800 has no SIM, so only
+  synthetic messages through the fake MMSC reach it. A real check needs a
+  phone with a SIM and a sender (Google Messages with RCS off, or an iPhone in
+  a group with an Android member).
+
+## On the phone (synthetic, 2026-12-07)
+
+Published 1.9.16 on the lab XP3800, messages injected as below. Plain text, a
+generic text reply, a quoted reply, a photo reply with and without a caption,
+and an ordinary three-slide slideshow all downloaded into one group thread.
+The bubbles were right: text replies as text bubbles with the marker or the
+quote card, photo replies with the photo, the marker and the caption, the
+slideshow with its first slide and photo as before. The inbox line of a new
+text reply was `↩ reply`, and of the slideshow "SlideShow". No crash.
+
+The notification showed the reply text but under a "Slideshow" label, and a
+photo-only reply still showed "Replied to a message:". 1.9.17 drops the label
+and shows `↩ Picture` for media-only replies (see Fix).
 
 Synthetic check on the lab phone (no SIM, through `oak adb`): run
 `fake_mmsc.py` on the host and `tools/testing/phone_mmsc.sh on`, then inject
