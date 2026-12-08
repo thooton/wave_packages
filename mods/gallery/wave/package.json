@@ -1,0 +1,20 @@
+{
+  "id": "gallery_improved",
+  "type": "module",
+  "name": "Gallery Improved",
+  "summary": "Works around colored lines in Gallery and its photo picker",
+  "description": "Switches the stock Gallery to a 32-bit rendering surface to work around colored lines when opening or scrolling albums or selecting an image from another app. Photos and Gallery controls are unchanged.",
+  "author": "thooton",
+  "homepage": "https://github.com/thooton/wave_packages/tree/master/mods/gallery",
+  "requires": {
+    "device": ["XP3800"],
+    "sdk": 27,
+    "firmware": [
+      "Sonim/XP3832/XP3800:8.1.0/3A.0.1-02-8.1.0-11.20.00/22:user/release-keys"
+    ]
+  },
+  "depends": [],
+  "conflicts": [],
+  "replaces": [],
+  "section": "system"
+}

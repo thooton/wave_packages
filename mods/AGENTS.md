@@ -5,18 +5,21 @@ separate from the Wave app:
 
 | Mod | Stock APKs | Baseline tag |
 | --- | --- | --- |
+| Gallery Improved | BorqsGallery | 11.20.00 (build 22) |
 | Messages Improved | BMms, TelephonyProvider, ContactsProvider | `stock-messages` |
 | Launcher Improved | SonimLauncher | `stock-launcher` |
 | Music Improved | BMusic | `stock-music` |
 | Keyboard Improved | XT9IME (not in `firmware/`; spliced on the phone) | 11.20.00 |
 | SQLite Improved | None; native library overlay | 11.17.00 and 11.20.00 |
 
-Each mod's `apps/<App>/apktool/` is the smali source tree; `java/` adds
-Java 8 code and `stubs/` holds compile-only declarations. Keep changes in
+For mods with a checked-in smali tree, `apps/<App>/apktool/` is the source;
+`java/` adds Java 8 code and `stubs/` holds compile-only declarations. Keep changes in
 small smali hooks and Java. Do not change stock manifests, resources,
 permissions or shared UIDs. `firmware/system/` contains the five pinned APKs
-and `build.prop`, plus three stock library inputs for SQLite, not a whole phone backup. The firmware fingerprint is
-advisory for module compatibility, not a substitute for device testing.
+and `build.prop`, plus three stock library inputs for SQLite, not a whole phone backup.
+New mod-specific firmware inputs live in `firmware/<mod>/`; Gallery decodes its
+pinned APK at build time rather than checking in its smali tree. A firmware
+fingerprint is not a substitute for device testing.
 Never add personal data or device dumps. The tags above record the original imports. Messages and Launcher now build
 against 11.20.00; decode the APKs in `firmware/system/priv-app/` to compare
 against their current stock smali. The two provider APKs are identical on
@@ -39,8 +42,11 @@ mods/tools/build-module.sh messages
 
 Swap `messages` for `launcher` or `music` to work on those mods. Keyboard
 Improved builds with its own `tools/build.sh` and `tools/package.sh` (see
-[its AGENTS.md](keyboard/AGENTS.md)). To build a single APK, pass its
-directory name such as `BMms` to the mod-specific `tools/build.sh`. The shared command builds every APK and packages the module:
+[its AGENTS.md](keyboard/AGENTS.md)). Gallery also uses its own
+`tools/build.sh` and `tools/package.sh` (see [its AGENTS.md](gallery/AGENTS.md)).
+For the legacy mods, pass a directory name such as `BMms` to the mod
+`tools/build.sh` to build one APK. The shared command builds every APK and
+packages the module:
 `mods/tools/build-module.sh messages` writes
 `mods/messages/out/messages-improved-<version>.zip`. The host checks catch
 duplicate classes, unresolved hook targets and some behavior regressions; they
