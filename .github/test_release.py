@@ -52,13 +52,26 @@ class ReleaseCheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'older'):
             release_state('books', 'books-1.0.0', '1.0.0')
 
+    def test_mod_specific_stock_input_does_not_invalidate_other_mods(self):
+        self.commit('mods/music/module/module.prop', 'version=1.0.0')
+        self.commit('mods/gallery/module/module.prop', 'version=1.0.0')
+        self.git('tag', 'music-improved-1.0.0')
+        self.git('tag', 'gallery-improved-1.0.0')
+        self.commit('mods/firmware/gallery/stock.apk', 'new pinned input')
+        self.assertEqual(release_state('mods/music', 'music-improved-1.0.0', '1.0.0'), 'existing')
+        with self.assertRaisesRegex(ValueError, 'require a versionName and versionCode bump'):
+            release_state('mods/gallery', 'gallery-improved-1.0.0', '1.0.0')
+        self.commit('mods/firmware/system/build.prop', 'changed shared input')
+        with self.assertRaisesRegex(ValueError, 'require a versionName and versionCode bump'):
+            release_state('mods/music', 'music-improved-1.0.0', '1.0.0')
+
     def test_retired_packages_never_selected(self):
         repo = Path(__file__).resolve().parents[1]
         os.chdir(repo)
         removed = {'hbsa', 'installer', 'launcher', 'musica', 'source', 'tablet', 'updater', 'video'}
         self.assertTrue(removed <= RETIRED)
         self.assertEqual([], [name for name in sorted(removed) if (repo / name).exists()])
-        self.assertEqual({'mods/keyboard', 'mods/launcher', 'mods/messages', 'mods/music'},
+        self.assertEqual({'mods/gallery', 'mods/keyboard', 'mods/launcher', 'mods/messages', 'mods/music'},
                          {m['path'] for m in matrix('mod')})
         self.assertTrue((repo / 'mods/sqlite/wave/package.json').is_file())
         self.assertTrue({'books'} <= {m['path'] for m in matrix('apk')})

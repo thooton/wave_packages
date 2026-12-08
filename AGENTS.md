@@ -223,10 +223,10 @@ from this repo, but old source and immutable releases remain in history.
 Give up Installer's device-owner role from its status screen before uninstalling it.
 
 `build-mods` builds each mod's stock-signed APKs and packages
-`{launcher,messages,music}-improved-<version>.zip`. On master, mods release and
+`<mod>-improved-<version>.zip`. On master, mods release and
 publish like apps: a pushed version bump creates the immutable release and
 mirrors it into the catalog, and a mod change without a bump (including a change
-to `mods/firmware` or `mods/tools`, which every mod builds from) fails CI. The build splices the new
+to shared firmware or mod tools) fails CI. The build splices the new
 dex into the pinned stock APKs and keeps their stock certificate; see
 `mods/AGENTS.md`.
 

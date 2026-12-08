@@ -51,7 +51,10 @@ def release_state(path, tag, version):
     if version not in matching:
         return 'new'
     if path.startswith('mods/'):
-        scope = [path, 'mods/firmware', 'mods/tools']
+        # System is the legacy shared firmware tree. New inputs go under a
+        # mod-specific directory so adding one doesn't re-release the others.
+        scope = [path, f'mods/firmware/{Path(path).name}', 'mods/firmware/system',
+                 'mods/firmware/sqlite-inputs.sha256', 'mods/tools']
     else:
         scope = [path, 'common', 'gradle', 'signing', 'build.gradle', 'settings.gradle', 'gradle.properties',
                  'gradlew', 'gradlew.bat']

@@ -20,3 +20,7 @@
 !system/lib/libsqlite.so
 !system/lib/libicuuc.so
 !system/lib/libicui18n.so
+
+!gallery/
+!gallery/BorqsGallery.apk
+!gallery/stock.sha256
