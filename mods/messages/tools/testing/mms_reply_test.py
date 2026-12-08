@@ -97,6 +97,11 @@ public class MmsReplyTest {
                 WaveMmsReplyText.parse(Arrays.asList("Replied to a message:", "On my way\nsoon")))), "");
         check("preview media only", WaveMmsReplyText.preview(
                 WaveMmsReplyText.parse(Arrays.asList("Replied to a message:"))) == null, "");
+        check("preview media label", "\u21A9 Picture".equals(WaveMmsReplyText.preview(
+                WaveMmsReplyText.parse(Arrays.asList("Replied to a message:")), "Picture")), "");
+        check("preview text over label", "\u21A9 look".equals(WaveMmsReplyText.preview(
+                WaveMmsReplyText.parse(Arrays.asList("Replied to a message:", "look")), "Picture")), "");
+        check("preview not reply", WaveMmsReplyText.preview(null, "Picture") == null, "");
 
         if (failures > 0) { System.out.println(failures + " failure(s)"); System.exit(1); }
     }
@@ -310,6 +315,33 @@ public class MmsReplyGlueTest {
         eq("notification plain", "Happy birthday!", WaveMmsReply.notificationText(ctx,
                 Uri.parse("content://mms/8"), "Happy birthday!"));
         eq("notification null", null, WaveMmsReply.notificationText(ctx, Uri.parse("content://mms/8"), null));
+
+        // Notification label: a text reply has none (stock says "Slideshow"), a captioned photo
+        // reply is a picture, a photo-only reply says so in its text. Others keep stock's type.
+        Uri u7 = Uri.parse("content://mms/7");
+        WaveMmsReply.notificationText(ctx, u7, "Alex replied to a message:");
+        eq("type text reply", 0, WaveMmsReply.notificationType(u7, 4));
+        eq("type consumed", 4, WaveMmsReply.notificationType(u7, 4));
+        ctx.resolver.parts.put("content://mms/9/part", Arrays.asList(
+                new String[] {"application/smil", smil}, new String[] {"text/plain", "Replied to a message:"},
+                new String[] {"image/jpeg", null}, new String[] {"text/plain", "Look"}));
+        Uri u9 = Uri.parse("content://mms/9");
+        eq("photo reply text", "\u21A9 Look", WaveMmsReply.notificationText(ctx, u9, "Replied to a message:"));
+        eq("type photo reply", 1, WaveMmsReply.notificationType(u9, 4));
+        ctx.resolver.parts.put("content://mms/10/part", Arrays.asList(
+                new String[] {"text/plain", "Replied to a message:"}, new String[] {"video/mp4", null}));
+        Uri u10 = Uri.parse("content://mms/10");
+        eq("video only text", "\u21A9 Video", WaveMmsReply.notificationText(ctx, u10, "Replied to a message:"));
+        eq("type video only", 0, WaveMmsReply.notificationType(u10, 4));
+        eq("inbox video only", "\u21A9 Video", WaveMmsReply.attachmentInfo(ctx, u10));
+        Uri u8 = Uri.parse("content://mms/8");
+        WaveMmsReply.notificationText(ctx, u8, "Happy birthday!");
+        eq("type plain", 1, WaveMmsReply.notificationType(u8, 1));
+        WaveMmsReply.notificationText(ctx, u7, "Alex replied to a message:");
+        eq("type other uri", 4, WaveMmsReply.notificationType(u8, 4));
+        // A cached "↩ reply" (WavePerf) keeps its cached type.
+        WaveMmsReply.notificationText(ctx, u7, "\u21A9 On my way");
+        eq("type cached", 0, WaveMmsReply.notificationType(u7, 0));
     }
 }
 '''
@@ -349,7 +381,9 @@ def check_hooks():
     i = next(n for n, l in enumerate(code) if hook + 'notificationText' in l)
     assert code[i - 3:i] == [':cond_4', 'move-object/from16 v2, p0', 'move-object/from16 v3, v16'], code[i - 3:i]
     assert code[i + 1] == 'move-result-object v5'
-    assert 'WavePerf;->mmsRemember' in code[i + 2]
+    assert code[i + 2].startswith('invoke-static {v3, v14}, ' + hook + 'notificationType'), code[i + 2]
+    assert code[i + 3] == 'move-result v14'
+    assert 'WavePerf;->mmsRemember' in code[i + 4]
 
 
 def main():

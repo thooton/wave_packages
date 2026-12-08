@@ -29,8 +29,7 @@ reset on reboot.
 * Phone reached through `oak adb` (a TCP bridge): don't use `testnet.sh`; `adb reverse` fails there
   ("more than one device/emulator"); on 2026-12-07 the shared XP3800 went offline right after. Use
   `tools/testing/phone_mmsc.sh on|off` (busybox httpd on the phone serves the downloads) and
-  `PHONE_MMSC=1 tools/testing/mms_inject.sh ...`. Receive only; not yet run on the phone (checked
-  with busybox httpd on the host).
+  `PHONE_MMSC=1 tools/testing/mms_inject.sh ...`. Receive only.
 * `tools/testing/mms_suite.sh`: receive regression suite (8 checks, see its header). Spoofs our
   number with `debug.wave.self_number=+15550002`.
 * `tools/testing/mms_watch.sh <s>`: samples pdu rows / notification twice a second.

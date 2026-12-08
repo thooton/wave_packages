@@ -161,7 +161,13 @@ public final class WaveMmsReplyText {
 
     /** One-line preview for the inbox and notifications: "↩ reply". */
     public static String preview(Reply r) {
-        if (r == null || r.text.isEmpty()) return null;
+        return preview(r, null);
+    }
+
+    /** Inbox/notification line: "↩ reply", else "↩ " + the media label of a media-only reply. */
+    public static String preview(Reply r, String mediaLabel) {
+        if (r == null) return null;
+        if (r.text.isEmpty()) return mediaLabel == null ? null : "\u21A9 " + mediaLabel;
         return "\u21A9 " + r.text.replace('\n', ' ').trim();
     }
 

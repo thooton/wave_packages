@@ -17,13 +17,13 @@ case "${1:-on}" in
 on)
     cgi=$(mktemp)
     printf '#!/system/bin/sh\ncat >/dev/null\nprintf "Content-Type: application/vnd.wap.mms-message\\r\\n\\r\\n"\n' > "$cgi"
-    adb shell su -c "'pkill -f \"httpd -p 127.0.0.1:8098\"; rm -rf $D'" || true
+    adb shell su -c "'pkill -f \"[h]ttpd -p 127.0.0.1:8098\"; rm -rf $D'" || true
     adb shell "mkdir -p $D/mms $D/cgi-bin"
     adb push "$cgi" $D/cgi-bin/mmsc >/dev/null; rm -f "$cgi"
     adb shell chmod 755 $D/cgi-bin/mmsc
     adb shell su -c "'$BB httpd -p 127.0.0.1:8098 -h $D && setprop debug.wave.mms.testnet 1 && setprop debug.wave.mms.mmsc http://127.0.0.1:8098/cgi-bin/mmsc'"
     echo "on-phone MMS test network on (inject with PHONE_MMSC=1 tools/testing/mms_inject.sh)";;
 off)
-    adb shell su -c "'pkill -f \"httpd -p 127.0.0.1:8098\" || true; rm -rf $D; setprop debug.wave.mms.testnet \"\"; setprop debug.wave.mms.mmsc \"\"'"
+    adb shell su -c "'pkill -f \"[h]ttpd -p 127.0.0.1:8098\" || true; rm -rf $D; setprop debug.wave.mms.testnet \"\"; setprop debug.wave.mms.mmsc \"\"'"
     echo "on-phone MMS test network off";;
 esac
