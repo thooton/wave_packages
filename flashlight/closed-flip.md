@@ -9,9 +9,9 @@ or write to the outer display. The pinned `SonimLauncher` has Quick Settings
 and checks whether the carrier PTT app is enabled for tray layout; it does not
 dispatch the programmable app shortcut.
 
-This points to Sonim's programmable-key launch policy, outside the Flashlight
-APK. The exact class that blocks the launch and the branch that requests
-“open flip” are not in the pinned Wave firmware inputs. Two useful leads:
+The blocker is in Sonim's programmable-key launch policy, outside the
+Flashlight APK. The matching framework is not one of Wave's pinned firmware
+inputs. Two leads from vendor integrations:
 
 - The [Bell XP3 user guide](https://sonimtech.com/hubfs/sonim%20support%20guides/XP3_BELL_UG_EN_130619.pdf)
   documents assigning an application in **Settings → System → Programmable
@@ -23,29 +23,53 @@ APK. The exact class that blocks the launch and the branch that requests
   an ordinary assigned app receives either broadcast when closed. Do not copy
   another app's policy metadata or add a receiver for unverified broadcasts.
 
-## Verify the dispatcher on matching stock firmware
+## Findings on 11.20.00
 
-Use a reserved XP3800 with USB debugging authorized. Record the firmware
-fingerprint (`adb -s SERIAL shell getprop ro.build.fingerprint`). With Flashlight
-assigned, watch the stock launch trace during a single long press open, then
-closed. Repeat with a harmless ordinary app as the assignment and restore
-Flashlight. Compare whether Android receives a launch for the selected component
-in each case; first confirm that the open control produces a trace. The
+Test firmware: `Sonim/XP3832/XP3800:8.1.0/3A.0.1-02-8.1.0-11.20.00/22:user/release-keys`.
+The stock `services.jar` is a stub: its code is in
+`/system/framework/oat/arm/services.vdex` (SHA-256
+`e45c9edbe5be475beaee00c0688b18762a829d8e477b4c4a936f2c394b45ae12`).
+`com.android.server.policy.PhoneWindowManager.interceptKeyBeforeDispatching`
+handles PTT (key code 286), looks up the assigned app via `SonimSdkPolicy`,
+and has separate paths for broadcasts, activity launch and the outer LCD:
+
+- With the published Flashlight 1.0.1 assigned, `adb shell input keyevent
+  --longpress 286` sent package-targeted Sonim `PTT_KEY_DOWN` and `PTT_KEY_UP`
+  broadcasts and launched `.ToggleActivity` on the test phone with the flip
+  open. The same injected input from a confirmed inner-display-off state woke
+  the screen and launched the activity. That is a policy trace, not a
+  physical button or visible torch test. The firmware logs these broadcasts
+  as **not protected**; a future receiver must authenticate its sender, not
+  rely on the action string or package targeting alone.
+- The activity-launch branch requires the screen on and keyguard not
+  restricting input, among other conditions. Separately, the closed-lid
+  long-press branch calls `ExternalDisplay.notifyClient(0x15, null)` for
+  ordinary assigned apps when the other stock conditions are met. A receiver
+  alone would not suppress that prompt, and handling both the broadcasts and
+  the normal launch could toggle twice from one press.
+
+## Verify the physical key on matching firmware
+
+Reserve the enrolled XP3800 with `oak adb connect`; arrange for an operator to
+observe the rear light and both displays. With Flashlight assigned, compare one
+physical hold-and-release with the flip open and display on, with the flip open
+and display timed out, and with the flip closed and the outer display timed out.
+Repeat with a harmless ordinary app assigned, then restore the original
+assignment. For each press check the broadcast and the activity launch; verify
+that the open control produces a trace before interpreting a missing line. The
 following starts a live, package-filtered log for Flashlight:
 
 ```sh
 adb -s SERIAL logcat -T 1 -v brief -b main -b system -b events \
-  ActivityManager:I am_create_activity:I am_new_intent:I Flashlight:V '*:S' \
+  WindowManager:D ActivityManager:I am_create_activity:I am_new_intent:I Flashlight:V '*:S' \
   | grep --line-buffered -F 'com.flashlight.xp3'
 ```
 
-If the open press launches the activity and the closed one does not, inspect
-matching stock programmable-key/AppKey, Settings, SystemUI or framework code
-for the assignment lookup and the branch requesting the outer-LCD prompt.
-Use APKs/JARs and their matching OAT/VDEX files if the dex is preoptimized.
-Keep copies and logs local; share only relevant redacted excerpts, not a
-whole phone backup. If both presses launch, trace torch availability after
-entry instead of patching the dispatcher.
+If the open press launches the activity and the closed one does not, compare
+whether the closed press still sends the package-targeted broadcasts. If both
+presses launch, trace torch availability after entry instead of patching the
+dispatcher. Keep device binaries and full logs local; share only relevant
+redacted excerpts, not a whole phone backup.
 
 ## Acceptance criteria for a firmware-side fix
 
