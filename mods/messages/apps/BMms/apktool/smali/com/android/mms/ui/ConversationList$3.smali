@@ -4,6 +4,8 @@
 
 # interfaces
 .implements Lcom/android/mms/ui/ConversationListAdapter$OnContentChangedListener;
+# PERF(receive refresh): one runnable per list, only posted by its cursor observer.
+.implements Ljava/lang/Runnable;
 
 
 # annotations
@@ -43,6 +45,18 @@
 
     .prologue
     .line 538
+    iget-object v0, p0, Lcom/android/mms/ui/ConversationList$3;->this$0:Lcom/android/mms/ui/ConversationList;
+
+    # PERF(receive refresh): batch overlapping cursor invalidations.
+    invoke-static {v0, p0}, Lcom/android/mms/ui/WaveReceiveRefresh;->schedule(Landroid/app/Activity;Ljava/lang/Runnable;)V
+
+    return-void
+.end method
+
+# PERF(receive refresh): keep the original query entry point.
+.method public run()V
+    .locals 1
+
     iget-object v0, p0, Lcom/android/mms/ui/ConversationList$3;->this$0:Lcom/android/mms/ui/ConversationList;
 
     invoke-virtual {v0}, Lcom/android/mms/ui/ConversationList;->startAsyncQuery()V

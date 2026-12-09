@@ -27,7 +27,8 @@ What it changes (the UI stays as it is):
 * **Receipt policy** (send delivery receipts, never request any, no read receipts):
   [receipts](docs/fixes/receipts/README.md), [mms-ack](docs/fixes/mms-ack/README.md)
 * **Faster receiving**, MMS notifications especially:
-  [performance](docs/fixes/performance/README.md)
+  [receive latency](docs/fixes/performance/README.md),
+  [receive-time UI refreshes](docs/fixes/receive-refresh/README.md)
 * Crash fixes: [mms-no-subscription](docs/fixes/mms-no-subscription/README.md),
   [invisible unread SMS / stuck Missed Events (orphaned threads)](docs/fixes/sms-orphaned-threads/README.md)
 

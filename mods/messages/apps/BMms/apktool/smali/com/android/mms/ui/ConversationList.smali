@@ -3537,6 +3537,9 @@
     .line 669
     invoke-super {p0}, Landroid/app/ListActivity;->onStart()V
 
+    # PERF(receive refresh): only coalesce provider-driven queries while started.
+    invoke-static {p0}, Lcom/android/mms/ui/WaveReceiveRefresh;->start(Landroid/app/Activity;)V
+
     .line 671
     invoke-virtual {p0}, Lcom/android/mms/ui/ConversationList;->getApplicationContext()Landroid/content/Context;
 
@@ -3613,6 +3616,9 @@
     .prologue
     .line 700
     invoke-super {p0}, Landroid/app/ListActivity;->onStop()V
+
+    # PERF(receive refresh): only coalesce provider-driven queries while started.
+    invoke-static {p0}, Lcom/android/mms/ui/WaveReceiveRefresh;->stop(Landroid/app/Activity;)V
 
     # PERF(focus prefetch): discard work when the inbox stops.
     iget-object v0, p0, Lcom/android/mms/ui/ConversationList;->mWaveThreadPrefetch:Lcom/android/mms/ui/WaveThreadPrefetch;
