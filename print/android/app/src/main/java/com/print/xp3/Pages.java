@@ -9,7 +9,6 @@ import android.graphics.pdf.PdfRenderer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 import android.util.LruCache;
 import java.io.File;
@@ -127,11 +126,11 @@ final class Pages {
         });
     }
 
-    private static Bitmap drawNow(File file, int index, int width, int height) {
+    static Bitmap drawNow(File file, int index, int width, int height) {
         // Only a file that opened in PdfCheck is opened here, so one bad file can't spoil the rest.
         if (index >= countNow(file)) return null;
-        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-             PdfRenderer renderer = new PdfRenderer(fd)) {
+        try (PdfSource source = PdfSource.open(context, file);
+             PdfRenderer renderer = PdfDocument.openRenderer(source.file)) {
             if (index >= renderer.getPageCount()) return null;
             try (PdfRenderer.Page page = renderer.openPage(index)) {
                 float scale = Math.min(width / (float) page.getWidth(), height / (float) page.getHeight());
@@ -141,7 +140,7 @@ final class Pages {
                 bitmap.eraseColor(Color.WHITE);
                 Matrix matrix = new Matrix();
                 matrix.setScale(w / (float) page.getWidth(), h / (float) page.getHeight());
-                page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_PRINT);
                 return bitmap;
             }
         } catch (IOException | RuntimeException | OutOfMemoryError e) {

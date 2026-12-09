@@ -9,12 +9,16 @@ android {
 
     defaultConfig {
         applicationId "com.print.xp3"
-        versionCode 10
-        versionName "0.3.5"
+        versionCode 11
+        versionName "0.3.6"
+        testInstrumentationRunner "com.print.xp3.PdfRegression"
     }
 }
 
 dependencies {
+    // API 27 PdfRenderer has no annotation or form rendering API. Normalize those layers first.
+    // Public-key PDF decryption is not used by Print; do not bundle its crypto dependencies.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0") { transitive = false }
     implementation project(":print:core")
     implementation project(":common:ui")
 }

@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.Process;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import java.io.File;
 import java.io.IOException;
 
@@ -17,7 +18,8 @@ import java.io.IOException;
  * pdfium's last error set for good, and every PdfRenderer after it in that
  * process fails the same way. So files are tried here first, the app's own
  * process opens only those that opened here, and this process ends on the
- * call after a failure, so the next file is tried in a fresh one.
+ * count call after a failure, so the next file is tried in a fresh one.
+ * This also keeps PDFBox normalization of untrusted PDFs off the app process.
  */
 public final class PdfCheck extends ContentProvider {
 
@@ -27,24 +29,37 @@ public final class PdfCheck extends ContentProvider {
     }
 
     static final String PAGES = "pages";
+    static final String PREPARE = "prepare";
+    static final String OUTPUT = "output";
+    static final String PROBLEM = "problem";
 
     /** A file failed to open here: pdfium can't be trusted in this process any more. */
     private static boolean spoilt;
 
     @Override
     public boolean onCreate() {
+        PDFBoxResourceLoader.init(getContext());
         return true;
     }
 
     @Override
     public synchronized Bundle call(String method, String arg, Bundle extras) {
-        if (spoilt) {
+        if (spoilt && !PREPARE.equals(method)) {
             // The caller sees the process end and asks again, of a fresh one.
             Process.killProcess(Process.myPid());
             return null;
         }
         Bundle answer = new Bundle();
-        answer.putInt(PAGES, count(new File(arg)));
+        if (PREPARE.equals(method)) {
+            try {
+                answer.putBoolean(PREPARE, PdfFlatten.write(new File(arg), new File(extras.getString(OUTPUT))));
+            } catch (IOException | RuntimeException | StackOverflowError | OutOfMemoryError e) {
+                answer.putString(PROBLEM, e instanceof PdfFlatten.Unsupported ? e.getMessage()
+                    : "This PDF couldn't be prepared for printing");
+            }
+        } else {
+            answer.putInt(PAGES, count(new File(arg)));
+        }
         return answer;
     }
 

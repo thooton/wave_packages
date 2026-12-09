@@ -25,7 +25,7 @@ it gets more PDFs onto more printers in fewer key presses.
 - Password-protected PDFs, USB printers, Windows-only (GDI) printers.
 - Typing through the input method for search: T9 matches key sequences
   directly, so the first key is never lost.
-- AndroidX, Material, third-party libraries.
+- AndroidX or Material. PDFBox-Android is used only to prepare PDF layers on API 27.
 
 ## Screens
 
@@ -287,6 +287,13 @@ Help lists the keys in brief and how printers are found.
   taking the job"), never the system's ("Connection reset").
   When a printer accepts a job the phone vibrates once (200 ms) if Vibrate
   when done is on.
+- Preview and print include the printable AcroForm widget and annotation
+  appearances, including printable marks that are hidden on screen. Hidden
+  or explicitly nonprinting marks are not flattened. Populated text fields
+  with missing appearances are prepared without changing the original.
+  PDF-capable printers get the same static copy as the raster path when
+  flattening is needed; ordinary PDFs still go straight to the printer.
+  Dynamic XFA forms are not supported.
 - If the printer refuses the format, the job falls back to the next way
   (PDF over IPP → PWG → URF → PCLm → PostScript → PCL; IPP → 9100 → LPD).
 - All traffic is bound to the Wi-Fi, even one without internet. No

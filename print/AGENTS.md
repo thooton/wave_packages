@@ -2,10 +2,15 @@
 
 A dependency-free Android app for the Sonim XP3 that prints a PDF to a
 printer on the same Wi-Fi. Same constraints as its siblings: 240x320 mdpi,
-d-pad driven, no AndroidX or third-party libraries, `:core` plain Java
+d-pad driven, no AndroidX, `:core` plain Java
 `--release 8` running on API 27. There is no printer driver: the phone's own
 `PdfRenderer` draws the pages, and `:core` turns them into whatever the
-printer reads.
+printer reads. The sole library exception is the Apache-licensed
+PDFBox-Android port: the public API 27 renderer cannot draw annotations or
+forms, and a home-grown PDF parser or private PDFium API would be brittle.
+PDFBox runs only in `:check`, to flatten printable appearances into a scoped
+cache copy, never to execute document actions or draw pages. Its redistribution
+notices and its bundled Liberation Sans font license are APK assets.
 
 ## The engine (`android/core`)
 
@@ -28,7 +33,7 @@ printer reads.
 - `send/`: `Socket9100`, `Lpd` (RFC 1179) and `Pjl` (asks a raw port what it
   is and which languages it reads; wraps raw jobs).
 - `Plan` lists every way to print a job to a printer, best first: the PDF
-  itself over IPP when the printer reads PDF (and, for part of a file, takes
+  itself over IPP when the printer reads PDF (prepared copy for forms/annotations; and, for part of a file, takes
   page-ranges), then PWG, URF, PCLm, then PostScript and PCL; IPP before the
   raw port before LPD. `Job` makes and sends the document for the first,
   falling back to the next when the printer refuses the format (0x040A, or a
@@ -65,6 +70,9 @@ with a button.
   cancel or reprint a job in Print Queue (where OK shows its progress).
   Elsewhere Menu does nothing. Number keys on Home act wherever the focus is. Every action is a
   button on screen, and exactly one thing is focused.
+- `PdfSource` asks `PdfCheck` to prepare printable annotation and AcroForm
+  layers. Both `Pages` and `PdfDocument` use this same preparation, and a
+  direct PDF job sends the prepared PDF too. The source is never modified.
 - `PdfDocument` draws a page for the printer through `PdfRenderer` in strips
   of 128 rows, fitted to the paper, turned a quarter when the shapes differ.
   `Pages` reads counts and draws thumbnails and the preview on one worker.
@@ -103,4 +111,13 @@ with a button.
 
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :print:core:selfTest :print:app:assembleRelease
+```
+
+For PDF layer changes, run the synthetic PDF regression on an API 27 device:
+
+```bash
+./gradlew :print:app:assembleDebug :print:app:assembleDebugAndroidTest
+adb install -r print/android/app/build/outputs/apk/debug/app-debug.apk
+adb install -r print/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w com.print.xp3.test/com.print.xp3.PdfRegression
 ```

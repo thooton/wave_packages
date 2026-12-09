@@ -2,7 +2,7 @@
 
 Prints a PDF from the phone to a printer on the same Wi-Fi. Pick a PDF, check the preview, press Print. Nothing to install on the printer and no account.
 
-It finds printers by itself, both those that announce themselves (AirPrint, Mopria, IPP Everywhere) and those that don't, by knocking on the printer ports of every address on the network. A printer it can't find can be added by its IP address. It sends the PDF as it is to a printer that reads PDFs; for any other printer it draws the pages on the phone in a language the printer takes: PWG Raster, Apple Raster, PCLm, PostScript or PCL. That covers nearly every network printer of the last fifteen years, over IPP, the raw port (9100) or LPD.
+It finds printers by itself, both those that announce themselves (AirPrint, Mopria, IPP Everywhere) and those that don't, by knocking on the printer ports of every address on the network. A printer it can't find can be added by its IP address. It sends PDF to printers that read it, first flattening printable form fields and annotation appearances when needed; for any other printer it draws the pages on the phone in a language the printer takes: PWG Raster, Apple Raster, PCLm, PostScript or PCL. That covers nearly every network printer of the last fifteen years, over IPP, the raw port (9100) or LPD.
 
 | Key | |
 | --- | --- |
