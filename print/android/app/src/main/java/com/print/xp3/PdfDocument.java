@@ -1,5 +1,6 @@
 package com.print.xp3;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -24,24 +25,36 @@ final class PdfDocument implements Job.Document, Closeable {
     /** Rows drawn at once: a strip of a Letter page at 300 dpi is about 1.3 MB. */
     private static final int STRIP = 128;
 
-    private final ParcelFileDescriptor fd;
+    private final PdfSource source;
     private final PdfRenderer renderer;
 
-    PdfDocument(File file) throws IOException {
+    PdfDocument(Context context, File file) throws IOException {
         // Tried in PdfCheck first, so a bad file can't spoil the phone's renderer for the files after it.
         int pages = Pages.countNow(file);
         if (pages == Pages.LOCKED) throw new IOException("This PDF is protected with a password");
         if (pages <= 0) throw new IOException("This PDF can't be opened");
-        fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        source = PdfSource.open(context, file);
         try {
-            renderer = new PdfRenderer(fd);
-        } catch (SecurityException e) {
-            fd.close();
-            throw new IOException("This PDF is protected with a password");
+            renderer = openRenderer(source.file);
+        } catch (IOException | RuntimeException e) {
+            source.close();
+            throw new IOException("This PDF can't be opened", e);
+        }
+    }
+
+    static PdfRenderer openRenderer(File file) throws IOException {
+        ParcelFileDescriptor fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        try {
+            return new PdfRenderer(fd); // Owns the descriptor on success.
         } catch (IOException | RuntimeException e) {
             fd.close();
-            throw new IOException("This PDF can't be opened");
+            throw e;
         }
+    }
+
+    /** The same static PDF that is used for raster jobs, for printers that take PDF directly. */
+    File printFile() {
+        return source.file;
     }
 
     @Override
@@ -134,11 +147,10 @@ final class PdfDocument implements Job.Document, Closeable {
 
     @Override
     public void close() {
-        renderer.close();
         try {
-            fd.close();
-        } catch (IOException ignored) {
-            // Closing anyway.
+            renderer.close();
+        } finally {
+            source.close();
         }
     }
 }

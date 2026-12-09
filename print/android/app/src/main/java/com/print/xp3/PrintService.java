@@ -128,14 +128,14 @@ public final class PrintService extends Service {
         spool.mkdirs();
         PdfDocument document;
         try {
-            document = new PdfDocument(entry.file);
+            document = new PdfDocument(this, entry.file);
         } catch (IOException e) {
             finish(entry, new Job.Status(Job.FAILED, e.getMessage(), -1, false));
             return;
         }
         try {
             final Job.Status[] last = new Job.Status[1];
-            Job job = new Job(printer, entry.options, document, entry.file, spool, entry.title, status -> {
+            Job job = new Job(printer, entry.options, document, document.printFile(), spool, entry.title, status -> {
                 last[0] = status;
                 main.post(() -> update(entry, status));
             });
