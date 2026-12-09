@@ -38,7 +38,9 @@ short ink rule; the others grey.
 - Today: masthead "The New Yorker". The front page's stories: each
   section's first story, if it has a picture, is a lead (picture across the
   screen, taller for the page's top story); each later section is a heavy
-  ink rule and the section's name, then rows.
+  ink rule and the section's name, then rows. Fiction includes the featured
+  story from the homepage spotlight, followed by its related written pieces
+  (not the audio episodes).
 - Magazine: masthead "The Magazine". The issue's date (e.g. "October 26,
   2026") centred at the top, then the issue's own sections as titles with
   rows under them; no leads.

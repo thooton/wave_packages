@@ -21,8 +21,10 @@ every article whole for clients that run no script:
   (front page) or `SectionTitleHed-*` (issue) starts a section, and every
   element classed exactly `smart-item` or `summary-item` after it is a story,
   read from its `*__hed-link`, `*__hed`, `*__dek`, `rubric__name` and
-  `byline__name` parts. Duplicates, non-articles and empty sections are
-  dropped.
+  `byline__name` parts. The homepage's Fiction spotlight uses a separate
+  layout: `Feed` reads the linked `SpotlightMainFeatureHeader` and its cover,
+  byline and excerpt as the lead, followed by the normal related cards in
+  the same spotlight. Duplicates, non-articles and empty sections are dropped.
 - **An article** shows only a spinner until its page is in, then appears whole (no partial header first). It (`Article.parse`) takes its header from data-testid
   attributes (`ContentHeaderHed`, `ContentHeaderRubric`, `BylinesWrapper`,
   `ContentHeaderPublishDate`, `ContentHeaderLeadAsset`) and its body from
