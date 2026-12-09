@@ -9,6 +9,7 @@
   with the same access as on stock; backing out cancels the request.
 - The APK keeps its stock identity, signer, manifest and resources. Installing
   and removing the systemless module does not rewrite media or Gallery data.
-- The module is available only for the exact pinned XP3800 firmware on SDK 27.
-  Both the Wave compatibility check and the standalone installer enforce the
-  firmware match.
+- The installer requires an XP3800 on SDK 27 with the exact supported stock
+  APK at the original path. It refuses differently packaged, updated or
+  modified copies rather than overlaying them. Wave's firmware list is an
+  advisory for builds not tested on hardware, not an install allowlist.

@@ -12,11 +12,20 @@ renderer and its stencil-selection policy. This avoids using the legacy
 
 ## Compatibility and removal
 
-Use Wave on firmware `3A.0.1-02-8.1.0-11.20.00` (build 22), with Magisk and
-Android 8.1. Both Wave and the module installer check the exact firmware
-fingerprint. Reboot after installing. To restore the original Gallery, remove
-Gallery Improved in Wave or Magisk and reboot again. No media or app data is
-migrated or cleared.
+Install from Wave or Magisk while Android is running. The installer requires an
+XP3800 with Android 8.1 and a byte-for-byte match to the stock BorqsGallery APK
+at `/system/priv-app/BorqsGallery/BorqsGallery.apk`. A different firmware
+fingerprint does not by itself make the phone incompatible, but a different
+APK or package path is rejected. Gallery version `1.1.30682` alone is not
+proof of a match. Wave's firmware note marks builds not tested on hardware;
+`3A.0.1-02-8.1.0-11.20.00` (build 22) is the only build tested so far.
+
+If Gallery is already modified, disable the existing mod and reboot before
+retrying. An active Gallery Improved install can be upgraded directly if
+Magisk exposes the stock system mirror. Reboot after installing. To restore
+original Gallery, remove Gallery Improved in Wave or Magisk and reboot.
+Remove the mod before switching firmware. No media or app data is migrated
+or cleared.
 
 ## Build
 

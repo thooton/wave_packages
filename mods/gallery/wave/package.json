@@ -3,7 +3,7 @@
   "type": "module",
   "name": "Gallery Improved",
   "summary": "Works around colored lines in Gallery and its photo picker",
-  "description": "Switches the stock Gallery to a 32-bit rendering surface to work around colored lines when opening or scrolling albums or selecting an image from another app. Photos and Gallery controls are unchanged.",
+  "description": "Switches the stock Gallery to a 32-bit rendering surface to work around colored lines when opening or scrolling albums or selecting an image from another app. Photos and Gallery controls are unchanged. Requires Android 8.1 and a matching stock Gallery APK; the installer checks it before replacing anything.",
   "author": "thooton",
   "homepage": "https://github.com/thooton/wave_packages/tree/master/mods/gallery",
   "requires": {

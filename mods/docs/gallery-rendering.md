@@ -66,3 +66,32 @@ colored lines in the captured frames. The intermittent stock failure was
 not reproduced, so this verifies the workaround and normal behavior, not
 that the workaround eliminates the reported failure. Removing the overlay
 and rebooting restored the original APK hash.
+
+## Gallery Improved 1.0.1 compatibility check
+
+The 1.0.0 Magisk message `requires the supported XP3800 firmware` meant the
+fingerprint differed from the lab build's. The installer had not inspected
+the stock APK. Wave only uses its firmware list for a “Not tested on this
+firmware” note. Version 1.0.1 instead verifies the XP3800 device, Android
+8.1, stock package path, and SHA-256 of the original BorqsGallery APK
+before accepting the overlay. The pinned APK is Gallery `1.1.30682` (30682).
+
+A different carrier or firmware can pass these checks if it has the same
+stock APK at the same path. The stock code and packaged overlay are then
+identical to the tested baseline; this does not prove equivalent graphics
+drivers or rendering behavior. Gallery from XP3800 firmware 11.17.00 is
+not among the pinned inputs; other mods' compatibility with that build is
+not evidence that Gallery matches. The affected phone's firmware, stock
+APK hash and rendering behavior on 1.0.1 have not been verified. The
+fingerprint, package path and stock checksum above are enough to determine
+whether its build qualifies, without collecting other phone data.
+
+On the lab XP3800 (11.20.00 build 22, Magisk 24.0), the same Magisk command
+Wave uses accepted both a fresh install and an upgrade from a mounted
+1.0.0. After reboot the mounted APK matched the new ZIP and Gallery and
+**Select item** logged `R8 G8 B8 A8 D0 S8`. With 32 synthetic JPEGs and
+PNGs, Gallery drew and scrolled the album and opened a full-screen photo;
+a caller with normal media access decoded the picked 240×240 fixture, and
+cancel returned no data. This was a smoke test, not a reproduction of the
+intermittent failure. Host tests cover an unlisted fingerprint with the
+matching APK, and rejection for the wrong device, SDK, APK path or digest.

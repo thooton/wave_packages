@@ -7,9 +7,11 @@ shared Gallery surface setup. Leave the stock renderer, resources, manifest,
 signer and photo picker intent handling alone.
 
 Run `tools/setup.sh`, then `tools/test.sh`, `tools/build.sh` and
-`tools/package.sh`. `tools/package.sh` uses Wave's firmware allowlist for the
-Magisk install guard too. When making a change, bump both versions in
-`module/module.prop` and follow the parent repository's release instructions.
+`tools/package.sh`. The Magisk guard checks the device, API, package path and
+SHA-256 against `../firmware/gallery/stock.sha256`. Wave's separate firmware
+list records builds tested on hardware, not an install allowlist. When making
+a change, bump both versions in `module/module.prop` and follow the parent
+repository's release instructions.
 
 The physical test plan is in [the investigation notes](../docs/gallery-rendering.md).
 Do not claim an emulator verifies the XP3800 driver. Reserve the lab handset
