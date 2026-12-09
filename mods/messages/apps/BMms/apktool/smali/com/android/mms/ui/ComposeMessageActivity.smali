@@ -29822,6 +29822,9 @@
     .line 3408
     invoke-super {p0}, Landroid/app/Activity;->onStart()V
 
+    # PERF(receive refresh): only coalesce provider-driven queries while started.
+    invoke-static {p0}, Lcom/android/mms/ui/WaveReceiveRefresh;->start(Landroid/app/Activity;)V
+
     .line 3409
     invoke-static {p0}, Lcom/android/mms/MmsConfig;->isSmsEnabled(Landroid/content/Context;)Z
 
@@ -30026,6 +30029,9 @@
 
     .line 3675
     invoke-super {p0}, Landroid/app/Activity;->onStop()V
+
+    # PERF(receive refresh): only coalesce provider-driven queries while started.
+    invoke-static {p0}, Lcom/android/mms/ui/WaveReceiveRefresh;->stop(Landroid/app/Activity;)V
 
     invoke-static {p0}, Lcom/android/mms/ui/WaveHistory;->endReveal(Lcom/android/mms/ui/ComposeMessageActivity;)V
 

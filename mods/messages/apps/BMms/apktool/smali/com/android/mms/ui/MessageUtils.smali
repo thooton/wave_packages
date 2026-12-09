@@ -10236,11 +10236,8 @@
 
     move-result-object v0
 
-    const/4 v3, 0x0
-
-    const/4 v4, 0x0
-
-    invoke-virtual {v0, v1, v2, v3, v4}, Landroid/content/ContentResolver;->update(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I
+    # PERF(receive refresh): an unchanged attachment label must not invalidate the lists again.
+    invoke-static {v0, v1, v2}, Lcom/android/mms/ui/WaveReceiveRefresh;->updateAttachmentInfo(Landroid/content/ContentResolver;Landroid/net/Uri;Landroid/content/ContentValues;)V
     :try_end_0
     .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
 
