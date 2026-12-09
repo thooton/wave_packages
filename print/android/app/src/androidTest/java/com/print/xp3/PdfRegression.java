@@ -3,11 +3,19 @@ package com.print.xp3;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.pdf.PdfRenderer;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.TextView;
 import com.print.xp3.raster.Back;
 import com.print.xp3.raster.Format;
 import com.print.xp3.raster.Frame;
@@ -25,6 +33,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /** On-device regression: run on API 27, whose stock renderer skips these PDF layers. */
 public final class PdfRegression extends Instrumentation {
@@ -39,7 +48,7 @@ public final class PdfRegression extends Instrumentation {
         Bundle result = new Bundle();
         try {
             runChecks();
-            result.putString("stream", "\nPASS: stock baseline, preview, direct PDF over loopback, and raster rows\n");
+            result.putString("stream", "\nPASS: stock baseline, Preview UI, direct PDF over loopback, and raster rows\n");
             finish(Activity.RESULT_OK, result);
         } catch (Exception | AssertionError e) {
             result.putString("stream", "\nFAIL: " + Log.getStackTraceString(e));
@@ -69,13 +78,18 @@ public final class PdfRegression extends Instrumentation {
                     stock.recycle();
                 }
             }
-            checkRendered(Pages.drawNow(form, 0, 200, 280));
+            preview(context, form, plain);
             File direct;
             try (PdfDocument document = new PdfDocument(context, form)) {
-                require(document.pages() == 1, "page count");
+                require(document.pages() == 2, "page count");
                 direct = document.printFile();
                 require(!direct.equals(form), "static copy selected for direct PDF");
-                checkRendered(render(direct));
+                Bitmap bitmap = render(direct);
+                try {
+                    checkRendered(bitmap);
+                } finally {
+                    bitmap.recycle();
+                }
                 directPrint(context.getCacheDir(), document);
                 raster(document);
             }
@@ -84,6 +98,107 @@ public final class PdfRegression extends Instrumentation {
             form.delete();
             plain.delete();
         }
+    }
+
+    private void preview(Context context, File form, File plain) {
+        MainActivity activity = (MainActivity) startActivitySync(new Intent(context, MainActivity.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        int copies = preparedCopies(context);
+        try {
+            awaitUi("laid-out Home", () -> activity.top().view.isLaidOut());
+            // Open with no cached count, while Home's frame is already attached and laid out.
+            runOnMainSync(() -> activity.open(new PreviewScreen(form, null)));
+            awaitUi("first form page", () -> {
+                Bitmap image = previewBitmap(activity.top().view);
+                if (image == null) return false;
+                checkRendered(image);
+                View focus = activity.getCurrentFocus();
+                require(focus instanceof TextView && "Print".contentEquals(((TextView) focus).getText()),
+                    "Print still focused after rendering");
+                return true;
+            });
+            require(preparedCopies(context) == copies + 1, "one static copy for the open preview");
+            runOnMainSync(() -> {
+                // Flip repeatedly before any of the queued results can be displayed.
+                key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+                key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+                key(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+                key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+                key(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+            });
+            awaitUi("latest page after fast turns", () -> {
+                View preview = activity.top().view;
+                Bitmap image = previewBitmap(preview);
+                return image != null && sample(image, 95, 135) == Color.BLUE && hasText(preview, "Page 2 of 2");
+            });
+            require(preparedCopies(context) == copies + 1, "page turns reuse the static copy");
+            runOnMainSync(() -> key(activity, KeyEvent.KEYCODE_BACK));
+            awaitUi("static copy removed after Back", () -> preparedCopies(context) == copies);
+            // An ordinary PDF uses the same UI. Also exercise the already-known count path.
+            require(Pages.countNow(plain) == 1, "plain page count");
+            runOnMainSync(() -> activity.open(new PreviewScreen(plain, null)));
+            awaitUi("plain PDF after closing form", () -> {
+                Bitmap image = previewBitmap(activity.top().view);
+                if (image == null) return false;
+                band(image, 25, true, "plain page text");
+                return true;
+            });
+        } finally {
+            runOnMainSync(activity::finish);
+            waitForIdleSync();
+        }
+    }
+
+    private void awaitUi(String label, BooleanSupplier ready) {
+        long end = SystemClock.uptimeMillis() + 5000;
+        boolean[] done = {false};
+        AssertionError[] failure = {null};
+        do {
+            runOnMainSync(() -> {
+                try {
+                    done[0] = ready.getAsBoolean();
+                } catch (AssertionError e) {
+                    failure[0] = e;
+                }
+            });
+            if (failure[0] != null) throw failure[0];
+            if (done[0]) return;
+            SystemClock.sleep(25);
+        } while (SystemClock.uptimeMillis() < end);
+        throw new AssertionError("Timed out: " + label);
+    }
+
+    private static int preparedCopies(Context context) {
+        String[] copies = context.getCacheDir().list((dir, name) -> name.startsWith("flattened-"));
+        return copies == null ? 0 : copies.length;
+    }
+
+    private static void key(MainActivity activity, int code) {
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        activity.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
+    }
+
+    private static Bitmap previewBitmap(View view) {
+        if (view instanceof ImageView && ((ImageView) view).getDrawable() instanceof BitmapDrawable) {
+            return ((BitmapDrawable) ((ImageView) view).getDrawable()).getBitmap();
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                Bitmap image = previewBitmap(group.getChildAt(i));
+                if (image != null) return image;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasText(View view, String text) {
+        if (view instanceof TextView && text.contentEquals(((TextView) view).getText())) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) if (hasText(group.getChildAt(i), text)) return true;
+        }
+        return false;
     }
 
     private static Bitmap render(File file) throws IOException {
@@ -98,24 +213,24 @@ public final class PdfRegression extends Instrumentation {
 
     private static void checkRendered(Bitmap bitmap) {
         require(bitmap != null, "can render sample");
-        try {
-            band(bitmap, 25, true, "static text");
-            band(bitmap, 71, true, "widget with supplied appearance");
-            band(bitmap, 121, true, "stored AcroForm value with synthesized appearance");
-            band(bitmap, 171, true, "print-only annotation with transformed appearance");
-            require(Color.red(bitmap.getPixel(70, 179)) < 160 && bitmap.getPixel(120, 179) == Color.WHITE,
-                "annotation fits its rectangle");
-            band(bitmap, 211, false, "screen-only annotation");
-            band(bitmap, 246, false, "hidden annotation");
-        } finally {
-            bitmap.recycle();
-        }
+        band(bitmap, 25, true, "static text");
+        band(bitmap, 71, true, "widget with supplied appearance");
+        band(bitmap, 121, true, "stored AcroForm value with synthesized appearance");
+        band(bitmap, 171, true, "print-only annotation with transformed appearance");
+        require(Color.red(sample(bitmap, 70, 179)) < 160 && sample(bitmap, 120, 179) == Color.WHITE,
+            "annotation fits its rectangle");
+        band(bitmap, 211, false, "screen-only annotation");
+        band(bitmap, 246, false, "hidden annotation");
+    }
+
+    private static int sample(Bitmap image, int x, int y) {
+        return image.getPixel(x * image.getWidth() / 200, y * image.getHeight() / 280);
     }
 
     private static void band(Bitmap image, int top, boolean expected, String label) {
         int marks = 0;
         for (int y = top; y < top + 23; y++) {
-            for (int x = 16; x < 175; x++) if (Color.red(image.getPixel(x, y)) < 160) marks++;
+            for (int x = 16; x < 175; x++) if (Color.red(sample(image, x, y)) < 160) marks++;
         }
         require(expected ? marks > 15 : marks == 0, label + ": " + marks + " marked pixels");
     }
@@ -140,7 +255,9 @@ public final class PdfRegression extends Instrumentation {
             printer.pdl.add("application/pdf");
             Job.Status[] status = {null};
             File expected = document.printFile();
-            new Job(printer, new Options(), document, expected, spool, "Synthetic PDF", s -> status[0] = s).run();
+            Options options = new Options();
+            options.to = document.pages();
+            new Job(printer, options, document, expected, spool, "Synthetic PDF", s -> status[0] = s).run();
             require(status[0] != null && status[0].phase == Job.DONE, "direct PDF job sent");
             require(Arrays.equals(captured.get(5, TimeUnit.SECONDS), Files.readAllBytes(expected.toPath())),
                 "direct PDF sent prepared bytes");
@@ -166,7 +283,11 @@ public final class PdfRegression extends Instrumentation {
             }
         });
         require(y[0] == frame.height, "all strips supplied");
-        checkRendered(bitmap);
+        try {
+            checkRendered(bitmap);
+        } finally {
+            bitmap.recycle();
+        }
     }
 
     // Generic sample, not a credential. All text uses PDF's standard Helvetica:
@@ -174,7 +295,7 @@ public final class PdfRegression extends Instrumentation {
     private static void fixture(File file, boolean interactive) throws IOException {
         String[] objects = {
             "<< /Type /Catalog /Pages 2 0 R" + (interactive ? " /AcroForm 6 0 R" : "") + " >>",
-            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Pages " + (interactive ? "/Count 2 /Kids [3 0 R 14 0 R]" : "/Count 1 /Kids [3 0 R]") + " >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 280] /Resources << /Font << /Helv 5 0 R >> >>"
                 + " /Contents 4 0 R" + (interactive ? " /Annots [7 0 R 9 0 R 10 0 R 11 0 R 12 0 R]" : "") + " >>",
             stream("", "BT /Helv 15 Tf 20 240 Td (SAMPLE DOCUMENT) Tj ET\n"),
@@ -189,7 +310,9 @@ public final class PdfRegression extends Instrumentation {
             "<< /Type /Annot /Subtype /Stamp /F 0 /Rect [20 51 120 69] /AP << /N 13 0 R >> >>",
             "<< /Type /Annot /Subtype /Stamp /F 6 /Rect [20 16 120 34] /AP << /N 13 0 R >> >>",
             stream("/Type /XObject /Subtype /Form /BBox [3 7 12 57] /Matrix [0 1 -1 0 80 -2] /Resources << >>",
-                "0 0 0 rg 4 8 7 48 re f\n")
+                "0 0 0 rg 4 8 7 48 re f\n"),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 280 200] /Rotate 90 /Contents 15 0 R >>",
+            stream("", "0 0 1 rg 35 35 210 130 re f\n")
         };
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         ascii(bytes, "%PDF-1.4\n");

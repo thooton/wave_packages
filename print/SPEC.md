@@ -112,7 +112,10 @@ the sides (dimmed at the ends) and "Page 2 of 6" at the bottom; a line
 "<printer> · 1 copy · Color" (adds "2-sided" and the pages when not all;
 a second line "N pages, may take several minutes" when 50+ pages are
 to print (the range chosen, not the whole file); "No printer chosen"
-with none); and two buttons, Settings and Print.
+with none); and two buttons, Settings and Print. Preview doesn't wait for
+file-list thumbnails. It shows “Rendering page…” while the current page
+is drawn and “Can't show this page” if rendering fails. The keypad and
+Print stay available during rendering.
 
 - Focus starts on Print, so OK prints.
 - Right on Print and Left on Settings turn pages; so do Left/Right on the
@@ -293,7 +296,8 @@ Help lists the keys in brief and how printers are found.
   with missing appearances are prepared without changing the original.
   PDF-capable printers get the same static copy as the raster path when
   flattening is needed; ordinary PDFs still go straight to the printer.
-  Dynamic XFA forms are not supported.
+  Dynamic XFA forms are not supported. File thumbnails use the original
+  page as a quick visual cue; the full Preview shows the prepared layers.
 - If the printer refuses the format, the job falls back to the next way
   (PDF over IPP → PWG → URF → PCLm → PostScript → PCL; IPP → 9100 → LPD).
 - All traffic is bound to the Wi-Fi, even one without internet. No

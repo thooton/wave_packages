@@ -20,11 +20,13 @@ final class PreviewScreen extends Screen {
 
     private final File file;
     private final Store.Print from;
+    private final Pages.Preview preview;
     private Draft draft;
 
     private FrameLayout frame;
     private FrameLayout area;
     private ImageView pageView;
+    private TextView pageStatus;
     private TextView sizeChip;
     private TextView counter;
     private View left;
@@ -35,12 +37,15 @@ final class PreviewScreen extends Screen {
     private TextView slow;
     private TextView settings;
     private TextView print;
-    private int drawn = -1;
+    private int requestedPage = -1;
+    private int requestedWidth;
+    private int requestedHeight;
 
     /** `from` is a past print whose settings to start with (Recent, Print again), or null. */
     PreviewScreen(File file, Store.Print from) {
         this.file = file;
         this.from = from;
+        preview = new Pages.Preview(file);
     }
 
     @Override
@@ -50,7 +55,7 @@ final class PreviewScreen extends Screen {
         frame.setBackgroundColor(Look.WHITE);
         View loading = Parts.status(c, null, 0, "Opening…", null, null, null, 60);
         frame.addView(loading);
-        Pages.count(file, this::opened);
+        preview.count(this::opened);
         return Parts.page(c, Parts.nav(c, Library.title(file), true, null), frame);
     }
 
@@ -103,6 +108,11 @@ final class PreviewScreen extends Screen {
         pageView.setElevation(Look.dp(c, 2));
         pageView.setBackgroundColor(Look.WHITE);
         area.addView(pageView, new FrameLayout.LayoutParams(Parts.WRAP, Parts.WRAP, Gravity.CENTER));
+        pageStatus = Look.line(c, "Rendering page…", 12, Look.SEMIBOLD, Look.INK);
+        area.addView(pageStatus, new FrameLayout.LayoutParams(Parts.WRAP, Parts.WRAP, Gravity.CENTER));
+        // An async count can add this view to an already attached frame. View.post is
+        // not a layout barrier; arrange the first draw when the area has its bounds.
+        area.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> draw());
         sizeChip = Look.line(c, "", 9, Look.SEMIBOLD, Look.BLUE);
         sizeChip.setBackground(Look.rounded(Look.WHITE, 3, c));
         sizeChip.setPadding(Look.dp(c, 5), Look.dp(c, 2), Look.dp(c, 5), Look.dp(c, 2));
@@ -192,21 +202,26 @@ final class PreviewScreen extends Screen {
     }
 
     private void draw() {
-        if (drawn == draft.page) return;
-        drawn = draft.page;
-        final int page = draft.page;
-        area.post(() -> {
-            int w = area.getWidth() - Look.dp(app, 64);
-            int h = area.getHeight() - Look.dp(app, 36);
-            if (w <= 0 || h <= 0) {
-                drawn = -1;
-                return;
-            }
-            Pages.draw(file, page, w, h, bitmap -> {
-                if (draft.page != page) return;
-                pageView.setImageBitmap(bitmap);
-            });
+        int w = area.getWidth() - Look.dp(app, 64);
+        int h = area.getHeight() - Look.dp(app, 36);
+        int page = draft.page;
+        if (w <= 0 || h <= 0 || (page == requestedPage && w == requestedWidth && h == requestedHeight)) return;
+        requestedPage = page;
+        requestedWidth = w;
+        requestedHeight = h;
+        pageView.setImageDrawable(null);
+        pageStatus.setText("Rendering page…");
+        pageStatus.setVisibility(View.VISIBLE);
+        preview.draw(page, w, h, bitmap -> {
+            pageView.setImageBitmap(bitmap);
+            pageStatus.setText(bitmap == null ? "Can't show this page" : "");
+            pageStatus.setVisibility(bitmap == null ? View.VISIBLE : View.GONE);
         });
+    }
+
+    @Override
+    void closed() {
+        preview.close();
     }
 
     private void turn(int by) {
