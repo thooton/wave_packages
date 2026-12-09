@@ -9,8 +9,8 @@ android {
 
     defaultConfig {
         applicationId "com.print.xp3"
-        versionCode 11
-        versionName "0.3.6"
+        versionCode 12
+        versionName "0.3.7"
         testInstrumentationRunner "com.print.xp3.PdfRegression"
     }
 }

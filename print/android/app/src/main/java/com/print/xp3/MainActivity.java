@@ -74,6 +74,12 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override
+    protected void onDestroy() {
+        for (Screen screen : stack) screen.closed();
+        super.onDestroy();
+    }
+
     /** A PDF opened from another app, or a job's notification. */
     private void handle(Intent intent) {
         if (intent == null) return;

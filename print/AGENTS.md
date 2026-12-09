@@ -75,7 +75,9 @@ with a button.
   direct PDF job sends the prepared PDF too. The source is never modified.
 - `PdfDocument` draws a page for the printer through `PdfRenderer` in strips
   of 128 rows, fitted to the paper, turned a quarter when the shapes differ.
-  `Pages` reads counts and draws thumbnails and the preview on one worker.
+  `Pages` draws quick thumbnails on one worker and prepares and draws Preview
+  on a separate worker. Preview starts after layout and keeps its own scoped
+  print-ready copy until the screen closes, reusing it across page turns.
 - `Queue` holds the jobs (main thread); `PrintService` runs them one at a
   time in the foreground, with a wake and Wi-Fi lock, a progress
   notification, and a vibration when a printer takes a job (Settings).
@@ -113,7 +115,9 @@ with a button.
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :print:core:selfTest :print:app:assembleRelease
 ```
 
-For PDF layer changes, run the synthetic PDF regression on an API 27 device:
+For PDF layer or preview changes, run the on-device regression on API 27. It
+checks the actual Preview screen (including the async first draw and page turns)
+as well as form layers, direct PDF bytes, and raster output:
 
 ```bash
 ./gradlew :print:app:assembleDebug :print:app:assembleDebugAndroidTest
