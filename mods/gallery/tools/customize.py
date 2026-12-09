@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the Magisk install guard from the Wave compatibility metadata."""
-import json
-import shlex
+"""Embed the pinned stock APK checksum in the Magisk install guard."""
+import re
 import sys
 from pathlib import Path
 
-metadata = json.loads(Path(sys.argv[1]).read_text())
-(fingerprint,) = metadata['requires']['firmware']
-print(f'''[ "$(getprop ro.build.fingerprint)" = {shlex.quote(fingerprint)} ] || \\
-    abort "! Gallery Improved requires the supported XP3800 firmware"
-set_perm_recursive "$MODPATH/system" 0 0 0755 0644 u:object_r:system_file:s0
-set_perm "$MODPATH/service.sh" 0 0 0755''')
+pin = Path(sys.argv[1]).read_text()
+match = re.fullmatch(r'([0-9a-f]{64})  BorqsGallery\.apk\n?', pin)
+if not match:
+    sys.exit('Invalid stock Gallery checksum file')
+template = Path(__file__).resolve().parents[1] / 'module/customize.sh'
+print(template.read_text().replace('@STOCK_SHA256@', match[1]), end='')
