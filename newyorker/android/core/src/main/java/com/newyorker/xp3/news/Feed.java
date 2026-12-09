@@ -18,9 +18,9 @@ import java.util.Set;
  * starts a section and every story card after it belongs to it, until the
  * next title. A card is an element whose class is "smart-item" (the front
  * page) or "summary-item" (the issue and the section fronts); inside it the
- * headline, dek, rubric and byline each carry a class of their own. Cards
- * that lead to something other than an article, and a story already shown
- * higher up, are left out, and so is a section left with no stories.
+ * headline, dek, rubric and byline each carry a class of their own. The
+ * homepage spotlight is a self-contained section with a custom lead above
+ * its regular cards. Non-articles, duplicates and empty sections are left out.
  */
 public final class Feed {
 
@@ -51,36 +51,65 @@ public final class Feed {
     /** Pictures are asked for at `imageWidth` pixels. */
     public static Feed parse(String html, int imageWidth) {
         Node root = Html.parse(html);
-        final List<Section> sections = new ArrayList<Section>();
-        final Set<String> seen = new HashSet<String>();
-        final String[] current = {""};
-        final List<Story>[] stories = newList();
-        final String[] issue = {null};
-        final int width = imageWidth;
-        root.all(node -> {
-            if (isSectionTitle(node)) {
-                end(sections, current[0], stories[0]);
-                current[0] = node.text();
-                stories[0] = new ArrayList<Story>();
-                return true;
+        List<Section> sections = new ArrayList<Section>();
+        Set<String> seen = new HashSet<String>();
+        String current = "";
+        List<Story> stories = new ArrayList<Story>();
+        for (Node node : root.all(n -> isSectionTitle(n) || isCard(n) || isSpotlight(n))) {
+            if (isSpotlight(node)) {
+                end(sections, current, stories);
+                readSpotlight(node, imageWidth, sections, seen);
+                current = "";
+                stories = new ArrayList<Story>();
+            } else if (isSectionTitle(node)) {
+                end(sections, current, stories);
+                current = node.text();
+                stories = new ArrayList<Story>();
+            } else {
+                add(stories, seen, story(node, imageWidth));
             }
-            if (node.hasClass("smart-item") || node.hasClass("summary-item")) {
-                Story story = story(node, width);
-                if (story != null && seen.add(story.url)) {
-                    stories[0].add(story);
-                    if (issue[0] == null) issue[0] = Site.issueDate(story.url);
-                }
-                return true;
+        }
+        end(sections, current, stories);
+        for (Section section : sections) {
+            for (Story story : section.stories) {
+                String issue = Site.issueDate(story.url);
+                if (issue != null) return new Feed(issue, sections);
             }
-            return false;
-        });
-        end(sections, current[0], stories[0]);
-        return new Feed(issue[0], sections);
+        }
+        return new Feed("", sections);
     }
 
-    @SuppressWarnings("unchecked")
-    private static List<Story>[] newList() {
-        return new List[] {new ArrayList<Story>()};
+    private static boolean isCard(Node node) {
+        return node.hasClass("smart-item") || node.hasClass("summary-item");
+    }
+
+    private static boolean isSpotlight(Node node) {
+        return node.is("section") && node.classStartsWith("SpotlightSummaryGrid-");
+    }
+
+    private static void readSpotlight(Node spotlight, int imageWidth, List<Section> sections, Set<String> seen) {
+        Node title = spotlight.first(Feed::isSectionTitle);
+        List<Story> stories = new ArrayList<Story>();
+        add(stories, seen, spotlightFeature(spotlight, imageWidth));
+        for (Node card : spotlight.all(Feed::isCard)) add(stories, seen, story(card, imageWidth));
+        end(sections, title == null ? "" : title.text(), stories);
+    }
+
+    private static Story spotlightFeature(Node spotlight, int imageWidth) {
+        Node cover = spotlight.first(n -> n.classStartsWith("SpotlightMainFeatureCover-"));
+        if (cover == null) return null;
+        Node hed = cover.first(n -> n.attr("data-testid").equals("SpotlightMainFeatureHeader"));
+        Node link = hed == null ? null : hed.first(n -> n.is("a"));
+        if (link == null) return null;
+        String url = Site.article(link.attr("href"));
+        String headline = hed.text();
+        if (url == null || headline.isEmpty()) return null;
+        Node excerpt = spotlight.first(n -> n.attr("data-testid").equals("SpotlightMainFeatureContent"));
+        return new Story(url, "", headline, excerpt == null ? "" : excerpt.text(), byline(cover), image(cover, imageWidth));
+    }
+
+    private static void add(List<Story> stories, Set<String> seen, Story story) {
+        if (story != null && seen.add(story.url)) stories.add(story);
     }
 
     private static void end(List<Section> sections, String title, List<Story> stories) {
@@ -103,9 +132,13 @@ public final class Feed {
         if (headline.isEmpty()) return null;
         Node dek = card.first(node -> node.classEndsWith("__dek"));
         Node rubric = card.first(node -> node.hasClass("rubric__name"));
-        Node image = card.first(node -> node.is("img") && Site.picture(node.attr("src"), imageWidth) != null);
         return new Story(url, rubric == null ? "" : rubric.text(), headline, dek == null ? "" : dek.text(),
-            byline(card), image == null ? "" : Site.picture(image.attr("src"), imageWidth));
+            byline(card), image(card, imageWidth));
+    }
+
+    private static String image(Node card, int imageWidth) {
+        Node image = card.first(node -> node.is("img") && Site.picture(node.attr("src"), imageWidth) != null);
+        return image == null ? "" : Site.picture(image.attr("src"), imageWidth);
     }
 
     /**

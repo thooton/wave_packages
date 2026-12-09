@@ -21,6 +21,7 @@ final class NewsTests {
         check.run("html", () -> html(check));
         check.run("site", () -> site(check));
         check.run("feed", () -> feed(check));
+        check.run("fiction spotlight", () -> spotlight(check));
         check.run("article", () -> article(check));
         check.run("saved", () -> saved(check));
     }
@@ -97,6 +98,54 @@ final class NewsTests {
         Feed back = Feed.fromJson(feed.toJson());
         check.same("round trip", second.byline, back.sections.get(1).stories.get(0).byline);
         check.same("round trip title", feed.title, back.title);
+    }
+
+    private static final String FEATURE_DUPLICATE =
+        "<div class=\"summary-item\"><a class=\"summary-item__hed-link\" href=\"/magazine/2026/10/26/fiction-story#top\">Same Story</a></div>";
+
+    private static final String SPOTLIGHT =
+        "<section class=\"SpotlightSummaryGrid-test\"><div class=\"SpotlightMainFeatureCover-test\">"
+        + "<h2 class=\"SectionTitleHed-test\">Fiction</h2>"
+        + "<h2 data-testid=\"SpotlightMainFeatureHeader\"><a href=\"/magazine/2026/10/26/fiction-story?utm=cover\">"
+        + "The <em>Lantern</em></a></h2>"
+        + "<a href=\"/magazine/2026/10/26/fiction-story\"><img src=\"https://media.newyorker.com/photos/4/master/w_1024%2Cc_limit/d.jpg\"></a>"
+        + "<button>Listen</button><span class=\"byline__name\">By Pat Author</span></div>"
+        + "<p data-testid=\"SpotlightMainFeatureContent\">An excerpt from the story.</p>"
+        + "<a href=\"/magazine/2026/10/26/fiction-story\">Continue reading</a>"
+        + "<div data-testid=\"SpotlightRelatedItems\">"
+        + "<div class=\"summary-item\"><h3 data-testid=\"SummaryItemHed\"><a href=\"/books/this-week-in-fiction/interview\">The Interview</a></h3></div>"
+        + "<div class=\"summary-item\"><a class=\"summary-item__hed-link\" href=\"/podcast/the-writers-voice/the-lantern\">The Author Reads</a></div>"
+        + FEATURE_DUPLICATE + "</div></section>";
+
+    private static void spotlight(Check check) {
+        String next = "<h2 class=\"smart-container__header__hed\">The Lede</h2>"
+            + "<div class=\"smart-item\"><a class=\"smart-item__hed-link\" href=\"/news/the-lede/next\">Next story</a></div>";
+        String first = "<h2 class=\"smart-container__header__hed\">Today’s Mix</h2>"
+            + "<div class=\"smart-item\"><a class=\"smart-item__hed-link\" href=\"/news/the-lede/first\">First story</a></div>";
+        Feed feed = Feed.parse(first + SPOTLIGHT + next + FEATURE_DUPLICATE, 320);
+        check.same("spotlight between ordinary sections", 3, feed.sections.size());
+        check.same("previous section stays separate", "Today’s Mix", feed.sections.get(0).title);
+        Feed.Section fiction = feed.sections.get(1);
+        check.same("spotlight section name", "Fiction", fiction.title);
+        check.same("feature and related article only", 2, fiction.stories.size());
+        Story feature = fiction.stories.get(0);
+        check.same("headline", "The Lantern", feature.hed);
+        check.same("article link", "https://www.newyorker.com/magazine/2026/10/26/fiction-story", feature.url);
+        check.same("byline", "By Pat Author", feature.byline);
+        check.same("excerpt", "An excerpt from the story.", feature.dek);
+        check.same("cover", "https://media.newyorker.com/photos/4/master/w_320%2Cc_limit/d.jpg", feature.image);
+        check.same("related story", "The Interview", fiction.stories.get(1).hed);
+        check.same("next section stays separate", "The Lede", feed.sections.get(2).title);
+        check.same("duplicate not repeated in later sections", 1, feed.sections.get(2).stories.size());
+
+        String onlyPodcast = SPOTLIGHT.replace(FEATURE_DUPLICATE, "")
+            .replace("/books/this-week-in-fiction/interview", "/podcast/fiction/interview");
+        Feed leadOnly = Feed.parse(onlyPodcast, 320);
+        check.same("Fiction survives without any ordinary article cards", "Fiction", leadOnly.sections.get(0).title);
+        check.same("sole story is the feature", "The Lantern", leadOnly.sections.get(0).stories.get(0).hed);
+        check.same("all audio excluded", 1, leadOnly.sections.get(0).stories.size());
+        String invalidFeature = onlyPodcast.replace("/magazine/2026/10/26/fiction-story", "/podcast/fiction/the-lantern");
+        check.ok("no section left if everything is audio", Feed.parse(invalidFeature, 320).isEmpty());
     }
 
     private static final String PAGE =
