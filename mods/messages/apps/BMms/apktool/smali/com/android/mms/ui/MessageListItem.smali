@@ -6374,8 +6374,7 @@
     .line 927
     iget-object v0, p0, Lcom/android/mms/ui/MessageListItem;->mBodyTextView:Landroid/widget/TextView;
 
-    # PERF(long message): copy the whole body, not the preview a long message shows.
-    invoke-static {v0}, Lcom/android/mms/ui/WaveLongMessage;->fullText(Landroid/widget/TextView;)Ljava/lang/CharSequence;
+    invoke-virtual {v0}, Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;
 
     move-result-object v0
 
@@ -8071,16 +8070,6 @@
     .locals 9
 
     .prologue
-    # PERF(long message): selecting a previewed long body opens the full-text reader.
-    invoke-static {p0}, Lcom/android/mms/ui/WaveLongMessage;->onItemClick(Lcom/android/mms/ui/MessageListItem;)Z
-
-    move-result v0
-
-    if-eqz v0, :wave_long_message_click
-
-    return-void
-
-    :wave_long_message_click
     const/4 v8, 0x0
 
     const/4 v7, 0x1

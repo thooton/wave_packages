@@ -525,8 +525,7 @@ public final class WaveMessageUi {
             WaveIMessageDb.Info info = mi.mMessageUri != null
                     ? WaveIMessageDb.get(ctx).infoForUri(mi.mMessageUri) : null;
 
-            // A long body's TextView shows a preview (WaveLongMessage); parse the whole text.
-            CharSequence rawCs = bodyTv != null ? WaveLongMessage.fullText(bodyTv) : null;
+            CharSequence rawCs = bodyTv != null ? bodyTv.getText() : null;
             String rawBody = rawCs == null ? ""
                     : (rawCs instanceof String ? (String) rawCs : rawCs.toString());
 
@@ -754,7 +753,7 @@ public final class WaveMessageUi {
      * (int) pref_key_zoom_message (default 14sp). Applied here too so rebinds that run outside
      * bind() (async media / PDU callbacks) end up identical.
      */
-    static int bodyTextSp(Context ctx) {
+    private static int bodyTextSp(Context ctx) {
         int cached = sCachedBodySp;
         if (cached > 0) return cached;
         try {
@@ -2248,10 +2247,6 @@ public final class WaveMessageUi {
         return t.contains("couldn't download") || t.startsWith("[File:")
                 || t.startsWith("[Photo") || t.startsWith("[Video")
                 || t.startsWith("[Audio") || t.startsWith("[Voice");
-    }
-
-    static int accentColor() {
-        return activeAccentColor();
     }
 
     private static int activeAccentColor() {

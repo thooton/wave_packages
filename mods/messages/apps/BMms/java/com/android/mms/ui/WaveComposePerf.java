@@ -8,6 +8,8 @@ import android.os.SystemClock;
 import android.provider.Telephony;
 import android.telephony.PhoneNumberUtils;
 import android.text.Spannable;
+import android.text.Spanned;
+import android.text.SpannedString;
 import android.text.TextUtils;
 import android.text.style.URLSpan;
 import android.text.util.Linkify;
@@ -150,7 +152,12 @@ public final class WaveComposePerf {
             if (li.getFactory() != null || li.getFactory2() != null) return base;
             li.setFactory2(new LayoutInflater.Factory2() {
                 @Override public View onCreateView(View parent, String name, Context c, AttributeSet a) {
-                    return "TextView".equals(name) ? new RowTextView(c, a) : null;
+                    if ("TextView".equals(name)) return new RowTextView(c, a);
+                    // PERF(long message): the bubble of a very tall message is drawn in slices.
+                    if ("LinearLayout".equals(name) && WaveTallBubble.isBlock(c, a)) {
+                        return new WaveTallBubble.Block(c, a);
+                    }
+                    return null;
                 }
                 @Override public View onCreateView(String name, Context c, AttributeSet a) {
                     return onCreateView(null, name, c, a);
@@ -163,6 +170,60 @@ public final class WaveComposePerf {
         }
     }
 
+    /**
+     * The links autoLink would add to text: effective Linkify mask (stock web/e-mail/phone, skipped
+     * when the text can't contain them) plus {@link Linkify#MAP_ADDRESSES} when our street matcher
+     * should run. Single-pass ASCII character scan: skips Linkify & PhoneNumberUtil on normal prose
+     * (including sentences ending with '.' or times like "3:45"!).
+     */
+    static int linkMask(CharSequence text, int baseLinkMask, boolean linkStreets) {
+        boolean hasUrlHint = false;
+        boolean hasAt = false;
+        boolean hasNonAscii = false;
+        int digits = 0;
+        int len = text.length();
+        for (int i = 0; i < len; i++) {
+            char ch = text.charAt(i);
+            if (ch >= 0x80) {
+                hasNonAscii = true;
+                break;
+            }
+            if (ch >= '0' && ch <= '9') {
+                digits++;
+            } else if (ch == '.') {
+                if (i + 1 < len) {
+                    char nx = text.charAt(i + 1);
+                    if ((nx >= 'a' && nx <= 'z') || (nx >= 'A' && nx <= 'Z')) {
+                        hasUrlHint = true;
+                    }
+                }
+            } else if (ch == ':') {
+                if (i + 1 < len && text.charAt(i + 1) == '/') {
+                    hasUrlHint = true;
+                }
+            } else if (ch == '@') {
+                if (i > 0 && i + 1 < len) {
+                    hasAt = true;
+                }
+            }
+        }
+
+        int effectiveMask = 0;
+        if ((baseLinkMask & Linkify.WEB_URLS) != 0 && (hasUrlHint || hasNonAscii)) {
+            effectiveMask |= Linkify.WEB_URLS;
+        }
+        if ((baseLinkMask & Linkify.EMAIL_ADDRESSES) != 0 && hasAt && (hasUrlHint || hasNonAscii)) {
+            effectiveMask |= Linkify.EMAIL_ADDRESSES;
+        }
+        if ((baseLinkMask & Linkify.PHONE_NUMBERS) != 0 && (digits >= 5 || hasNonAscii)) {
+            effectiveMask |= Linkify.PHONE_NUMBERS;
+        }
+        if (linkStreets && (digits > 0 || hasNonAscii)) {
+            effectiveMask |= Linkify.MAP_ADDRESSES;
+        }
+        return effectiveMask;
+    }
+
     /** Replaces the framework's WebView-backed street detection and skips Linkify on plain text. */
     public static class RowTextView extends TextView {
         // TextView.<init> calls setText() before subclass field initializers run, so these fields
@@ -171,15 +232,14 @@ public final class WaveComposePerf {
         private boolean textReady;
         private int baseLinkMask;
         private boolean linkStreets;
-        /** The whole body while a long message shows its preview (WaveLongMessage), else null. */
-        private CharSequence waveFull;
+        /** PERF(long message): the body shown when it is exceptionally long (WaveLongBody), else null. */
+        private String longKey;
+        private CharSequence longSource;
+        private int longMask;
+        private WaveLongBody.Window window;
 
         public RowTextView(Context c, AttributeSet a) {
             super(c, a);
-        }
-
-        CharSequence waveFullText() {
-            return waveFull;
         }
 
         @Override
@@ -193,19 +253,17 @@ public final class WaveComposePerf {
                 baseLinkMask = mask;
                 maskLoaded = true;
             }
-            // PERF(long message): lay out, link and draw only a preview of an exceptionally long
-            // body; a bubble taller than the GPU texture limit lost its background and lagged.
-            CharSequence preview = textReady && WaveLongMessage.isBodyView(getId())
-                    ? WaveLongMessage.preview(getContext(), text) : null;
-            waveFull = preview != null ? text : null;
-            if (preview != null) {
-                if (getAutoLinkMask() != 0) setAutoLinkMask(0);
-                super.setText(preview, type);
-                return;
-            }
             // Never short-circuit before the first super.setText(): TextView.<init> starts with
             // mText="" and mTransformed=null, so skipping super.setText("", NORMAL) leaves
             // mTransformed null and crashes BoringLayout.isBoring() in onMeasure().
+            if (textReady && type == BufferType.NORMAL && WaveLongBody.isBodyView(getId())
+                    && WaveLongBody.isLong(text) && getMovementMethod() == null && !getLinksClickable()
+                    && !isTextSelectable() && getFilters().length == 0) {
+                setLongText(text, type);
+                return;
+            }
+            longKey = null;
+            longSource = null;
             if (textReady && text instanceof String && type == BufferType.NORMAL && text.equals(getText())) {
                 return;
             }
@@ -216,54 +274,13 @@ public final class WaveComposePerf {
                 return;
             }
 
-            // Single-pass ASCII character scan: skip Linkify & PhoneNumberUtil on normal prose
-            // (including sentences ending with '.' or times like "3:45"!).
-            boolean hasUrlHint = false;
-            boolean hasAt = false;
-            boolean hasNonAscii = false;
-            int digits = 0;
-            int len = text.length();
-            for (int i = 0; i < len; i++) {
-                char ch = text.charAt(i);
-                if (ch >= 0x80) {
-                    hasNonAscii = true;
-                    break;
-                }
-                if (ch >= '0' && ch <= '9') {
-                    digits++;
-                } else if (ch == '.') {
-                    if (i + 1 < len) {
-                        char nx = text.charAt(i + 1);
-                        if ((nx >= 'a' && nx <= 'z') || (nx >= 'A' && nx <= 'Z')) {
-                            hasUrlHint = true;
-                        }
-                    }
-                } else if (ch == ':') {
-                    if (i + 1 < len && text.charAt(i + 1) == '/') {
-                        hasUrlHint = true;
-                    }
-                } else if (ch == '@') {
-                    if (i > 0 && i + 1 < len) {
-                        hasAt = true;
-                    }
-                }
-            }
-
-            int effectiveMask = 0;
-            if ((baseLinkMask & Linkify.WEB_URLS) != 0 && (hasUrlHint || hasNonAscii)) {
-                effectiveMask |= Linkify.WEB_URLS;
-            }
-            if ((baseLinkMask & Linkify.EMAIL_ADDRESSES) != 0 && hasAt && (hasUrlHint || hasNonAscii)) {
-                effectiveMask |= Linkify.EMAIL_ADDRESSES;
-            }
-            if ((baseLinkMask & Linkify.PHONE_NUMBERS) != 0 && (digits >= 5 || hasNonAscii)) {
-                effectiveMask |= Linkify.PHONE_NUMBERS;
-            }
+            int mask = linkMask(text, baseLinkMask, linkStreets);
+            int effectiveMask = mask & ~Linkify.MAP_ADDRESSES;
             if (getAutoLinkMask() != effectiveMask) {
                 setAutoLinkMask(effectiveMask);
             }
 
-            Matcher addresses = (linkStreets && (digits > 0 || hasNonAscii))
+            Matcher addresses = (mask & Linkify.MAP_ADDRESSES) != 0
                     ? WaveStreetAddress.matches(text) : null;
             if (addresses == null || !addresses.find()) {
                 super.setText(text, type);
@@ -287,6 +304,55 @@ public final class WaveComposePerf {
             if (linked && getLinksClickable() && !isTextSelectable()) {
                 setMovementMethod(LinkMovementMethod.getInstance());
             }
+        }
+
+        /** Keep the existing text/layout on identical rebinds, including its original styling. */
+        private void setLongText(CharSequence text, BufferType type) {
+            String key = text.toString();
+            CharSequence source = text instanceof Spanned ? SpannedString.valueOf(text) : key;
+            if (source.equals(longSource)) return;
+            int mask = linkMask(source, baseLinkMask, linkStreets);
+            if (getAutoLinkMask() != 0) setAutoLinkMask(0);
+            WaveLongBody.Links links = mask == 0 ? null : WaveLongBody.cachedLinks(key, mask);
+            longKey = key;
+            longSource = source;
+            longMask = mask;
+            super.setText(WaveLongBody.shown(source, mask, links), type);
+            if (mask != 0 && links == null) WaveLongBody.findLinks(this, key, mask);
+        }
+
+        /** Main thread: install links only if the recycled view still shows this body. */
+        void onLinks(String key, int mask, WaveLongBody.Links links) {
+            if (mask == longMask && key.equals(longKey) && links.count() > 0) {
+                super.setText(WaveLongBody.shown(longSource, mask, links), BufferType.NORMAL);
+            }
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (longKey != null) {
+                widthMeasureSpec = WaveLongBody.exactWidth(this, widthMeasureSpec, getSuggestedMinimumWidth());
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            if (window == null && getHeight() > WaveLongBody.TALL_PX && WaveLongBody.isBodyView(getId())) {
+                window = new WaveLongBody.Window(this);
+            }
+            boolean clipped = window != null && window.clip(canvas);
+            try {
+                super.onDraw(canvas);
+            } finally {
+                if (clipped) window.restore(canvas);
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (window != null) window.detach();
+            super.onDetachedFromWindow();
         }
     }
 
