@@ -31,9 +31,16 @@ public final class Article {
     public final String image;
     public final String caption;
     public final List<Block> blocks;
+    /** The original browser article has effects the native reading version does not run. */
+    public final boolean interactive;
 
     public Article(String url, String rubric, String hed, String dek, String byline, String date,
                    String image, String caption, List<Block> blocks) {
+        this(url, rubric, hed, dek, byline, date, image, caption, blocks, false);
+    }
+
+    Article(String url, String rubric, String hed, String dek, String byline, String date,
+            String image, String caption, List<Block> blocks, boolean interactive) {
         this.url = url;
         this.rubric = Story.orEmpty(rubric);
         this.hed = Story.orEmpty(hed);
@@ -43,6 +50,7 @@ public final class Article {
         this.image = Story.orEmpty(image);
         this.caption = Story.orEmpty(caption);
         this.blocks = blocks;
+        this.interactive = interactive;
     }
 
     /** The card a list shows for it, as in Saved. */
@@ -77,7 +85,7 @@ public final class Article {
         Node bylines = scope.first(node -> node.attr("data-testid").equals("BylinesWrapper"));
         Node date = scope.first(node -> node.attr("data-testid").equals("ContentHeaderPublishDate"));
         Node lead = scope.first(node -> node.attr("data-testid").equals("ContentHeaderLeadAsset"));
-        Node leadImage = lead == null ? null : picture(lead, imageWidth);
+        String leadImage = lead == null ? null : ArticleImages.url(lead, imageWidth);
         String caption = header == null || lead == null ? "" : caption(header);
 
         List<Block> blocks = new ArrayList<Block>();
@@ -87,16 +95,12 @@ public final class Article {
         return new Article(url, rubric == null ? "" : rubric.text(), hed == null ? "" : hed.text(),
             dek == null ? "" : dek.text(), bylines == null ? "" : Feed.byline(bylines),
             date == null ? "" : date.text(),
-            leadImage == null ? "" : Site.picture(leadImage.attr("src"), imageWidth), caption, blocks);
+            leadImage, caption, blocks);
     }
 
     private static Node enclosing(Node node, String tag) {
         for (Node at = node.parent(); at != null; at = at.parent()) if (at.is(tag)) return at;
         return null;
-    }
-
-    static Node picture(Node within, int imageWidth) {
-        return within.first(node -> node.is("img") && Site.picture(node.attr("src"), imageWidth) != null);
     }
 
     /** A picture's caption and credit, as one line: "Caption. Photograph by X". */
@@ -114,7 +118,7 @@ public final class Article {
         List<Object> list = new ArrayList<Object>();
         for (Block block : blocks) list.add(block.toJson());
         return Json.write(Json.map("url", url, "rubric", rubric, "hed", hed, "dek", dek, "byline", byline,
-            "date", date, "image", image, "caption", caption, "blocks", list));
+            "date", date, "image", image, "caption", caption, "blocks", list, "interactive", interactive));
     }
 
     public static Article fromJson(String text) {
@@ -123,6 +127,6 @@ public final class Article {
         for (Object each : Json.children(json, "blocks")) blocks.add(Block.fromJson(Json.object(each)));
         return new Article(Json.string(json, "url"), Json.text(json, "rubric"), Json.text(json, "hed"),
             Json.text(json, "dek"), Json.text(json, "byline"), Json.text(json, "date"),
-            Json.text(json, "image"), Json.text(json, "caption"), blocks);
+            Json.text(json, "image"), Json.text(json, "caption"), blocks, Json.flag(json, "interactive"));
     }
 }

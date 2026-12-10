@@ -67,14 +67,9 @@ final class Blocks {
                 into.add(new Block(Block.BREAK, new ArrayList<Block.Run>(), false, "", ""));
             }
         } else if (tag.equals("figure") || isPicture(node)) {
-            Node img = Article.picture(node, imageWidth);
-            if (img != null) {
-                into.add(new Block(Block.PICTURE, new ArrayList<Block.Run>(), false,
-                    Site.picture(img.attr("src"), imageWidth), Article.caption(node)));
-            }
-        } else if (tag.equals("img")) {
-            String src = Site.picture(node.attr("src"), imageWidth);
-            if (src != null) into.add(new Block(Block.PICTURE, new ArrayList<Block.Run>(), false, src, ""));
+            picture(node, imageWidth, Article.caption(node), into);
+        } else if (isImage(node)) {
+            picture(node, imageWidth, "", into);
         } else if (tag.equals("table") || tag.equals("aside") || tag.equals("nav") || tag.equals("footer")) {
             // Tables of figures and asides read poorly at 240 pixels, and are rare.
         } else {
@@ -82,10 +77,18 @@ final class Blocks {
         }
     }
 
+    private static void picture(Node node, int imageWidth, String caption, List<Block> into) {
+        String src = ArticleImages.url(node, imageWidth);
+        if (src != null) into.add(new Block(Block.PICTURE, new ArrayList<Block.Run>(), false, src, caption));
+    }
+
+    private static boolean isImage(Node node) {
+        return node.is("img") || node.is("picture");
+    }
+
     private static boolean isPicture(Node node) {
-        return node.classContains("asset-embed") && node.first(each -> each.is("img")) != null
-            && !node.classContains("asset-embed__caption")
-            || node.classContains("responsive-cartoon") && node.first(each -> each.is("img")) != null;
+        return (node.hasClass("asset-embed") || node.hasClass("responsive-cartoon"))
+            && node.first(Blocks::isImage) != null;
     }
 
     private static boolean skipped(Node node) {
@@ -95,8 +98,10 @@ final class Blocks {
 
     private static boolean isInline(Node node) {
         switch (node.tag) {
-            case "a": case "abbr": case "b": case "cite": case "code": case "em": case "i":
-            case "q": case "s": case "small": case "span": case "strong": case "sub": case "sup":
+            case "a": case "span":
+                return node.first(Blocks::isImage) == null;
+            case "abbr": case "b": case "cite": case "code": case "em": case "i":
+            case "q": case "s": case "small": case "strong": case "sub": case "sup":
             case "u": case "time": case "mark": case "br":
                 return true;
             default:

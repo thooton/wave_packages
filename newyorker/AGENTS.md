@@ -33,11 +33,16 @@ every article whole for clients that run no script:
   quotes, list items, pictures and breaks, dropping promotions by class
   prefix. Illustrated panels count as a body even without prose. In the
   interactive slideshow layout (`main#int-app`), `InteractiveArticle` reads
-  the known prose components and skips duplicated visual layers. Note that
+  slide stills and captions, slide commentary, and collages as accessibility
+  text followed by unique CDN stills. It skips duplicated animated layers and
+  related cards. The reader never executes the site's scripts; an article's
+  menu can hand the original page to a browser when one is installed. Note that
   the site classes every body paragraph `paywall`: that is not a sign to
   skip it.
-- **Pictures** come from media.newyorker.com, which resizes on request:
-  `Site.picture` rewrites the `w_1600` in an address to the width wanted.
+- **Pictures** come from media.newyorker.com, which resizes on request.
+  `ArticleImages` reads the phone-compatible `<picture>` sources, responsive
+  and lazy image attributes, then the ordinary `src`. `Site.picture` sets
+  the requested rendition width, including when the URL is a bare master.
 
 The class names with hashed suffixes (`SummaryItemHed-chBZ...`) change with
 the site's builds; match the stable BEM names and data-testids, by prefix
