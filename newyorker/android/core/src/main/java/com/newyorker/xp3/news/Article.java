@@ -31,9 +31,16 @@ public final class Article {
     public final String image;
     public final String caption;
     public final List<Block> blocks;
+    /** The original browser article has effects the native reading version does not run. */
+    public final boolean interactive;
 
     public Article(String url, String rubric, String hed, String dek, String byline, String date,
                    String image, String caption, List<Block> blocks) {
+        this(url, rubric, hed, dek, byline, date, image, caption, blocks, false);
+    }
+
+    Article(String url, String rubric, String hed, String dek, String byline, String date,
+            String image, String caption, List<Block> blocks, boolean interactive) {
         this.url = url;
         this.rubric = Story.orEmpty(rubric);
         this.hed = Story.orEmpty(hed);
@@ -43,6 +50,7 @@ public final class Article {
         this.image = Story.orEmpty(image);
         this.caption = Story.orEmpty(caption);
         this.blocks = blocks;
+        this.interactive = interactive;
     }
 
     /** The card a list shows for it, as in Saved. */
@@ -110,7 +118,7 @@ public final class Article {
         List<Object> list = new ArrayList<Object>();
         for (Block block : blocks) list.add(block.toJson());
         return Json.write(Json.map("url", url, "rubric", rubric, "hed", hed, "dek", dek, "byline", byline,
-            "date", date, "image", image, "caption", caption, "blocks", list));
+            "date", date, "image", image, "caption", caption, "blocks", list, "interactive", interactive));
     }
 
     public static Article fromJson(String text) {
@@ -119,6 +127,6 @@ public final class Article {
         for (Object each : Json.children(json, "blocks")) blocks.add(Block.fromJson(Json.object(each)));
         return new Article(Json.string(json, "url"), Json.text(json, "rubric"), Json.text(json, "hed"),
             Json.text(json, "dek"), Json.text(json, "byline"), Json.text(json, "date"),
-            Json.text(json, "image"), Json.text(json, "caption"), blocks);
+            Json.text(json, "image"), Json.text(json, "caption"), blocks, Json.flag(json, "interactive"));
     }
 }

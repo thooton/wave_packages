@@ -256,15 +256,33 @@ final class NewsTests {
             + "<div data-component='header.text.accreditation.dek'>An exhibition revisited.</div>"
             + "<div data-component='header.text.accreditation.byline._root'>By <a>A Writer</a></div>"
             + "<time data-component='header.text.accreditation.timestamp'>December 9, 2026</time></div>";
-        String body = "<div data-component='callout.slideshow.desktop.continuous.text'><div>Opening <em>paragraph</em>.</div></div>"
-            + "<div data-component='callout.slideshow.caption._root'>Decorative caption</div>"
+        String id = "1234567890abcdef12345678";
+        String cover = "https://media.newyorker.com/photos/" + id + "/master";
+        String lead = "<div data-component='callout.slideshow.desktop.slide._root' data-slideshow-slide='header:1'>"
+            + "<picture><source media='(min-width: 768px)' srcset='" + cover + "/w_120,c_limit/desktop.jpg 120w'>"
+            + "<source media='(max-width: 767px)' srcset='" + cover + "/w_120,c_limit/mobile.jpg 120w, "
+            + cover + "/w_640,c_limit/mobile.jpg 640w'><img data-component='callout.image.slideshow' src='" + cover + "'></picture></div>";
+        String auto = "<div data-component='callout.slideshow.desktop.slide._root' data-slideshow-slide='autoplay:2'>"
+            + "<img data-component='callout.image.slideshow' src='https://media.newyorker.com/animation-frame.jpg'></div>";
+        String continuous = "<div data-component='callout.slideshow.desktop.continuous.text'><div>Opening <em>paragraph</em>.</div></div>";
+        String slide = "<img data-component='callout.image.slideshow' src='https://media.newyorker.com/slides/w_640,c_limit/still.jpg'>"
+            + "<div data-component='callout.slideshow.caption._root'>A caption. Photo by B.</div>";
+        String body = "<div data-component='callout.slideshow._root'>" + lead + auto + continuous + header + "</div>"
             + "<div data-component='callout.collage._root'><div aria-hidden='true'>Overlay copy</div>"
             + "<div data-component='callout.collage.srOnly'><div>Collage text.</div></div>"
-            + "<div data-component='callout.collage.srOnly'><div>Collage text.</div></div></div>"
+            + "<div data-component='callout.collage.srOnly'><div>Collage text.</div></div>"
+            + "<img data-component='callout.collage.image' data-collage-image='000000000000000000000001'>"
+            + "<img data-component='callout.collage.image' data-collage-image='000000000000000000000001-2'>"
+            + "<img data-component='callout.collage.image' src='https://third-party.example/collage.png'>"
+            + "</div><div data-component='callout.slideshow._root'>"
+            + "<div data-component='callout.slideshow.desktop.slide._root' data-slideshow-slide='body:3'>" + slide
+            + "<div data-component='callout.slideshow.text._root'><div>First look.</div></div></div>"
+            + "<div data-component='callout.slideshow.desktop.slide._root' data-slideshow-slide='body:4'>" + slide
+            + "<div data-component='callout.slideshow.text._root'><div>A closer look.</div></div></div></div>"
             + "<div data-component='body.body._root'><div>Conclusion.</div></div>"
             + "<div data-component='body.body._root'><div data-component='customCallouts.tw-credit-block'>Credits</div></div>"
-            + "<div data-component='collections._root'><p>Read this next.</p></div>";
-        String page = "<main id='int-app'><div data-component='body.theme'>" + header + body + "</div></main>";
+            + "<div data-component='collections._root'><div data-component='body.body._root'><p>Read this next.</p></div></div>";
+        String page = "<main id='int-app'><div data-component='body.theme'>" + body + "</div></main>";
         Article article = Article.parse("u", page, 320);
         check.ok("interactive HTML has a readable body", article.hasBody());
         check.same("split headline uses its accessibility label", "The Story of a Photograph", article.hed);
@@ -272,13 +290,24 @@ final class NewsTests {
         check.same("interactive dek", "An exhibition revisited.", article.dek);
         check.same("interactive byline", "By A Writer", article.byline);
         check.same("interactive date", "December 9, 2026", article.date);
-        check.same("only story blocks, with no duplicates or related cards", 3, article.blocks.size());
+        check.same("mobile responsive cover is sized", cover + "/w_320,c_limit/mobile.jpg", article.image);
+        check.same("only story blocks, with no overlays or related cards", 7, article.blocks.size());
         check.same("opening text", "Opening paragraph.", article.blocks.get(0).text());
         check.same("opening emphasis", Block.Run.ITALIC, article.blocks.get(0).runs.get(1).style);
         check.same("collage text in page order", "Collage text.", article.blocks.get(1).text());
-        check.same("conclusion", "Conclusion.", article.blocks.get(2).text());
+        check.same("lazy collage still", "https://media.newyorker.com/photos/000000000000000000000001/master/w_320,c_limit/photo.jpg",
+            article.blocks.get(2).extra);
+        check.same("slide is a picture", Block.PICTURE, article.blocks.get(3).kind);
+        check.same("slide still is sized", "https://media.newyorker.com/slides/w_320,c_limit/still.jpg", article.blocks.get(3).extra);
+        check.same("slide caption", "A caption. Photo by B.", article.blocks.get(3).caption);
+        check.same("first slide commentary", "First look.", article.blocks.get(4).text());
+        check.same("repeated still retains new commentary", "A closer look.", article.blocks.get(5).text());
+        check.same("conclusion", "Conclusion.", article.blocks.get(6).text());
+        Article saved = Article.fromJson(article.toJson());
+        check.ok("saved interactive copy keeps browser option", saved.interactive);
+        check.same("saved interactive copy keeps pictures", article.blocks.get(2).extra, saved.blocks.get(2).extra);
         check.ok("known body classes alone do not make an interactive article",
-            !Article.parse("u", "<main id='int-app'><div data-component='body.theme'>" + body + "</div></main>", 320).hasBody());
+            !Article.parse("u", "<main id='int-app'><div data-component='body.theme'>" + continuous + "</div></main>", 320).hasBody());
         Article standard = Article.parse("u", PAGE + page, 320);
         check.same("standard article wins when present", "The Title", standard.hed);
         check.same("interactive prose not appended to a standard article", 8, standard.blocks.size());

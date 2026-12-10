@@ -129,6 +129,9 @@ Keys (taken before the scroll view, so nothing else moves the page):
   - Update saved copy (saved articles only): spinner, fetches afresh,
     replaces the saved copy and toasts "Saved copy updated".
   - Save as PDF (once the article is in).
+  - Open original in browser (supported interactive features only): opens the
+    page in an installed browser for the site’s effects; if no browser can
+    handle it, toasts "No browser available" and keeps the article open.
   - Back to top: scrolls to the top.
 - Back: returns to the list, at the same story. If Saved is open there, it
   shows what was saved or removed while reading.

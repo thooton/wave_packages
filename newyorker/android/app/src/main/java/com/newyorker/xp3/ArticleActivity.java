@@ -31,6 +31,7 @@ import android.widget.TextView;
 
 import com.newyorker.xp3.news.Article;
 import com.newyorker.xp3.news.Block;
+import com.newyorker.xp3.news.Site;
 import com.newyorker.xp3.news.Story;
 import com.xp3.common.ui.BaseActivity;
 import com.xp3.common.ui.Card;
@@ -477,6 +478,7 @@ public final class ArticleActivity extends BaseActivity {
         if (size > 0) menu.add(0, 3, 0, "Smaller text");
         if (kept) menu.add(0, 4, 0, "Update saved copy");
         if (article != null) menu.add(0, 6, 0, "Save as PDF");
+        if (article != null && article.interactive) menu.add(0, 7, 0, "Open original in browser");
         menu.add(0, 5, 0, "Back to top");
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -507,11 +509,24 @@ public final class ArticleActivity extends BaseActivity {
                 case 6:
                     pdf();
                     return true;
+                case 7:
+                    openOriginal();
+                    return true;
                 default:
                     return false;
             }
         });
         popup.show();
+    }
+
+    private void openOriginal() {
+        String url = Site.article(story.url);
+        if (url == null) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            toast("No browser available");
+        }
     }
 
     private static final int ASK_CARD = 1;
