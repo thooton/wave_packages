@@ -50,14 +50,22 @@ public final class Article {
         return new Story(url, rubric, hed, dek, byline, image);
     }
 
-    /** Whether the page held an article at all; a page that changed shape holds none. */
+    /** A story can have prose, a list, or just illustrated panels in its body. */
     public boolean hasBody() {
-        for (Block block : blocks) if (block.kind == Block.PARAGRAPH) return true;
+        for (Block block : blocks) {
+            if (block.kind == Block.PARAGRAPH || block.kind == Block.QUOTE || block.kind == Block.ITEM
+                || block.kind == Block.PICTURE && !hed.isEmpty()) return true;
+        }
         return false;
     }
 
     public static Article parse(String url, String html, int imageWidth) {
         Node root = Html.parse(html);
+        List<Node> bodies = root.all(node -> node.hasClass("body__inner-container"));
+        if (bodies.isEmpty()) {
+            Article interactive = InteractiveArticle.parse(url, root, imageWidth);
+            if (interactive != null) return interactive;
+        }
         Node hed = root.first(node -> node.attr("data-testid").equals("ContentHeaderHed"));
         if (hed == null) hed = root.first(node -> node.is("h1"));
         Node header = hed == null ? null : enclosing(hed, "header");
@@ -73,7 +81,7 @@ public final class Article {
         String caption = header == null || lead == null ? "" : caption(header);
 
         List<Block> blocks = new ArrayList<Block>();
-        for (Node body : root.all(node -> node.hasClass("body__inner-container"))) {
+        for (Node body : bodies) {
             Blocks.read(body, blocks, imageWidth);
         }
         return new Article(url, rubric == null ? "" : rubric.text(), hed == null ? "" : hed.text(),

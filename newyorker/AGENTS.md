@@ -31,8 +31,11 @@ every article whole for clients that run no script:
   every `body__inner-container`, in order. `Blocks` turns that into
   paragraphs (with `has-dropcap` marking a section's opening), headings,
   quotes, list items, pictures and breaks, dropping promotions by class
-  prefix. Note that the site classes every body paragraph `paywall`: that
-  is not a sign to skip it.
+  prefix. Illustrated panels count as a body even without prose. In the
+  interactive slideshow layout (`main#int-app`), `InteractiveArticle` reads
+  the known prose components and skips duplicated visual layers. Note that
+  the site classes every body paragraph `paywall`: that is not a sign to
+  skip it.
 - **Pictures** come from media.newyorker.com, which resizes on request:
   `Site.picture` rewrites the `w_1600` in an address to the width wanted.
 
