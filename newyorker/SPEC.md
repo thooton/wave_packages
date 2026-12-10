@@ -100,9 +100,10 @@ block quotes (indented), list items (hanging indent), pictures with
 captions, and breaks. Illustrated stories can have image panels instead of
 paragraphs. The reader displays the mobile image renditions in order, including
 responsive and lazy-loaded panels, with captions kept with their pictures.
-Interactive slideshow features with rendered prose open in reading
-order as text, without their animated overlays or related-story cards. The first
-paragraph and each section's opening
+Supported interactive slideshow features open as a keypad-readable sequence
+of stills, captions and commentary. Collage sections show the accessible text
+followed by their available stills. The reader does not run animations or video
+and omits related-story cards. The first paragraph and each section's opening
 paragraph start on a three-line drop cap (an opening quotation mark goes
 with the letter; paragraphs under 160 characters get none). The last
 paragraph ends with " ♦", once (the site's own mark is not doubled), a
