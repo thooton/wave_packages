@@ -23,6 +23,8 @@ What it changes (the UI stays as it is):
   [self-number](docs/fixes/self-number/README.md)
 * **MMS group replies show the reply text** (not "Replied to a message" and a slideshow):
   [mms-replies](docs/fixes/mms-replies/README.md)
+* **Exceptionally long messages stay smooth**: a preview in the bubble, the whole text in a paged reader:
+  [long-message](docs/fixes/long-message/README.md)
 * **No 10-recipient cap**: [recipient-limit](docs/fixes/recipient-limit/README.md)
 * **Receipt policy** (send delivery receipts, never request any, no read receipts):
   [receipts](docs/fixes/receipts/README.md), [mms-ack](docs/fixes/mms-ack/README.md)

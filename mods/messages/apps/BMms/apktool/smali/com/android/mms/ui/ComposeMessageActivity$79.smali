@@ -53,6 +53,24 @@
     .prologue
     const/4 v3, 0x0
 
+    # PERF(long message): pressing a previewed long body opens the full-text reader.
+    instance-of v0, p2, Lcom/android/mms/ui/MessageListItem;
+
+    if-eqz v0, :wave_long_message_stock
+
+    move-object v0, p2
+
+    check-cast v0, Lcom/android/mms/ui/MessageListItem;
+
+    invoke-static {v0}, Lcom/android/mms/ui/WaveLongMessage;->onItemClick(Lcom/android/mms/ui/MessageListItem;)Z
+
+    move-result v0
+
+    if-eqz v0, :wave_long_message_stock
+
+    return-void
+
+    :wave_long_message_stock
     # FEAT(imessage): pressing a text message that has tapbacks lists who reacted.
     iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity$79;->this$0:Lcom/android/mms/ui/ComposeMessageActivity;
 

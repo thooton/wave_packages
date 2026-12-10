@@ -8,6 +8,12 @@ This supplements the stock Messages behavior and the features listed in [README.
 - iMessage exports the original when available; carrier MMS and an offline iMessage preview are copied from their local parts. Successful saves are media-scanned. Duplicate names are numbered and incomplete documents are removed if the write fails.
 - The optional stock locale template mirrors write to `SD card/Templates` only when card access has already been granted. Message storage and app-private state are unchanged; legacy phone template copies can still be read.
 
+## Exceptionally long messages
+
+- A message whose text would fill more than about 60 lines of a bubble (roughly 1,500 characters, or 60 short lines; fewer at a larger Messages text size) shows its first lines in the bubble, ending with `…` and `Read full message`. Shorter messages look and behave as before. The bubble keeps its normal color and shape, and the conversation scrolls as smoothly as with ordinary messages.
+- Pressing OK on such a message opens the whole text full screen, a page at a time, with the page number in the title bar (`2 of 9`). Up and down scroll and continue onto the next or previous page; left and right turn pages; OK lists the links on the page and opens the chosen one; Back returns to the conversation. Ordinary links stay together; an exceptionally long unbroken token can continue onto the next page.
+- Copy message text, Forward and select-text still use the whole message. A failed outgoing long message still resends when pressed.
+
 ## MMS and iMessage network routing
 
 - Stock MMS continues to use the carrier MMS network during a transaction and can keep the network available briefly for the next transaction.
