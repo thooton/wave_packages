@@ -47,7 +47,7 @@ Config booleans in `apktool/res/values/bools.xml` (read-only for now; resources 
 | `transaction/WaveMmsReceive` (`PushReceiver`, `TransactionService`, ack composers) | held placeholder, reveal/sweep, Report-Allowed, MMS test network |
 | `transaction/WavePerf` (`MessagingNotification`, `NotificationTransaction`, `TransactionService`, `PushReceiver`, `DownloadManager`) | receive latency |
 | `ui/WaveComposePerf`, `ui/WaveHistory`, `ui/WaveStreetAddress`, `ui/WaveTextMms` | Conversation load, lightweight address links, inline text MMS |
-| `ui/WaveLongText`, `ui/WaveLongMessage` (`WaveComposePerf.RowTextView`, `MessageListItem.onMessageListItemClick`, `ComposeMessageActivity$79`) | Long-message preview and paged full-text reader (docs/fixes/long-message) |
+| `ui/WaveLongBody`, `ui/WaveTallBubble` (`WaveComposePerf.RowTextView`, `WaveComposePerf.rowInflater`) | Exceptionally long messages inline: background links, exact-width measure, windowed drawing, sliced tall bubble (docs/fixes/long-message) |
 | `ui/WaveMmsReply`, `ui/WaveMmsReplyText` (`MessageItem$PduLoadedMessageItemCallback`, `Conversation.getAttachmentInfo`, `MessagingNotification`) | MMS group replies shown inline (docs/fixes/mms-replies) |
 | `wave/imsg/*`, `wave/WaveIMessageConfig`, `wave/WaveIMessageHost`, `transaction/WaveIMessageStore`, `transaction/WaveIMessageSend`, `ui/WaveIMessageUi`, `ui/WaveIMessageSettings` | Apple (iMessage) bridge client, foreground low-power service, routing, compose hint, settings & setup wizard |
 
