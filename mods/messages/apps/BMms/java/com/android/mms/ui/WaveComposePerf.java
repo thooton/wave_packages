@@ -171,9 +171,15 @@ public final class WaveComposePerf {
         private boolean textReady;
         private int baseLinkMask;
         private boolean linkStreets;
+        /** The whole body while a long message shows its preview (WaveLongMessage), else null. */
+        private CharSequence waveFull;
 
         public RowTextView(Context c, AttributeSet a) {
             super(c, a);
+        }
+
+        CharSequence waveFullText() {
+            return waveFull;
         }
 
         @Override
@@ -186,6 +192,16 @@ public final class WaveComposePerf {
                 }
                 baseLinkMask = mask;
                 maskLoaded = true;
+            }
+            // PERF(long message): lay out, link and draw only a preview of an exceptionally long
+            // body; a bubble taller than the GPU texture limit lost its background and lagged.
+            CharSequence preview = textReady && WaveLongMessage.isBodyView(getId())
+                    ? WaveLongMessage.preview(getContext(), text) : null;
+            waveFull = preview != null ? text : null;
+            if (preview != null) {
+                if (getAutoLinkMask() != 0) setAutoLinkMask(0);
+                super.setText(preview, type);
+                return;
             }
             // Never short-circuit before the first super.setText(): TextView.<init> starts with
             // mText="" and mTransformed=null, so skipping super.setText("", NORMAL) leaves
