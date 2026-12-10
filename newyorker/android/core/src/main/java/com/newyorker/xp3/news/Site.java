@@ -61,6 +61,9 @@ public final class Site {
 
     private static final Pattern WIDTH = Pattern.compile("/w_\\d+(%2C|,)");
 
+    private static final Pattern MASTER = Pattern.compile(
+        "https://media\\.newyorker\\.com/photos/[0-9a-f]{24}/master");
+
     /**
      * A picture from the site's image service at `width` pixels wide, which
      * it scales on request; the pages ask for 1600, a hundred times the bytes
@@ -73,6 +76,9 @@ public final class Site {
         if (value.startsWith("//")) value = "https:" + value;
         if (!value.startsWith("https://") && !value.startsWith("http://")) return null;
         if (value.toLowerCase(Locale.US).contains(".svg")) return null;
+        // Some picture tags use an extensionless master as the fallback. The
+        // CDN needs a filename after the width transform to serve a rendition.
+        if (MASTER.matcher(value).matches()) return value + "/w_" + width + ",c_limit/photo.jpg";
         Matcher matcher = WIDTH.matcher(value);
         if (matcher.find()) {
             return value.substring(0, matcher.start()) + "/w_" + width + matcher.group(1) + value.substring(matcher.end());

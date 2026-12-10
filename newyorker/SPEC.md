@@ -98,7 +98,9 @@ centred spinner. Then, whole, top to bottom: rubric (red, centred), headline
 picture with its caption/credit, then the body: paragraphs, section heads,
 block quotes (indented), list items (hanging indent), pictures with
 captions, and breaks. Illustrated stories can have image panels instead of
-paragraphs. Interactive slideshow features with rendered prose open in reading
+paragraphs. The reader displays the mobile image renditions in order, including
+responsive and lazy-loaded panels, with captions kept with their pictures.
+Interactive slideshow features with rendered prose open in reading
 order as text, without their animated overlays or related-story cards. The first
 paragraph and each section's opening
 paragraph start on a three-line drop cap (an opening quotation mark goes
