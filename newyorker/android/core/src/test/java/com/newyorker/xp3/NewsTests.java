@@ -24,6 +24,7 @@ final class NewsTests {
         check.run("fiction spotlight", () -> spotlight(check));
         check.run("article", () -> article(check));
         check.run("illustrated article", () -> illustratedArticle(check));
+        check.run("responsive article panels", () -> responsivePanels(check));
         check.run("interactive article", () -> interactiveArticle(check));
         check.run("saved", () -> saved(check));
     }
@@ -216,6 +217,36 @@ final class NewsTests {
         check.ok("a heading and a promotion are not a body", !Article.parse("u", header
             + "<div class='body__inner-container'><h2>Advertisement</h2>"
             + "<div class='NewsletterBox'><p>Sign up now.</p></div></div>", 320).hasBody());
+    }
+
+    private static void responsivePanels(Check check) {
+        String master = "https://media.newyorker.com/photos/0123456789abcdef01234567/master";
+        String body = "<header><h1 data-testid='ContentHeaderHed'>Illustrated Guide</h1>"
+            + "<div data-testid='ContentHeaderLeadAsset'><img src='" + master + "'></div></header>"
+            + "<div class='body__inner-container'><figure class='asset-embed'><picture>"
+            + "<source media='(min-width: 768px)' srcset='" + master + "/w_120,c_limit/desktop.jpg 120w'>"
+            + "<source type='image/avif' srcset='" + master + "/w_120,c_limit/mobile.avif 120w'>"
+            + "<source media='(max-width: 767px)' srcset='" + master + "/w_120,c_limit/mobile.jpg 120w, "
+            + master + "/w_640,c_limit/mobile.jpg 640w'>"
+            + "<img src='data:image/gif;base64,R0lGODlhAQABAAAAACw='></picture>"
+            + "<figcaption class='caption__text'>The first panel.</figcaption></figure>"
+            + "<a><span><picture><source srcset='" + master + "/w_1600%2Cc_limit/linked.jpg 1600w'></picture></span></a>"
+            + "<img src='data:,' data-src='//media.newyorker.com/panel-three.jpg'>"
+            + "<img data-srcset='https://example.org/tracker.jpg 120w, " + master + "/w_120,c_limit/fourth.jpg 120w'>"
+            + "<img src='https://media.newyorker.com.example.org/decoy.jpg'></div>";
+        Article article = Article.parse("u", body, 240);
+        check.ok("source and lazy panels form a body", article.hasBody());
+        check.same("sized extensionless lead", master + "/w_240,c_limit/photo.jpg", article.image);
+        check.same("four distinct panels, no off-site image", 4, article.blocks.size());
+        check.same("handset-compatible mobile source", master + "/w_240,c_limit/mobile.jpg", article.blocks.get(0).extra);
+        check.same("caption travels with its panel", "The first panel.", article.blocks.get(0).caption);
+        check.same("wrapped, source-only picture", master + "/w_240%2Cc_limit/linked.jpg", article.blocks.get(1).extra);
+        check.same("lazy image src", "https://media.newyorker.com/panel-three.jpg", article.blocks.get(2).extra);
+        check.same("valid lazy srcset candidate", master + "/w_240,c_limit/fourth.jpg", article.blocks.get(3).extra);
+        Article copy = Article.fromJson(article.toJson());
+        check.same("saved copy keeps panel rendition", article.blocks.get(0).extra, copy.blocks.get(0).extra);
+        check.same("PDF can request a print-sized version", master + "/w_1200,c_limit/mobile.jpg",
+            Site.picture(copy.blocks.get(0).extra, 1200));
     }
 
     private static void interactiveArticle(Check check) {

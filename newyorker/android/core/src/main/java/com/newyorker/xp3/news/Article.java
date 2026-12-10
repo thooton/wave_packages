@@ -77,7 +77,7 @@ public final class Article {
         Node bylines = scope.first(node -> node.attr("data-testid").equals("BylinesWrapper"));
         Node date = scope.first(node -> node.attr("data-testid").equals("ContentHeaderPublishDate"));
         Node lead = scope.first(node -> node.attr("data-testid").equals("ContentHeaderLeadAsset"));
-        Node leadImage = lead == null ? null : picture(lead, imageWidth);
+        String leadImage = lead == null ? null : ArticleImages.url(lead, imageWidth);
         String caption = header == null || lead == null ? "" : caption(header);
 
         List<Block> blocks = new ArrayList<Block>();
@@ -87,16 +87,12 @@ public final class Article {
         return new Article(url, rubric == null ? "" : rubric.text(), hed == null ? "" : hed.text(),
             dek == null ? "" : dek.text(), bylines == null ? "" : Feed.byline(bylines),
             date == null ? "" : date.text(),
-            leadImage == null ? "" : Site.picture(leadImage.attr("src"), imageWidth), caption, blocks);
+            leadImage, caption, blocks);
     }
 
     private static Node enclosing(Node node, String tag) {
         for (Node at = node.parent(); at != null; at = at.parent()) if (at.is(tag)) return at;
         return null;
-    }
-
-    static Node picture(Node within, int imageWidth) {
-        return within.first(node -> node.is("img") && Site.picture(node.attr("src"), imageWidth) != null);
     }
 
     /** A picture's caption and credit, as one line: "Caption. Photograph by X". */
