@@ -31,6 +31,7 @@ import android.widget.TextView;
 
 import com.newyorker.xp3.news.Article;
 import com.newyorker.xp3.news.Block;
+import com.newyorker.xp3.news.Site;
 import com.newyorker.xp3.news.Story;
 import com.xp3.common.ui.BaseActivity;
 import com.xp3.common.ui.Card;
@@ -352,28 +353,27 @@ public final class ArticleActivity extends BaseActivity {
     }
 
     private void picture(String url, String caption, int top) {
+        LinearLayout figure = vertical();
+        // Keep the drawing, caption and margins together: a failed panel takes no space.
+        figure.setVisibility(View.GONE);
+        add(figure, 0, top, 0, 10);
         ImageView image = new ImageView(this);
         image.setAdjustViewBounds(true);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams placed = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        placed.topMargin = dp(top);
-        page.addView(image, placed);
-        final TextView line = caption.isEmpty() ? null : Look.text(this, Look.sans(this, false), 9, R.color.muted);
-        if (line != null) {
+        figure.addView(image, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!caption.isEmpty()) {
+            TextView line = Look.text(this, Look.sans(this, false), 9, R.color.muted);
             line.setText(caption);
             line.setLineSpacing(0, 1.15f);
-            add(line, 10, 4, 10, 10);
+            LinearLayout.LayoutParams placed = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            placed.setMargins(dp(10), dp(4), dp(10), 0);
+            figure.addView(line, placed);
         }
         Pictures.show(image, Net.sized(url, 240), 240, ok -> {
-            if (ok) return;
-            image.setVisibility(View.GONE);
-            if (line != null) line.setVisibility(View.GONE);
+            if (ok) figure.setVisibility(View.VISIBLE);
         });
-        if (line == null) {
-            View gap = new View(this);
-            page.addView(gap, new LinearLayout.LayoutParams(1, dp(10)));
-        }
     }
 
     private void add(View view, int left, int top, int right, int bottom) {
@@ -478,6 +478,7 @@ public final class ArticleActivity extends BaseActivity {
         if (size > 0) menu.add(0, 3, 0, "Smaller text");
         if (kept) menu.add(0, 4, 0, "Update saved copy");
         if (article != null) menu.add(0, 6, 0, "Save as PDF");
+        if (article != null && article.interactive) menu.add(0, 7, 0, "Open original in browser");
         menu.add(0, 5, 0, "Back to top");
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
@@ -508,11 +509,24 @@ public final class ArticleActivity extends BaseActivity {
                 case 6:
                     pdf();
                     return true;
+                case 7:
+                    openOriginal();
+                    return true;
                 default:
                     return false;
             }
         });
         popup.show();
+    }
+
+    private void openOriginal() {
+        String url = Site.article(story.url);
+        if (url == null) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            toast("No browser available");
+        }
     }
 
     private static final int ASK_CARD = 1;
