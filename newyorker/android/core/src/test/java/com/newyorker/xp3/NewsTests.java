@@ -23,6 +23,8 @@ final class NewsTests {
         check.run("feed", () -> feed(check));
         check.run("fiction spotlight", () -> spotlight(check));
         check.run("article", () -> article(check));
+        check.run("illustrated article", () -> illustratedArticle(check));
+        check.run("interactive article", () -> interactiveArticle(check));
         check.run("saved", () -> saved(check));
     }
 
@@ -192,6 +194,63 @@ final class NewsTests {
         check.same("round trip style", Block.Run.BOLD, back.blocks.get(7).runs.get(1).style);
         check.ok("round trip drop cap", back.blocks.get(0).dropCap);
         check.ok("a page of something else has no body", !Article.parse("u", "<p>hi</p>", 320).hasBody());
+    }
+
+    private static void illustratedArticle(Check check) {
+        String header = "<header><h1 data-testid='ContentHeaderHed'>How to Build a Shelf</h1>"
+            + "<div data-testid='ContentHeaderLeadAsset'><img src='https://media.newyorker.com/cover.jpg'></div></header>";
+        String panels = "<div class='body__inner-container'><figure class='asset-embed'>"
+            + "<picture><img src='https://media.newyorker.com/panel-one.jpg'></picture></figure></div>"
+            + "<div class='body__inner-container'><figure class='asset-embed'>"
+            + "<picture><img src='https://media.newyorker.com/panel-two.jpg'></picture></figure></div>";
+        Article article = Article.parse("u", header + panels, 320);
+        check.ok("image panels count as an article body", article.hasBody());
+        check.same("only the two panels are in the body", 2, article.blocks.size());
+        check.same("panels kept in order", "https://media.newyorker.com/panel-two.jpg", article.blocks.get(1).extra);
+        check.ok("a lead image alone is not a body", !Article.parse("u", header, 320).hasBody());
+        check.ok("an image without an article headline is not enough", !Article.parse("u", panels, 320).hasBody());
+        check.ok("a block quote can be the whole body", Article.parse("u", header
+            + "<div class='body__inner-container'><blockquote>A verse.</blockquote></div>", 320).hasBody());
+        check.ok("a list can be the whole body", Article.parse("u", header
+            + "<div class='body__inner-container'><ul><li>First step.</li></ul></div>", 320).hasBody());
+        check.ok("a heading and a promotion are not a body", !Article.parse("u", header
+            + "<div class='body__inner-container'><h2>Advertisement</h2>"
+            + "<div class='NewsletterBox'><p>Sign up now.</p></div></div>", 320).hasBody());
+    }
+
+    private static void interactiveArticle(Check check) {
+        String header = "<div data-component='header.interactives.slideshow.lockup._root'>"
+            + "<p data-component='header.interactives.slideshow.lockup.rubric'>Art</p>"
+            + "<h1 aria-label='The Story of a Photograph'><span>The Story</span><span>of a Photograph</span></h1>"
+            + "<div data-component='header.text.accreditation.dek'>An exhibition revisited.</div>"
+            + "<div data-component='header.text.accreditation.byline._root'>By <a>A Writer</a></div>"
+            + "<time data-component='header.text.accreditation.timestamp'>December 9, 2026</time></div>";
+        String body = "<div data-component='callout.slideshow.desktop.continuous.text'><div>Opening <em>paragraph</em>.</div></div>"
+            + "<div data-component='callout.slideshow.caption._root'>Decorative caption</div>"
+            + "<div data-component='callout.collage._root'><div aria-hidden='true'>Overlay copy</div>"
+            + "<div data-component='callout.collage.srOnly'><div>Collage text.</div></div>"
+            + "<div data-component='callout.collage.srOnly'><div>Collage text.</div></div></div>"
+            + "<div data-component='body.body._root'><div>Conclusion.</div></div>"
+            + "<div data-component='body.body._root'><div data-component='customCallouts.tw-credit-block'>Credits</div></div>"
+            + "<div data-component='collections._root'><p>Read this next.</p></div>";
+        String page = "<main id='int-app'><div data-component='body.theme'>" + header + body + "</div></main>";
+        Article article = Article.parse("u", page, 320);
+        check.ok("interactive HTML has a readable body", article.hasBody());
+        check.same("split headline uses its accessibility label", "The Story of a Photograph", article.hed);
+        check.same("interactive rubric", "Art", article.rubric);
+        check.same("interactive dek", "An exhibition revisited.", article.dek);
+        check.same("interactive byline", "By A Writer", article.byline);
+        check.same("interactive date", "December 9, 2026", article.date);
+        check.same("only story blocks, with no duplicates or related cards", 3, article.blocks.size());
+        check.same("opening text", "Opening paragraph.", article.blocks.get(0).text());
+        check.same("opening emphasis", Block.Run.ITALIC, article.blocks.get(0).runs.get(1).style);
+        check.same("collage text in page order", "Collage text.", article.blocks.get(1).text());
+        check.same("conclusion", "Conclusion.", article.blocks.get(2).text());
+        check.ok("known body classes alone do not make an interactive article",
+            !Article.parse("u", "<main id='int-app'><div data-component='body.theme'>" + body + "</div></main>", 320).hasBody());
+        Article standard = Article.parse("u", PAGE + page, 320);
+        check.same("standard article wins when present", "The Title", standard.hed);
+        check.same("interactive prose not appended to a standard article", 8, standard.blocks.size());
     }
 
     private static void saved(Check check) throws Exception {

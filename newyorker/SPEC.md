@@ -97,7 +97,10 @@ centred spinner. Then, whole, top to bottom: rubric (red, centred), headline
 (large, centred), dek (italic, centred), byline, date (grey), the lead
 picture with its caption/credit, then the body: paragraphs, section heads,
 block quotes (indented), list items (hanging indent), pictures with
-captions, and breaks. The first paragraph and each section's opening
+captions, and breaks. Illustrated stories can have image panels instead of
+paragraphs. Interactive slideshow features with rendered prose open in reading
+order as text, without their animated overlays or related-story cards. The first
+paragraph and each section's opening
 paragraph start on a three-line drop cap (an opening quotation mark goes
 with the letter; paragraphs under 160 characters get none). The last
 paragraph ends with " ♦", once (the site's own mark is not doubled), a
