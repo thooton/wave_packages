@@ -127,6 +127,17 @@ viewer decodes photos at the size the screen needs, rotates them while drawing a
 thumbnail strip afterwards. A 1600x1200 sideways photo went from 1.0 s to 0.23 s between OK and
 its first frame; see [attachment-open.md](attachment-open.md).
 
+## Opening a conversation (finding, not shipped)
+
+Cold conversation opens take 0.85-1.25 s to `Displayed` on the XP3800, against 0.25-0.3 s warm.
+On the main thread, a ~0.2 s wait for the background compose root is followed by one-time first
+uses: the street-address regex, `GsmAlphabet`, libphonenumber metadata and ICU `PluralRules`.
+Running those first uses inside the wait sped up the 436-message thread by 46-116 ms but made a
+40-message thread 49 ms slower in the last A/B, so it was not shipped. For the method
+(`conversation_open_bench.sh`, `conversation_open_ab.sh`, `swap_bmms.sh`,
+`conversation_trace.sh`), baselines and every A/B, see
+[conversation-open.md](conversation-open.md).
+
 ## Verification
 `tools/testing/mms_suite.sh` 8/8 and the historical Argon RCS suite 13/13 on the build with all of
 the above; one notification (sound) per MMS checked in logcat (`updateNotification: new message`

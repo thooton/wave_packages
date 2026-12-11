@@ -64,6 +64,19 @@ reset on reboot.
   pre-draw, not GPU presentation or completion of the media loader. Clear the property after testing.
   Use `log.tag.Mms=VERBOSE` separately for stock markers; it changes the startup workload.
   `trace_top.py` accepts `--thread=main` and ART streaming traces.
+* `tools/testing/conversation_open_bench.sh THREAD [runs] [cold|warm]`: repeats
+  `conversation_open.sh` and prints each `WaveLaunch` stage and `Displayed` as median and range
+  (sets and clears `log.tag.WaveLaunch`). Metrics, method and results:
+  docs/fixes/performance/conversation-open.md.
+* `tools/testing/conversation_trace.sh THREAD OUT.trace`: ART sampling trace of one cold open and
+  its top main-thread methods (debuggable session, see the script header; reboot or
+  `resetprop ro.debuggable 0` + soft restart afterwards).
+* `tools/testing/swap_bmms.sh APK` (`--save OUT.apk` first): swap only the module's Messages APK
+  and compile it `speed`, without a reboot, for A/B timing of Messages-only changes. Swap the
+  saved release APK back afterwards.
+* `tools/testing/conversation_open_ab.sh A.apk B.apk "THREAD..." [rounds] [runs] [warm_threads]`:
+  interleaved A/B (A B, then B A, ...) of those benches with swap_bmms.sh and a FATAL/ANR check
+  per arm; swaps A back at the end. Hold the phone lock around it.
 
 ## Search
 * `tools/testing/search_typing.py [--rounds 5] WORD...`: types each word into the inbox Search
