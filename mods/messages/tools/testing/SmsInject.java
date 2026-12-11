@@ -44,6 +44,8 @@ public class SmsInject {
             intent.addFlags(0x10000000 /* FLAG_RECEIVER_FOREGROUND */);
             // broadcastIntent(caller, intent, resolvedType, resultTo, resultCode, resultData, map,
             //                 requiredPermissions, appOp, options, serialized, sticky, userId)
+            // Timing anchor for tools/testing/sms_latency.py (logcat -v epoch, device wall clock).
+            android.util.Log.i("SmsInject", "deliver " + text);
             Object r = bcast.invoke(am, null, intent, null, null, 0, null, null,
                     null, -1, null, false, false, 0);
             System.out.println("sent #" + (n + 1) + " from=" + from + " result=" + r);

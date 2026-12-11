@@ -35,6 +35,17 @@ reset on reboot.
 * `tools/testing/mms_watch.sh <s>`: samples pdu rows / notification twice a second.
 * `tools/testing/mms_latency.sh [n] [warm|cold]`, `tools/testing/mms_trace.sh`,
   `tools/testing/trace_top.py`: latency and method traces (docs/fixes/performance).
+* `tools/testing/sms_latency.py [--runs N] [--modes background,inbox,thread,cold] [--burst K]`:
+  incoming SMS (SmsInject, no SIM) to stored row, notification enqueue/alert and list or open
+  conversation refresh, per phone state; checks each SMS is stored once, in order, with one
+  notification (none in the open conversation) and no FATAL/ANR. `--cleanup` deletes the fixture
+  sender's SMS: the provider ignores root's delete, so allow shell `WRITE_SMS` for it and reset
+  it afterwards (`appops set com.android.shell WRITE_SMS allow|default`).
+  `tools/testing/sms_latency_ab.sh A.apk B.apk OUTDIR` interleaves it for two BMms builds and
+  `tools/testing/sms_latency_compare.py OUTDIR...` pools the arms (medians, bootstrap 95% interval
+  of B-A);
+  `tools/testing/sms_trace.sh out.trace [method]` traces one background receive
+  (docs/fixes/performance/sms-receive.md).
 
 ## Conversation history
 
