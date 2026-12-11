@@ -1,0 +1,11 @@
+// Applied only to the pinned upstream Flutter Android project.
+android {
+    defaultConfig {
+        applicationId 'org.localsend.localsend_app.wave'
+        minSdk 27
+        targetSdk 36
+        versionName '1.19.0'
+        versionCode 1
+    }
+}
+apply from: rootProject.file('signing/signing.gradle')
