@@ -1,4 +1,4 @@
-# Cold inbox launch: startup thread priorities (finding, not shipped yet)
+# Cold inbox launch: startup thread priorities (finding, not shipped)
 
 1.9.21 moved the first row bind's one-time work to two warm-up workers started in
 `MmsApp.onCreate` ([README.md](README.md#cold-inbox-launch-first-row-bind-1921)): the inbox
@@ -82,6 +82,38 @@ average was ~5 and it now holds a 600-message test thread; compare only within a
 Arms A, W and B2 (W separates the warm-up priority from B1's demotion: the workers only run at
 process start, so a warm-launch effect can only come from B1), 4 rounds of 6 matched cold and
 warm samples (`--matched` redoes left-out runs), two back-to-back locks (`FIRST=3`).
+
+## Session 2: confirming A/B (XP3800, 1.9.30 = 1.9.32 app code, 2026-12-11 22:03-22:19 UTC)
+
+`inbox_launch_ab.sh` A W B2, 2 rounds (A W B2, B2 W A), 6 matched cold + 6 warm launches per arm
+and round (n=12 each), one boot at ~35-50 min uptime, 20 s settle after each swap, screen on, same
+inbox. No FATAL/ANR. `inbox_launch_compare.py` (90% interval of the median difference to A):
+
+| metric (ms, lower is better) | A 1.9.30 | W | B2 |
+|---|---|---|---|
+| `inbox_cold_displayed_ms` | 868 (856-875) | 869, +1 [-24, +36] | 866, -2 [-12, +17] |
+| `inbox_cold_am_total_ms` | 829 (821-836) | 834, +6 | 828, -0 |
+| `inbox_cold_rows_ms` | 742 (732-758) | 752, +10 [-19, +39] | 747, +4 [-15, +15] |
+| `inbox_cold_cursor_ms` | 473 (427-492) | 486, +13 [-11, +46] | 484, +12 [-9, +46] |
+| `inbox_cold_app_ready_ms` | 223 (210-237) | 228, +5 | 227, +5 |
+| `inbox_warm_displayed_ms` | 269 (263-279) | 269, +0 [-12, +13] | 273, +4 [-6, +8] |
+| `inbox_warm_rows_ms` | 230 (223-243) | 228, -3 | 234, +3 [-8, +11] |
+| `inbox_warm_cursor_ms` | 110 (106-114) | 108, -2 | 110, +0 |
+
+Neither arm meets the win rule: B2's cold gain from session 1 (-29 ms) did not repeat (-2 ms,
+slower in both rounds), W shows none, and both slow the inbox cursor by ~12 ms. The two rounds
+already rule out the -15 ms win (B2's 90% interval is -12..+17), so the session stopped after
+one lock; the conversation-open guardrail was not needed.
+
+## Conclusion
+
+Re-prioritizing startup threads doesn't make the cold inbox faster on the XP3800: the cores are
+saturated mostly by other processes (more than half the CPU in the first 900 ms), so raising or
+lowering Messages' own threads only reorders its work, and it costs the inbox query ~10-20 ms. Not
+shipped. Less total startup work (not priority) is what's left: the speculative compose-root
+inflation and the `wave-time-warm` worker each run ~110-170 ms of CPU in that window, and process
+start to `MmsApp.onCreate` is ~0.15-0.2 s. Session 1's -29 ms was within session-to-session drift;
+compare only paired, interleaved arms.
 
 ## Tooling notes
 
