@@ -101,6 +101,17 @@ reset on reboot.
   decode (`debug.wave.attach.stock=1`) in ABBA order in one boot. `--nav` also times DPAD_RIGHT
   to the next photo's frame. The script sets and clears the switch and `log.tag.WaveAttach`.
 
+## Composer
+* `tools/testing/composer_ab.sh fixtures|install|timing|lengths|clean`: the composer typing A/B
+  (docs/fixes/performance/composer-typing.md); `install` waits for the speed compile and the same
+  phone uptime (`SETTLE`, 300 s) for every build. `composer_typing.py`: per-key handle, frame and
+  main-thread CPU (KeyInject). `composer_setup.sh`: synthetic fixture threads and drafts.
+* `tools/testing/composer_lengths.py THREAD ADDR`: counter, SMS/MMS button and composer length after
+  each key at the GSM/extension/UCS-2/emoji/multipart boundaries; diff its LEN lines between builds.
+* `ComposerDraft` (in `smsinject.dex`): sets and clears a test conversation's SMS draft (as shell,
+  WRITE_SMS allowed) and reads it back as length and digest only (root, from the database: the
+  provider hides drafts from other apps); `sent`/`purge` list and delete rows stored since a time.
+
 ## SMS
 * `SmsInject <from> <body> [count] [delayMs]` (root `app_process`, see `push.sh`): a real
   SMS-DELIVER through the radio's broadcast path.

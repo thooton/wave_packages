@@ -204,26 +204,9 @@
     .line 6561
     iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity$14;->this$0:Lcom/android/mms/ui/ComposeMessageActivity;
 
-    invoke-static {v0}, Lcom/android/mms/ui/ComposeMessageActivity;->-get57(Lcom/android/mms/ui/ComposeMessageActivity;)Lcom/android/mms/data/WorkingMessage;
-
-    move-result-object v0
-
-    invoke-virtual {v0, p1}, Lcom/android/mms/data/WorkingMessage;->setText(Ljava/lang/CharSequence;)V
-
-    .line 6563
-    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity$14;->this$0:Lcom/android/mms/ui/ComposeMessageActivity;
-
-    invoke-static {v0}, Lcom/android/mms/ui/ComposeMessageActivity;->-wrap85(Lcom/android/mms/ui/ComposeMessageActivity;)V
-
-    .line 6565
-    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity$14;->this$0:Lcom/android/mms/ui/ComposeMessageActivity;
-
-    invoke-static {v0, p1, p2, p3, p4}, Lcom/android/mms/ui/ComposeMessageActivity;->-wrap84(Lcom/android/mms/ui/ComposeMessageActivity;Ljava/lang/CharSequence;III)V
-
-    .line 6567
-    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity$14;->this$0:Lcom/android/mms/ui/ComposeMessageActivity;
-
-    invoke-static {v0}, Lcom/android/mms/ui/ComposeMessageActivity;->-wrap39(Lcom/android/mms/ui/ComposeMessageActivity;)V
+    # PERF(composer typing): setText, updateSendButtonState, updateCounter, ensureCorrectButtonHeight
+    # (waveTypingUpdate), in stock order, marked as typing for the length shortcut (WaveComposeTyping)
+    invoke-static {v0, p1, p2, p3, p4}, Lcom/android/mms/ui/WaveComposeTyping;->onTextChanged(Lcom/android/mms/ui/ComposeMessageActivity;Ljava/lang/CharSequence;III)V
 
     .line 6568
     return-void
