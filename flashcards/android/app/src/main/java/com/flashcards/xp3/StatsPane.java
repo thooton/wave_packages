@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -153,11 +152,7 @@ final class StatsPane extends ScrollView {
         LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(8), dp(6), dp(8), dp(8));
-        GradientDrawable face = new GradientDrawable();
-        face.setColor(getContext().getColor(R.color.elevated));
-        face.setCornerRadius(dp(6));
-        face.setStroke(1, getContext().getColor(R.color.border_subtle));
-        card.setBackground(face);
+        card.setBackground(Anki.cardFace(getContext()));
         TextView name = text(title, 14, R.color.text);
         name.setTypeface(Anki.MEDIUM);
         name.setGravity(Gravity.CENTER);
@@ -209,11 +204,7 @@ final class StatsPane extends ScrollView {
     }
 
     private TextView text(String value, float sp, int colorRes) {
-        TextView text = new TextView(getContext());
-        text.setText(value);
-        text.setTextSize(sp);
-        text.setTextColor(getContext().getColor(colorRes));
-        return text;
+        return Anki.text(getContext(), value, sp, colorRes);
     }
 
     private int dp(float n) {
