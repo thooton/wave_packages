@@ -7,6 +7,8 @@ from pathlib import Path
 
 RETIRED = {line for line in map(str.strip, (Path(__file__).resolve().parents[1] /
            'gradle/retired-apps.txt').read_text().splitlines()) if line and not line.startswith('#')}
+# Preserve Flutter's isolated upstream Gradle build rather than loading it into :app.
+EXTERNAL_APKS = {'localsend'}
 MODULES = ['mods/gallery', 'mods/keyboard', 'mods/launcher', 'mods/messages', 'mods/music']
 
 
@@ -48,8 +50,10 @@ if __name__ == '__main__':
     if command == 'matrix':
         print(json.dumps(matrix(sys.argv[2]), separators=(',', ':')))
     elif command == 'gradle-apps':
-        print(' '.join(p['path'] for p in matrix('apk')))
+        print(' '.join(p['path'] for p in matrix('apk') if p['path'] not in EXTERNAL_APKS))
+    elif command == 'external-apks':
+        print(' '.join(p['path'] for p in matrix('apk') if p['path'] in EXTERNAL_APKS))
     elif command == 'check-bundled':
         check_bundled(sys.argv[2])
     else:
-        raise SystemExit('expected matrix <apk|mod>, gradle-apps, or check-bundled <dir>')
+        raise SystemExit('expected matrix <apk|mod>, gradle-apps, external-apks, or check-bundled <dir>')

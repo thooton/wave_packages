@@ -38,6 +38,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Release tooling tests
         run: python3 -m unittest discover -s .github -p 'test_release.py'
+      - name: Read the pinned LocalSend toolchain
+        id: localsend
+        run: |
+          source localsend/toolchain.sh
+          echo "flutter=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
+          echo "rust=$RUST_VERSION" >> "$GITHUB_OUTPUT"
+          echo "ndk=$ANDROID_NDK" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: ${{ steps.localsend.outputs.flutter }}
+      - name: Set up LocalSend's Android and Rust targets
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;${{ steps.localsend.outputs.ndk }}'
+          rustup toolchain install '${{ steps.localsend.outputs.rust }}' --profile minimal --component clippy \
+            --target armv7-linux-androideabi,aarch64-linux-android,x86_64-linux-android
       - name: Build APKs and legacy manifest with the checked-in keys
         run: .github/build-apks.sh
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,762 @@
+diff --git a/app/android/app/build.gradle b/app/android/app/build.gradle
+index 19cb196..edf6e53 100644
+--- a/app/android/app/build.gradle
++++ b/app/android/app/build.gradle
+@@ -87,15 +87,4 @@ flutter {
+     source '../..'
+ }
+
+-// To comply with F-Droid version code schema
+-// https://github.com/localsend/localsend/issues/1534
+-ext.abiCodes = ["x86_64": 1, "armeabi-v7a": 2, "arm64-v8a": 3]
+-import com.android.build.OutputFile
+-android.applicationVariants.all { variant ->
+-    variant.outputs.each { output ->
+-        def abiVersionCode = project.ext.abiCodes.get(output.getFilter(OutputFile.ABI))
+-        if (abiVersionCode != null) {
+-            output.versionCodeOverride = variant.versionCode * 10 + abiVersionCode
+-        }
+-    }
+-}
++apply from: 'wave-build.gradle'
+diff --git a/app/android/app/src/main/AndroidManifest.xml b/app/android/app/src/main/AndroidManifest.xml
+index 4a99120..fcf424a 100644
+--- a/app/android/app/src/main/AndroidManifest.xml
++++ b/app/android/app/src/main/AndroidManifest.xml
+@@ -1,6 +1,7 @@
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" package="org.localsend.localsend_app">
+
+     <uses-permission android:name="android.permission.INTERNET"/>
++    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+
+     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+@@ -10,9 +11,6 @@
+
+     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+
+-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+-
+     <uses-permission android:name="android.permission.BIND_QUICK_SETTINGS_TILE" tools:targetApi="24" />
+
+     <!-- Android 17+ blocks local network traffic without this runtime permission. -->
+@@ -60,18 +58,6 @@
+                 <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+             </intent-filter>
+
+-            <!-- localsend: Receive share intent (share_handler) -->
+-            <intent-filter>
+-                <action android:name="android.intent.action.SEND" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <data android:mimeType="*/*" />
+-            </intent-filter>
+-            <intent-filter>
+-                <action android:name="android.intent.action.SEND_MULTIPLE" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <data android:mimeType="*/*" />
+-            </intent-filter>
+-
+         </activity>
+
+         <!-- Quick tile to launch the app -->
+@@ -95,6 +81,8 @@
+             android:foregroundServiceType="dataSync"
+             android:exported="false" />
+
++        <!-- Use OpenGL on the XP3800's older Android/GPU. -->
++        <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false" />
+         <!-- Don't delete the meta-data below.
+              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+         <meta-data
+diff --git a/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt b/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt
+index 6da642c..b33d88e 100644
+--- a/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt
++++ b/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt
+@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
+ import android.database.Cursor
+ import android.media.MediaScannerConnection
+ import android.net.Uri
++import android.net.wifi.WifiManager
+ import android.os.Build
+ import android.os.Environment
+ import android.provider.DocumentsContract
+@@ -36,6 +37,24 @@ private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_L
+ private const val API_LEVEL_ANDROID_17 = 37
+
+ class MainActivity : FlutterActivity() {
++    private val xpStorage by lazy { XpStorage(this) }
++    private var multicast: WifiManager.MulticastLock? = null
++
++    override fun onResume() {
++        super.onResume()
++        val wifi = applicationContext.getSystemService(WifiManager::class.java)
++        multicast = wifi?.createMulticastLock("LocalSend discovery")?.apply {
++            setReferenceCounted(false)
++            acquire()
++        }
++    }
++
++    override fun onPause() {
++        multicast?.release()
++        multicast = null
++        super.onPause()
++    }
++
+     private var pendingResult: MethodChannel.Result? = null
+     private var pendingPermissionResult: MethodChannel.Result? = null
+
+@@ -83,14 +102,21 @@ class MainActivity : FlutterActivity() {
+             CHANNEL
+         ).setMethodCallHandler { call, result ->
+             when (call.method) {
++                "xpCardStatus", "xpCardSetup", "xpCardDestination" -> xpStorage.handle(call.method, result)
++
+                 "pickDirectory" -> {
+                     pendingResult = result
+                     openDirectoryPicker(onlyPath = false)
+                 }
+
+                 "pickFiles" -> {
+-                    pendingResult = result
+-                    openFilePicker()
++                    try {
++                        pendingResult = result
++                        openFilePicker()
++                    } catch (e: Exception) {
++                        pendingResult = null
++                        result.error("PICK_FAILED", "Android's file picker is unavailable.", null)
++                    }
+                 }
+
+                 "pickDirectoryPath" -> {
+@@ -173,7 +199,10 @@ class MainActivity : FlutterActivity() {
+     }
+
+     private fun handleScanFile(call: MethodCall, result: MethodChannel.Result) {
+-        val path = call.argument<String>("path")
++        val value = call.argument<String>("path")
++        val path = if (value?.startsWith("content://") == true) {
++            runCatching { xpStorage.completedPath(value) }.getOrNull()
++        } else value
+         if (path.isNullOrBlank() || !File(path).isAbsolute) {
+             result.error("INVALID_ARGUMENT", "Expected an absolute filesystem path", null)
+             return
+@@ -266,6 +295,7 @@ class MainActivity : FlutterActivity() {
+             // handed out an existing one instead of creating a second document.
+             val parcelFileDescriptor = contentResolver.openFileDescriptor(documentUri, "wt")
+             if (parcelFileDescriptor == null) {
++                DocumentsContract.deleteDocument(contentResolver, documentUri)
+                 result.error("OPEN_FAILED", "The content provider did not return a file descriptor", null)
+                 return
+             }
+@@ -349,6 +379,11 @@ class MainActivity : FlutterActivity() {
+     @Override
+     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+         super.onActivityResult(requestCode, resultCode, data)
++        if (requestCode == XpStorage.REQUEST) {
++            xpStorage.answered(resultCode, data)
++            return
++        }
++        if (requestCode !in REQUEST_CODE_PICK_DIRECTORY..REQUEST_CODE_PICK_FILE) return
+         if (resultCode == Activity.RESULT_CANCELED) {
+             pendingResult?.error("CANCELED", "Canceled", null)
+             pendingResult = null
+@@ -408,19 +443,17 @@ class MainActivity : FlutterActivity() {
+                     data.data != null -> listOf(data.data!!)
+                     else -> {
+                         pendingResult?.error("Error", "Failed to access file", null)
++                        pendingResult = null
+                         return
+                     }
+                 }
+
+-                val takeFlags: Int =
+-                    data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+-
+                 val resultList = mutableListOf<FileInfo>()
+                 for (uri in uriList) {
+-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
+-                    val documentFile = FastDocumentFile.fromDocumentUri(this, uri)
++                    val documentFile = runCatching { FastDocumentFile.fromDocumentUri(this, uri) }.getOrNull()
+                     if (documentFile == null) {
+                         pendingResult?.error("Error", "Failed to access file", null)
++                        pendingResult = null
+                         return
+                     }
+                     resultList.add(
+diff --git a/app/lib/main.dart b/app/lib/main.dart
+index 8c2d285..68289d9 100644
+--- a/app/lib/main.dart
++++ b/app/lib/main.dart
+@@ -1,11 +1,13 @@
++import 'package:flutter/foundation.dart';
+ import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
+ import 'package:flutter_localizations/flutter_localizations.dart';
+ import 'package:localsend_app/config/init.dart';
+ import 'package:localsend_app/config/init_error.dart';
+ import 'package:localsend_app/config/theme.dart';
+ import 'package:localsend_app/gen/strings.g.dart';
+ import 'package:localsend_app/model/persistence/color_mode.dart';
+-import 'package:localsend_app/pages/home_page.dart';
++import 'package:localsend_app/pages/wave_keypad.dart';
+ import 'package:localsend_app/provider/local_ip_provider.dart';
+ import 'package:localsend_app/provider/network/server/server_provider.dart';
+ import 'package:localsend_app/provider/settings_provider.dart';
+@@ -34,6 +36,10 @@ Future<void> main(List<String> args) async {
+     return;
+   }
+
++  LicenseRegistry.addLicense(() async* {
++    yield LicenseEntryWithLineBreaks(['LocalSend'], await rootBundle.loadString('assets/LocalSend-LICENSE.txt'));
++  });
++
+   runApp(
+     RefenaScope.withContainer(
+       container: container,
+@@ -95,10 +101,7 @@ class LocalSendApp extends StatelessWidget {
+               builder: (context, child) => WindowBrightnessWatcher(child: child!),
+               navigatorKey: context.read(navigationProvider).key,
+               home: RouterinoHome(
+-                builder: () => const HomePage(
+-                  initialTab: HomeTab.receive,
+-                  appStart: true,
+-                ),
++                builder: () => const WaveKeypad(),
+               ),
+             ),
+           ),
+diff --git a/app/lib/provider/network/send_provider.dart b/app/lib/provider/network/send_provider.dart
+index b452939..4e0e493 100644
+--- a/app/lib/provider/network/send_provider.dart
++++ b/app/lib/provider/network/send_provider.dart
+@@ -4,10 +4,6 @@ import 'package:localsend_app/model/cross_file.dart';
+ import 'package:localsend_app/model/send_mode.dart';
+ import 'package:localsend_app/model/state/send/send_session_state.dart';
+ import 'package:localsend_app/model/state/send/sending_file.dart';
+-import 'package:localsend_app/pages/home_page.dart';
+-import 'package:localsend_app/pages/home_page_controller.dart';
+-import 'package:localsend_app/pages/progress_page.dart';
+-import 'package:localsend_app/pages/send_page.dart';
+ import 'package:localsend_app/provider/device_info_provider.dart';
+ import 'package:localsend_app/provider/file_transfer_provider.dart';
+ import 'package:localsend_app/provider/http_provider.dart';
+@@ -29,7 +25,6 @@ import 'package:localsend_isolates/util/rust.dart';
+ import 'package:localsend_isolates/util/sleep.dart';
+ import 'package:localsend_isolates/util/transfer_notification.dart';
+ import 'package:logging/logging.dart';
+-import 'package:refena_flutter/addons.dart';
+ import 'package:refena_flutter/refena_flutter.dart';
+ import 'package:routerino/routerino.dart';
+ import 'package:uri_content/uri_content.dart';
+@@ -151,14 +146,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
+           statuses: {for (final f in selectedFiles) f.id: FileStatus.queue},
+         );
+
+-    if (!background) {
+-      // ignore: use_build_context_synchronously, unawaited_futures
+-      Routerino.context.push(
+-        () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
+-        transition: RouterinoTransition.fade(),
+-      );
+-    }
+-
+     // Calculate the checksums which are part of the request.
+     // The files are read and hashed in Rust, one file after another.
+     final hashes = <String, String>{};
+@@ -417,15 +404,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
+         ),
+       );
+
+-      if (state[sessionId]?.background == false) {
+-        // Pop back to the existing HomePage instead of pushing a new one:
+-        // a second HomePage attaches a second PageView to the shared PageController,
+-        // and removing routes without animation orphans a hero in flight.
+-        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+-        ref.global.dispatch(NavigateAction.popUntilRoot());
+-      }
+-
+-      closeSession(sessionId);
++      if (background) closeSession(sessionId);
+       return;
+     }
+
+@@ -443,32 +422,6 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
+       statuses: {for (final file in sendingFiles.values) file.file.id: file.token != null ? FileStatus.queue : FileStatus.skipped},
+     );
+
+-    if (state[sessionId]?.background == false) {
+-      final background = ref.read(settingsProvider).sendMode == SendMode.multiple;
+-
+-      unawaited(
+-        // ignore: use_build_context_synchronously
+-        Routerino.context
+-            .pushAndRemoveUntil(
+-              removeUntil: HomePage,
+-              transition: RouterinoTransition.fade(),
+-              // immediately is not possible: https://github.com/flutter/flutter/issues/121910
+-              builder: () => ProgressPage(
+-                showAppBar: background,
+-                closeSessionOnClose: !background,
+-                sessionId: sessionId,
+-              ),
+-            )
+-            .then((_) {
+-              if (background) {
+-                // The page was popped (e.g. backing out mid-transfer), so the session
+-                // runs in background again and is removed silently on success.
+-                setBackground(sessionId, true);
+-              }
+-            }),
+-      );
+-    }
+-
+     state = state.updateSession(
+       sessionId: sessionId,
+       state: (s) => s?.copyWith(
+diff --git a/app/lib/provider/network/server/controller/receive_controller.dart b/app/lib/provider/network/server/controller/receive_controller.dart
+index 21f2894..6145e5f 100644
+--- a/app/lib/provider/network/server/controller/receive_controller.dart
++++ b/app/lib/provider/network/server/controller/receive_controller.dart
+@@ -1,47 +1,32 @@
+ import 'dart:async';
+-import 'dart:convert';
+ import 'package:collection/collection.dart';
+-import 'package:flutter/foundation.dart';
+-import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
+ import 'package:localsend_app/model/state/server/receive_session_state.dart';
+ import 'package:localsend_app/model/state/server/receiving_file.dart';
+ import 'package:localsend_app/pages/home_page.dart';
+ import 'package:localsend_app/pages/home_page_controller.dart';
+-import 'package:localsend_app/pages/progress_page.dart';
+-import 'package:localsend_app/pages/receive_page.dart';
+ import 'package:localsend_app/provider/device_info_provider.dart';
+ import 'package:localsend_app/provider/favorites_provider.dart';
+ import 'package:localsend_app/provider/file_transfer_provider.dart';
+ import 'package:localsend_app/provider/http_provider.dart';
+ import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
+ import 'package:localsend_app/provider/network/send_provider.dart';
+-import 'package:localsend_app/provider/network/server/server_provider.dart';
+ import 'package:localsend_app/provider/network/server/server_utils.dart';
+ import 'package:localsend_app/provider/receive_history_provider.dart';
+ import 'package:localsend_app/provider/security_provider.dart';
+-import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
+ import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+-import 'package:localsend_app/provider/settings_provider.dart';
+-import 'package:localsend_app/util/native/directories.dart';
+ import 'package:localsend_app/util/native/platform_check.dart';
+ import 'package:localsend_app/util/native/tray_helper.dart';
+-import 'package:localsend_app/widget/dialogs/open_file_dialog.dart';
+ import 'package:localsend_isolates/isolate.dart';
+-import 'package:localsend_isolates/model/device.dart';
+ import 'package:localsend_isolates/model/file_status.dart';
+-import 'package:localsend_isolates/model/file_type.dart';
+ import 'package:localsend_isolates/model/session_status.dart';
+ import 'package:localsend_isolates/rust/api/server.dart' show SessionEndReasonV2;
+ import 'package:localsend_isolates/util/rust.dart';
+ import 'package:localsend_isolates/util/transfer_notification.dart';
+ import 'package:logging/logging.dart';
+-import 'package:permission_handler/permission_handler.dart';
+-import 'package:refena_flutter/refena_flutter.dart';
+-import 'package:routerino/routerino.dart';
+-import 'package:uuid/uuid.dart';
+-import 'package:window_manager/window_manager.dart';
+
+ final _logger = Logger('ReceiveController');
++const _xpCardChannel = MethodChannel('org.localsend.localsend_app/localsend');
+
+ /// Handles all server events for receiving files.
+ /// The HTTP requests themselves are served by the Rust server which emits
+@@ -75,9 +60,6 @@ class ReceiveController {
+       closeSession();
+     }
+
+-    final settings = server.ref.read(settingsProvider);
+-    final destinationDir = settings.destination ?? await getDefaultDestinationDirectory();
+-    final cacheDir = await getCacheDirectory();
+     final sessionId = event.sessionId;
+     final files = {
+       for (final entry in event.files.entries) entry.key: entry.value.toDart(),
+@@ -93,7 +75,6 @@ class ReceiveController {
+         : server.ref.read(favoritesProvider).firstWhereOrNull((e) => e.fingerprint == senderFingerprint);
+
+     _logger.info('Session Id: $sessionId');
+-    _logger.info('Destination Directory: $destinationDir');
+
+     server.setState(
+       (oldState) => oldState?.copyWith(
+@@ -115,9 +96,9 @@ class ReceiveController {
+           },
+           startTime: null,
+           endTime: null,
+-          destinationDirectory: destinationDir,
+-          cacheDirectory: cacheDir,
+-          saveToGallery: checkPlatformWithGallery() && settings.saveToGallery && files.values.every((f) => !f.fileName.contains('/')),
++          destinationDirectory: '', // Resolved from the removable card when accepting.
++          cacheDirectory: '',
++          saveToGallery: false,
+           createdDirectories: {},
+         ),
+       ),
+@@ -129,111 +110,6 @@ class ReceiveController {
+           sessionId: sessionId,
+           statuses: {for (final file in files.values) file.id: FileStatus.queue},
+         );
+-
+-    bool quickSave = settings.quickSave && server.getState().session?.isMessageRequest != true;
+-    final quickSaveFromFavorites = settings.quickSaveFromFavorites && server.getState().session?.isMessageRequest != true;
+-    if (quickSaveFromFavorites && senderFavorite != null) {
+-      quickSave = true;
+-    }
+-    if (server.getState().webUpload && settings.receiveViaLinkAutoAccept && server.getState().session?.isMessageRequest != true) {
+-      // The upload page (receive via link) is being served and requests should be accepted automatically.
+-      quickSave = true;
+-    }
+-
+-    if (quickSave) {
+-      // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
+-      // ignore: use_build_context_synchronously, unawaited_futures
+-      Routerino.context.pushImmediately(
+-        () => ProgressPage(
+-          showAppBar: false,
+-          closeSessionOnClose: true,
+-          sessionId: sessionId,
+-        ),
+-      );
+-
+-      // accept all files
+-      await acceptFileRequest({
+-        for (final f in files.values) f.id: f.fileName,
+-      });
+-      return;
+-    }
+-
+-    if (checkPlatformHasTray() && (await windowManager.isMinimized() || !(await windowManager.isVisible()) || !(await windowManager.isFocused()))) {
+-      await showFromTray();
+-    }
+-
+-    final message = server.getState().session?.message;
+-    if (message != null) {
+-      // Message already received
+-      await server.ref
+-          .redux(receiveHistoryProvider)
+-          .dispatchAsync(
+-            AddHistoryEntryAction(
+-              entryId: const Uuid().v4(),
+-              fileName: message,
+-              fileType: FileType.text,
+-              path: null,
+-              savedToGallery: false,
+-              isMessage: true,
+-              fileSize: utf8.encode(message).length,
+-              senderAlias: server.getState().session!.senderAlias,
+-              timestamp: DateTime.now().toUtc(),
+-            ),
+-          );
+-    }
+-
+-    final receiveProvider = ViewProvider((ref) {
+-      // No select: comparing the selected session runs the dart_mappable deep equality
+-      // over the whole files map on every state change.
+-      final session = ref.watch(serverProvider)?.session;
+-      return ReceivePageVm(
+-        status: session?.status,
+-        sender: session?.sender ?? Device.empty,
+-        // An anonymous sender (empty fingerprint) has nothing to verify.
+-        showSenderInfo: session == null || session.sender.fingerprint.isNotEmpty,
+-        files: session?.files.values.map((f) => f.file).toList() ?? [],
+-        message: message,
+-        onAccept: () async {
+-          if (message != null) {
+-            // accept nothing
+-            await ref.notifier(serverProvider).acceptFileRequest({});
+-            return;
+-          }
+-
+-          final sessionId = ref.read(serverProvider)?.session?.sessionId;
+-          if (sessionId == null) {
+-            return;
+-          }
+-
+-          final selectedFiles = ref.read(selectedReceivingFilesProvider);
+-
+-          // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
+-          unawaited(
+-            Routerino.context.pushAndRemoveUntilImmediately(
+-              removeUntil: ReceivePage,
+-              builder: () => ProgressPage(
+-                showAppBar: false,
+-                closeSessionOnClose: true,
+-                sessionId: sessionId,
+-              ),
+-            ),
+-          );
+-
+-          await ref.notifier(serverProvider).acceptFileRequest(selectedFiles);
+-        },
+-        onDecline: () {
+-          ref.notifier(serverProvider).declineFileRequest();
+-        },
+-        onClose: () {
+-          ref.notifier(serverProvider).closeSession();
+-        },
+-      );
+-    });
+-
+-    server.ref.notifier(selectedReceivingFilesProvider).setFiles(files.values.toList());
+-
+-    // ignore: use_build_context_synchronously, unawaited_futures
+-    Routerino.context.push(() => ReceivePage(receiveProvider));
+   }
+
+   /// An accepted file started being uploaded.
+@@ -411,39 +287,6 @@ class ReceiveController {
+           ),
+         ),
+       );
+-      final settings = server.ref.read(settingsProvider);
+-      // Only auto-close fully successful sessions: a failed file may still be
+-      // retried by the sender (e.g. after a checksum mismatch), which requires
+-      // the session to stay open.
+-      bool quickSave = settings.quickSave && !hasError && server.getState().session?.isMessageRequest != true;
+-      final quickSaveFromFavorites = settings.quickSaveFromFavorites && !hasError && server.getState().session?.isMessageRequest != true;
+-      if (quickSaveFromFavorites && session.sender.fingerprint.isNotEmpty) {
+-        final bool isFavorite = server.ref.read(favoritesProvider).any((e) => e.fingerprint == session.sender.fingerprint);
+-        if (isFavorite) {
+-          quickSave = true;
+-        }
+-      }
+-      if (quickSave) {
+-        // close the session **after** the response has been sent
+-        Future.delayed(Duration.zero, () {
+-          closeSession();
+-          _logger.info('Closing session');
+-
+-          // ignore: use_build_context_synchronously, discarded_futures
+-          Routerino.context.pushRootImmediately(() => const HomePage(initialTab: HomeTab.receive, appStart: false));
+-
+-          // open the dialog to open file instantly
+-          if (filePath != null && filePath.isNotEmpty) {
+-            // ignore: discarded_futures
+-            OpenFileDialog.open(
+-              Routerino.context, // ignore: use_build_context_synchronously
+-              filePath: filePath,
+-              fileType: fileType,
+-              openGallery: event.savedToGallery,
+-            );
+-          }
+-        });
+-      }
+       _logger.info('Received all files.');
+     }
+   }
+@@ -539,12 +382,21 @@ class ReceiveController {
+       return;
+     }
+
++    // Fail closed: no gallery, cached download or primary storage destination.
++    final cardTree = await _xpCardChannel.invokeMethod<String>('xpCardDestination');
++    if (cardTree == null || !cardTree.startsWith('content://com.android.externalstorage.documents/tree/')) {
++      throw PlatformException(code: 'NO_SD_CARD', message: 'Cannot receive without SD card access.');
++    }
++    if (server.getStateOrNull()?.session?.sessionId != session.sessionId || server.getStateOrNull()?.session?.status != SessionStatus.waiting) return;
++    final cardFiles = fileNameMap.map((id, name) => MapEntry(id, 'Download/LocalSend/$name'));
++
+     server.setState(
+       (oldState) {
+         final receiveState = oldState!.session!;
+         return oldState.copyWith(
+           session: receiveState.copyWith(
+             status: SessionStatus.sending,
++            destinationDirectory: cardTree,
+             files: Map.fromEntries(
+               receiveState.files.values.map((entry) {
+                 final desiredName = fileNameMap[entry.file.id];
+@@ -575,19 +427,6 @@ class ReceiveController {
+           },
+         );
+
+-    // The storage permission only exists below Android 13 (scoped storage): newer versions
+-    // auto-deny the request, but the round trip through the system permission activity
+-    // still blocks the UI noticeably.
+-    final androidSdkInt = server.ref.read(deviceInfoProvider).androidSdkInt;
+-    if (checkPlatform([TargetPlatform.android]) && androidSdkInt != null && androidSdkInt < 33) {
+-      try {
+-        final result = await Permission.storage.request();
+-        _logger.info('storage permission: $result');
+-      } catch (e) {
+-        _logger.warning('Could not request storage permission', e);
+-      }
+-    }
+-
+     // Keep the process alive for the whole transfer. Started here because:
+     // - the app is still in the foreground, and Android 12+ rejects starting a foreground service
+     //   from the background,
+@@ -603,7 +442,7 @@ class ReceiveController {
+     }
+     server.ref
+         .redux(parentIsolateProvider)
+-        .dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(updatedSession, fileNameMap)));
++        .dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(updatedSession, cardFiles)));
+   }
+
+   HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap) {
+@@ -707,12 +546,6 @@ void _cancelBySender(ServerUtils server) {
+
+   TransferNotification.stop(receiveSession.sessionId);
+
+-  if (receiveSession.status == SessionStatus.waiting) {
+-    // received cancel during accept/decline
+-    // pop just in case if user is in [ReceiveOptionsPage]
+-    Routerino.context.popUntil(ReceivePage);
+-  }
+-
+   server.setState(
+     (oldState) => oldState?.copyWith(
+       session: oldState.session?.copyWith(
+diff --git a/app/lib/util/native/cross_file_converters.dart b/app/lib/util/native/cross_file_converters.dart
+index 5207057..ec87508 100644
+--- a/app/lib/util/native/cross_file_converters.dart
++++ b/app/lib/util/native/cross_file_converters.dart
+@@ -1,6 +1,5 @@
+ import 'dart:io';
+
+-import 'package:device_apps/device_apps.dart';
+ import 'package:flutter/foundation.dart';
+ import 'package:image_picker/image_picker.dart';
+ import 'package:localsend_app/model/cross_file.dart';
+@@ -90,21 +89,6 @@ class CrossFileConverters {
+       lastAccessed: metadata?.accessed,
+     );
+   }
+-
+-  static Future<CrossFile> convertApplication(Application app) async {
+-    final file = File(app.apkFilePath);
+-    return CrossFile(
+-      name: '${app.appName.trim()} - v${app.versionName}.apk',
+-      fileType: FileType.apk,
+-      thumbnail: app is ApplicationWithIcon ? app.icon : null,
+-      size: await file.length(),
+-      asset: null,
+-      path: app.apkFilePath,
+-      bytes: null,
+-      lastModified: null,
+-      lastAccessed: null,
+-    );
+-  }
+ }
+
+ extension CompareFile on CrossFile {
+diff --git a/app/lib/util/native/file_picker.dart b/app/lib/util/native/file_picker.dart
+index be37719..9be8069 100644
+--- a/app/lib/util/native/file_picker.dart
++++ b/app/lib/util/native/file_picker.dart
+@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
+ import 'package:localsend_app/config/theme.dart';
+ import 'package:localsend_app/gen/strings.g.dart';
+ import 'package:localsend_app/model/cross_file.dart';
+-import 'package:localsend_app/pages/apk_picker_page.dart';
+ import 'package:localsend_app/provider/device_info_provider.dart';
+ import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+ import 'package:localsend_app/util/determine_image_type.dart';
+@@ -39,7 +38,6 @@ enum FilePickerOption {
+   folder(Icons.folder),
+   media(Icons.image),
+   text(Icons.subject),
+-  app(Icons.apps),
+   clipboard(Icons.paste)
+   ;
+
+@@ -57,8 +55,6 @@ enum FilePickerOption {
+         return t.sendTab.picker.media;
+       case FilePickerOption.text:
+         return t.sendTab.picker.text;
+-      case FilePickerOption.app:
+-        return t.sendTab.picker.app;
+       case FilePickerOption.clipboard:
+         return t.sendTab.picker.clipboard;
+     }
+@@ -85,7 +81,6 @@ enum FilePickerOption {
+         FilePickerOption.clipboard,
+         FilePickerOption.text,
+         FilePickerOption.folder,
+-        FilePickerOption.app,
+       ];
+     } else {
+       // Desktop
+@@ -130,10 +125,6 @@ class PickFileAction extends AsyncGlobalAction {
+         // ignore: use_build_context_synchronously
+         await _pickClipboard(context, ref);
+         break;
+-      case FilePickerOption.app:
+-        // ignore: use_build_context_synchronously
+-        await _pickApp(context);
+-        break;
+     }
+   }
+
+@@ -368,11 +359,6 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
+   );
+ }
+
+-Future<void> _pickApp(BuildContext context) async {
+-  // Currently, only Android APK
+-  await context.push(() => const ApkPickerPage());
+-}
+-
+ extension on int {
+   String get twoDigitString => toString().padLeft(2, '0');
+ }
+diff --git a/app/pubspec.yaml b/app/pubspec.yaml
+index 04b4a63..4903b40 100644
+--- a/app/pubspec.yaml
++++ b/app/pubspec.yaml
+@@ -16,7 +16,6 @@ dependencies:
+   crypto: 3.0.7
+   dart_mappable: 4.8.0
+   desktop_drop: 0.8.4
+-  device_apps: 2.2.0
+   device_info_plus: 12.4.0
+   dynamic_color: 1.8.1
+   file_picker: 11.0.3
+@@ -87,11 +86,6 @@ dev_dependencies:
+   test: ^1.30.0
+
+ dependency_overrides:
+-  device_apps:
+-    # Migrate to another maintained package to fetch installed apps on Android
+-    git:
+-      url: https://github.com/Tienisto/device_apps.git
+-      ref: 5dc7956d938541254d2e175766b3b84ea38bb85b
+   pasteboard:
+     # This is temporary workaround, wait upstream for update
+     git:
+@@ -111,6 +105,7 @@ flutter:
+   assets:
+     - assets/img/
+     - assets/CHANGELOG.md
++    - assets/LocalSend-LICENSE.txt
+
+ flutter_gen:
+   line_length: 150
+diff --git a/packages/localsend_isolates/lib/src/isolate/child/server_isolate.dart b/packages/localsend_isolates/lib/src/isolate/child/server_isolate.dart
+index 90b18db..bd87486 100644
+--- a/packages/localsend_isolates/lib/src/isolate/child/server_isolate.dart
++++ b/packages/localsend_isolates/lib/src/isolate/child/server_isolate.dart
+@@ -724,12 +724,11 @@ Future<void> _handleFileUpload({
+       );
+     } else {
+       filePath = target.displayPath;
+-      final path = target.path;
+-      if (Platform.isAndroid && path != null) {
++      if (Platform.isAndroid) {
+         // Scan before reporting success so Android can handle the saved file correctly
+         // when it is moved to Trash, allowing another file with the same name.
+         // https://github.com/localsend/localsend/issues/2007
+-        await scanFileAndroid(path: path);
++        await scanFileAndroid(path: target.displayPath);
+       }
+     }
+
