@@ -30,6 +30,7 @@ public final class SelfTest {
         check.run("engineTiersAndCompaction", () -> testEngineTiersAndCompaction(check));
         check.run("engineFeedback", () -> testEngineFeedback(check));
         check.run("streamDisplay", () -> testStreamDisplay(check));
+        check.run("fillerWords", () -> FillerWordsTest.run(check));
         check.run("silenceTracker", () -> testSilenceTracker(check));
         check.run("decodeScheduling", () -> DecodeSchedulingTest.run(check));
         check.run("wavUtil", () -> testWavUtil(check));

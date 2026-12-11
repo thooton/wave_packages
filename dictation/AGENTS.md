@@ -33,6 +33,8 @@ Java 8 with zero third-party Java or Android dependencies, using only `common/`.
   - `StreamDisplay`: splits live output into strictly prefix-monotonic settled
     text and mutable tentative text without word duplication across the
     PCEC/acoustic frontier.
+  - `FillerWords`: optional cleanup of live and final text, holding back only
+    words still needed to classify fillers or fix punctuation before committing.
   - `SilenceTracker`: ~8 s silence auto-stop using VAD scores (or RMS fallback).
   - `WavUtil`: pure Java 16 kHz mono 16-bit PCM WAV codec.
   - `FixtureReplay` + `SelfTest`: deterministic host tests and golden

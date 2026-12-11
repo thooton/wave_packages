@@ -8,6 +8,7 @@ public final class DictationPrefs {
 
     private static final String PREFS = "dictation";
     private static final String KEY_ENABLED = "enabled";
+    private static final String KEY_REMOVE_FILLERS = "remove_fillers";
     private static final String KEY_TIER = "tier";
     private static final String KEY_THREADS = "threads";
     private static final String KEY_DECODE_NICE = "decode_nice";
@@ -33,6 +34,14 @@ public final class DictationPrefs {
 
     public static void setEnabled(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply();
+    }
+
+    public static boolean removeFillers(Context context) {
+        return prefs(context).getBoolean(KEY_REMOVE_FILLERS, true);
+    }
+
+    public static void setRemoveFillers(Context context, boolean enabled) {
+        prefs(context).edit().putBoolean(KEY_REMOVE_FILLERS, enabled).apply();
     }
 
     public static String getTier(Context context) {
