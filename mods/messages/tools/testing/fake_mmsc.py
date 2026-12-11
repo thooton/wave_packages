@@ -17,6 +17,7 @@ Control API (JSON over HTTP, same port):
                   delay = seconds before the retrieve answers; fail = answer 404
                   "slides": [{"text": "...", "image": true}, ...] sends a multi-slide message
                   instead of text/image (one <par> per slide)
+                  "image" is true (a 1x1 JPEG) or the path of a JPEG file on the host
   GET  /ctl/log   -> everything the phone sent (decoded headers) and fetched
   GET  /ctl/reset
 Phone-facing:
@@ -105,6 +106,13 @@ JPEG = bytes.fromhex(
     'c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda0008010100003f00fb'
     'd3ffd9')
 
+def image_bytes(v):
+    """The JPEG for an "image" value: true = the 1x1 JPEG, a string = that file's bytes."""
+    if isinstance(v, str):
+        with open(v, 'rb') as f:
+            return f.read()
+    return JPEG
+
 def slideshow(slides):
     """Content-Type header + body of a multi-slide message: one <par> per slide, each with an
     optional image and an optional text part (slides: [{"text": "...", "image": true}, ...])."""
@@ -114,7 +122,8 @@ def slideshow(slides):
         if s.get('image'):
             name = 'image_%d.jpg' % i
             parts.append((ct_part('image/jpeg', name=name),
-                          b'\xc0' + text('"<image_%d>' % i) + b'\x8e' + text(name), JPEG))
+                          b'\xc0' + text('"<image_%d>' % i) + b'\x8e' + text(name),
+                          image_bytes(s['image'])))
             par += '<img src="%s" region="Image"/>' % name
         if s.get('text') is not None:
             name = 'text_%d.txt' % i
@@ -150,7 +159,8 @@ def retrieve_conf(m):
     img = ''
     if m.get('image'):
         parts.append((ct_part('image/jpeg', name='image.jpg'),
-                      b'\xc0' + b'"<image>\x00' + b'\x8e' + text('image.jpg'), JPEG))
+                      b'\xc0' + b'"<image>\x00' + b'\x8e' + text('image.jpg'),
+                      image_bytes(m['image'])))
         img = '<img src="image.jpg" region="Image"/>'
     parts.append((ct_part('text/plain', charset_utf8=True),
                    b'\xc0' + b'"<text_0>\x00' + b'\x8e' + text('text_0.txt'),

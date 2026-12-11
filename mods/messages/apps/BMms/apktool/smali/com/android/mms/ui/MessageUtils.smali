@@ -10264,6 +10264,16 @@
     .locals 3
 
     .prologue
+    # PERF(attachment open): conversation rows start the viewer without re-persisting their parts.
+    invoke-static {p0, p1, p2, p3}, Lcom/android/mms/ui/WaveAttachOpen;->view(Landroid/app/Activity;Landroid/net/Uri;Lcom/android/mms/model/SlideshowModel;I)Z
+
+    move-result v0
+
+    if-eqz v0, :wave_attach_open_stock
+
+    return-void
+
+    :wave_attach_open_stock
     const/4 v0, 0x0
 
     .line 1805

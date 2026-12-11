@@ -75,6 +75,19 @@ reset on reboot.
 * `tools/testing/search_ids_test.py`: host equivalence of the batched contact thread lookup with
   stock's per-number SQL.
 
+## Attachment viewer
+
+* `java tools/testing/attachments/AttachmentFixtures.java [outdir]`: synthetic photo JPEGs
+  (1600x1200 stored sideways with EXIF orientation 6, a landscape and a portrait one) with
+  colored corner blocks, so a screenshot shows whether orientation was applied. Send them with
+  `PHONE_MMSC=1 tools/testing/mms_inject.sh +15550071 +15550002 "" '"image": "<path>"'` (or
+  `"slides": [{"image": "<path>"}, ...]`); `"image"` takes a host JPEG path as well as `true`.
+* `tools/testing/attachment_open_bench.py --thread T [--runs N] [--mode warm|first] [--nav]`:
+  presses OK on the conversation's bottom row and times click -> viewer start -> photo decoded ->
+  first frame (opt-in `WaveAttach` markers), alternating this build and the stock open path and
+  decode (`debug.wave.attach.stock=1`) in ABBA order in one boot. `--nav` also times DPAD_RIGHT
+  to the next photo's frame. The script sets and clears the switch and `log.tag.WaveAttach`.
+
 ## SMS
 * `SmsInject <from> <body> [count] [delayMs]` (root `app_process`, see `push.sh`): a real
   SMS-DELIVER through the radio's broadcast path.

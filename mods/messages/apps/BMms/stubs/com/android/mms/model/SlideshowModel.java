@@ -13,4 +13,6 @@ public class SlideshowModel {
     public boolean waveIMessageOnly;
     public int getTotalMessageSize() { return 0; }
     public PduBody toPduBody() { return null; }
+    public boolean isSimple() { return false; }
+    public SlideModel get(int location) { return null; }
 }
