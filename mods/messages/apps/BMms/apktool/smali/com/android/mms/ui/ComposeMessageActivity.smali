@@ -3927,6 +3927,13 @@
 
     invoke-direct {v1, p0, p1, p2}, Lcom/android/mms/ui/ComposeMessageActivity$62;-><init>(Lcom/android/mms/ui/ComposeMessageActivity;Landroid/net/Uri;Z)V
 
+    # FIX(imessage-attachments): capture iMessage eligibility before dispatching the photo worker.
+    iget-object v2, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
+
+    invoke-static {p0, v2, v1}, Lcom/android/mms/data/WaveIMessageAttachments;->wrapAsyncAttachment(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;Ljava/lang/Runnable;)Ljava/lang/Runnable;
+
+    move-result-object v1
+
     .line 5893
     const/4 v2, 0x0
 
@@ -4260,7 +4267,7 @@
     # FIX(imessage-attachments): capture iMessage eligibility before dispatching the video worker.
     iget-object v2, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
 
-    invoke-static {p0, v2, v1}, Lcom/android/mms/data/WaveIMessageAttachments;->wrapVideo(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;Ljava/lang/Runnable;)Ljava/lang/Runnable;
+    invoke-static {p0, v2, v1}, Lcom/android/mms/data/WaveIMessageAttachments;->wrapAsyncAttachment(Lcom/android/mms/ui/ComposeMessageActivity;Lcom/android/mms/data/WorkingMessage;Ljava/lang/Runnable;)Ljava/lang/Runnable;
 
     move-result-object v1
 

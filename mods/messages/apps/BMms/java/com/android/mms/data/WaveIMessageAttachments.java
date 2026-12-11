@@ -24,7 +24,7 @@ public final class WaveIMessageAttachments {
     public static final String MESSAGE_CLASS = "wave-imessage-only";
     public static final String CARRIER_OUTBOX_SELECTION = "(m_cls IS NULL OR m_cls != '" + MESSAGE_CLASS + "')";
     private static final byte[] CLASS_BYTES = MESSAGE_CLASS.getBytes(StandardCharsets.US_ASCII);
-    private static final ThreadLocal<WorkingMessage> ASYNC_VIDEO = new ThreadLocal<>();
+    private static final ThreadLocal<WorkingMessage> ASYNC_ATTACHMENT = new ThreadLocal<>();
     private static final ThreadLocal<SizeCheck> ATTACHING = new ThreadLocal<>();
 
     private static final class SizeCheck {
@@ -33,22 +33,24 @@ public final class WaveIMessageAttachments {
 
     private WaveIMessageAttachments() {}
 
-    /** Capture the current composer route on the UI thread before stock dispatches its video worker. */
-    public static Runnable wrapVideo(ComposeMessageActivity activity, WorkingMessage message, Runnable work) {
+    /** Capture the current composer route on the UI thread before stock dispatches a photo or video worker. */
+    public static Runnable wrapAsyncAttachment(ComposeMessageActivity activity, WorkingMessage message, Runnable work) {
         if (message == null || !activity.waveCanUseIMessage()) return work;
         return () -> {
-            ASYNC_VIDEO.set(message);
+            WorkingMessage previous = ASYNC_ATTACHMENT.get();
+            ASYNC_ATTACHMENT.set(message);
             try {
                 work.run();
             } finally {
-                ASYNC_VIDEO.remove();
+                if (previous == null) ASYNC_ATTACHMENT.remove();
+                else ASYNC_ATTACHMENT.set(previous);
             }
         };
     }
 
     static int attach(WorkingMessage message, Activity activity, int type, Uri uri, boolean append) {
         boolean eligible = type >= 1 && type <= 3 && uri != null
-                && (ASYNC_VIDEO.get() == message || (activity instanceof ComposeMessageActivity
+                && (ASYNC_ATTACHMENT.get() == message || (activity instanceof ComposeMessageActivity
                 && Looper.myLooper() == Looper.getMainLooper()
                 && ((ComposeMessageActivity) activity).waveCanUseIMessage()));
         if (!eligible) {
