@@ -59,10 +59,20 @@ public class CheckInboxWarm {
         // Start-up warm-up: once, on other threads, every date style, e-mail check, reply regexes.
         SystemClock.now += 10_000;
         int before = MessageUtils.lookups;
+        // The recipient worker is slow on a busy phone (telephony Binder calls); make it the last
+        // to finish every run, the order that used to make this test flaky under CPU load.
+        MessageUtils.during = () -> { try { Thread.sleep(200); } catch (InterruptedException e) {} };
         WaveInboxWarm.start(new android.content.Context());
         WaveInboxWarm.start(new android.content.Context());
-        for (int i = 0; i < 200 && (WaveTimeFormat.calls.size() < 4 || WaveMmsReplyText.initThread == null); i++) Thread.sleep(10);
-        Thread.sleep(50);
+        // Wait for the workers themselves, never by reading WaveMmsReplyText: a static read here
+        // before the worker reached it would run its class initialization on this thread.
+        // A worker that isn't listed any more has ended; what it wrote is in volatile fields.
+        for (Thread t : Thread.getAllStackTraces().keySet()) {
+            if (!t.getName().startsWith("wave-") || !t.getName().endsWith("-warm")) continue;
+            t.join(60_000);
+            assert !t.isAlive() : t + " still running after 60 s";
+        }
+        MessageUtils.during = null;
         assert WaveTimeFormat.calls.size() == 4 : WaveTimeFormat.calls;
         assert WaveTimeFormat.thread != Thread.currentThread();
         assert WaveMmsReplyText.initThread != null && WaveMmsReplyText.initThread != Thread.currentThread();
