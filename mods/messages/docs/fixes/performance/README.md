@@ -34,6 +34,8 @@ Not changed: the SMS receive path (inject -> notification ~0.5 s, mostly the not
 which got cheaper with the first fix), `MessageUtils.updateThreadAttachTypeByThreadId` (runs after
 the notification), cold process start (~0.4 s before the push is handled). SMS receive latency was
 measured later and a provider-plumbing change tried and dropped: [sms-receive.md](sms-receive.md).
+Running the incoming-SMS job at default thread priority was also tried; its A/B is incomplete and
+it was not shipped: [sms-receive-priority.md](sms-receive-priority.md).
 
 ## Fixes (`apps/BMms/java/com/android/mms/transaction/WavePerf.java`, smali hooks marked `PERF(...)`)
 

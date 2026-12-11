@@ -46,6 +46,18 @@ reset on reboot.
   of B-A);
   `tools/testing/sms_trace.sh out.trace [method]` traces one background receive
   (docs/fixes/performance/sms-receive.md).
+* `tools/testing/sms_sched_trace.sh [count] [sender] [gap]`: ftrace `sched_switch`/`sched_wakeup`
+  across COUNT background SMS; per incoming-SMS job thread ("Mms", created per job by
+  SmsReceiverService) its nice, time on CPU, runqueue wait (runnable, not running) and what ran
+  instead. The XP3800 kernel has no schedstat, no background cpuctl group, no schedtune and no
+  per-thread cpuset, so the trace is the only way to see the wait, and nice is the only
+  scheduling difference. Its `GATE` line says whether stock waits enough for a CPU (median >= 30
+  ms) at a background nice for a priority change to be worth an A/B. It leaves tracing off.
+  `tools/testing/sms_burst_frames.py`: the foreground's key handling and frame times (Messages
+  inbox, Settings) while a burst of SMS arrives; `sms_latency_ab.sh` runs it per arm with
+  `FG_RUNS=N` (and `ONLY_ARM=A|B` for one arm per lock window), `--compare A... -- B...` pools
+  the arms. KeyInject takes `\D`/`\U` for DPAD down/up
+  (docs/fixes/performance/sms-receive-priority.md).
 
 ## Conversation history
 
