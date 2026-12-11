@@ -29,10 +29,11 @@ public final class MainActivity extends BaseActivity {
     private static final int REQ_RECORD_AUDIO = 1;
 
     private static final int ROW_DICTATION = 0;
-    private static final int ROW_MICROPHONE = 1;
-    private static final int ROW_OVERLAY = 2;
-    private static final int ROW_NOTICES = 3;
-    private static final int ROW_COUNT = 4;
+    private static final int ROW_REMOVE_FILLERS = 1;
+    private static final int ROW_MICROPHONE = 2;
+    private static final int ROW_OVERLAY = 3;
+    private static final int ROW_NOTICES = 4;
+    private static final int ROW_COUNT = 5;
 
     private ListView listView;
     private RowAdapter adapter;
@@ -86,6 +87,10 @@ public final class MainActivity extends BaseActivity {
         switch (row) {
             case ROW_DICTATION:
                 toggleDictation();
+                break;
+            case ROW_REMOVE_FILLERS:
+                DictationPrefs.setRemoveFillers(this, !DictationPrefs.removeFillers(this));
+                adapter.notifyDataSetChanged();
                 break;
             case ROW_MICROPHONE:
                 requestMicrophone(false);
@@ -208,9 +213,12 @@ public final class MainActivity extends BaseActivity {
             }
 
             switch (position) {
-                case ROW_DICTATION: {
-                    boolean on = DictationPrefs.isEnabled(MainActivity.this);
-                    title.setText("Dictation");
+                case ROW_DICTATION:
+                case ROW_REMOVE_FILLERS: {
+                    boolean dictation = position == ROW_DICTATION;
+                    boolean on = dictation ? DictationPrefs.isEnabled(MainActivity.this)
+                        : DictationPrefs.removeFillers(MainActivity.this);
+                    title.setText(dictation ? "Dictation" : "Remove filler words");
                     value.setText(on ? "On" : "Off");
                     value.setTextColor(color(on ? R.color.live : R.color.text_muted));
                     value.setTypeface(on ? Family.MEDIUM : Typeface.DEFAULT);

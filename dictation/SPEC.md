@@ -14,6 +14,12 @@ speak.
 - **Enable switch**: lives in the Dictation app's main screen (default **Off**).
   When Dictation is **Off**, Keyboard Improved leaves `*` byte-for-byte
   identical to stock.
+- **Remove filler words**: **On** by default, including for existing installs.
+  Removes hesitations such as `um` and `uh`, and clear filler uses of `you know`
+  and `like` (e.g. “You know, we should go” and “It was, like, really good”).
+  When in doubt it leaves the words alone, including “Do you know the way?”,
+  “I like it”, and “It looks like rain.” When **Off**, the usual recognition
+  output is inserted unchanged. A change applies to the next dictation session.
 - **Starting dictation**: pressing `*` (`KEYCODE_STAR`) in a normal text field
   (never in password, number, phone, or date/time fields).
 - **Stopping dictation**:
@@ -58,11 +64,13 @@ text. D-pad Up/Down moves focus; OK activates the selected row:
 1. **Dictation**: `On` (green Medium) or `Off` (muted). OK toggles state;
    turning On without microphone permission requests `RECORD_AUDIO` first and
    enables once granted.
-2. **Microphone**: `Allowed` (green) or `Denied` (red). OK requests
+2. **Remove filler words**: `On` (green Medium) or `Off` (muted). OK toggles
+   and saves the setting, independently of the Dictation switch.
+3. **Microphone**: `Allowed` (green) or `Denied` (red). OK requests
    `RECORD_AUDIO` (or opens app details settings if already granted/blocked).
-3. **Caret overlay**: `Allowed` (green) or `Denied` (muted). OK opens Android's
+4. **Caret overlay**: `Allowed` (green) or `Denied` (muted). OK opens Android's
    overlay permission screen for this package.
-4. **Notices**: `Asr4All, ExecuTorch, XNNPACK`. OK opens the Notices screen.
+5. **Notices**: `Asr4All, ExecuTorch, XNNPACK`. OK opens the Notices screen.
 
 ### Notices screen
 

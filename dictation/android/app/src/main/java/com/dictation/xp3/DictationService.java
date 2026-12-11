@@ -312,6 +312,7 @@ public final class DictationService extends Service {
             : DictationPrefs.getTier(this);
         final int threads = explicitThreads > 0 ? explicitThreads : DictationPrefs.getThreads(this);
         final int nice = DictationPrefs.getDecodeNice(this);
+        final FillerWords fillers = new FillerWords(DictationPrefs.removeFillers(this));
 
         if (!benchMode) {
             if (!DictationPrefs.isEnabled(this)) {
@@ -385,7 +386,7 @@ public final class DictationService extends Service {
             public void run() {
                 decodeSched.enter(nice, threads);
                 try {
-                    runDecodeLoop(gen, callback, tier, threads, benchMode, wavPath, realtime);
+                    runDecodeLoop(gen, callback, tier, threads, benchMode, wavPath, realtime, fillers);
                 } finally {
                     decodeSched.exit();
                 }
@@ -448,7 +449,8 @@ public final class DictationService extends Service {
         int threads,
         boolean benchMode,
         String wavPath,
-        boolean realtime
+        boolean realtime,
+        FillerWords fillers
     ) {
         long tLoadStart = SystemClock.elapsedRealtime();
         AsrEngine eng;
@@ -502,7 +504,7 @@ public final class DictationService extends Service {
 
                 long stepStart = SystemClock.elapsedRealtime();
                 eng.decodeStream(readBuf, 0, n);
-                StreamDisplay.Update u = display.update(eng);
+                StreamDisplay.Update u = fillers.apply(display.update(eng), false);
                 int stepElapsed = (int) (SystemClock.elapsedRealtime() - stepStart);
                 decodeAccumMs += stepElapsed;
                 if (stepCount < stepMs.length) stepMs[stepCount++] = stepElapsed;
@@ -561,7 +563,7 @@ public final class DictationService extends Service {
                 notifyState(callback, DictationContract.STATE_FINALIZING, null);
                 finalStart = SystemClock.elapsedRealtime();
                 eng.finish();
-                StreamDisplay.Update end = display.finish(eng);
+                StreamDisplay.Update end = fillers.apply(display.finish(eng), true);
                 decodeAccumMs += (SystemClock.elapsedRealtime() - finalStart);
                 finalText = end.settled;
                 notifyFinal(callback, end.commitDelta);

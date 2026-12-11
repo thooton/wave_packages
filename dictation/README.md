@@ -4,7 +4,8 @@ Offline on-device English voice dictation for the Sonim XP3800, designed to work
 with Keyboard Improved (`mods/keyboard`). When enabled, pressing `*` in a text
 field starts listening, draws a blue caret and microphone badge beside the
 cursor, and streams punctuated, capitalized text directly into the field with no
-network access.
+network access. **Remove filler words** is on by default; turn it off in the
+Dictation app to keep the recognizer’s original wording.
 
 ## Model Notice & Licensing
 
