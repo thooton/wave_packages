@@ -335,19 +335,13 @@ class _Address extends StatefulWidget {
 }
 
 class _AddressState extends State<_Address> with Refena {
-  final _input = TextEditingController();
+  String _input = '';
   String? _error;
   bool _looking = false;
 
-  @override
-  void dispose() {
-    _input.dispose();
-    super.dispose();
-  }
-
   Future<void> _submit() async {
     if (_looking) return;
-    final fields = _input.text.trim().split(':');
+    final fields = _input.split(':');
     final ip = InternetAddress.tryParse(fields.first);
     final port = fields.length == 2 ? int.tryParse(fields.last) : ref.read(serverProvider)?.port;
     if (fields.length > 2 || ip?.type != InternetAddressType.IPv4 || port == null || port < 1 || port > 65535) {
@@ -362,12 +356,7 @@ class _AddressState extends State<_Address> with Refena {
       final response = await ref
           .read(httpProvider)
           .discovery
-          .register(
-            protocol: ProtocolType.https,
-            ip: ip!.address,
-            port: port,
-            payload: ref.read(deviceFullInfoProvider).toRegisterDto(),
-          )
+          .register(protocol: ProtocolType.https, ip: ip!.address, port: port, payload: ref.read(deviceFullInfoProvider).toRegisterDto())
           .timeout(const Duration(seconds: 6));
       if (mounted) Navigator.of(context).pop(response.body.toDevice(ip.address, port, true));
     } catch (_) {
@@ -381,27 +370,54 @@ class _AddressState extends State<_Address> with Refena {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Peer address'), toolbarHeight: 36, automaticallyImplyLeading: false),
-    body: SingleChildScrollView(
-      padding: const EdgeInsets.all(10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _input,
-            autofocus: true,
-            keyboardType: TextInputType.url,
-            textInputAction: TextInputAction.go,
-            onSubmitted: (_) => _submit(),
-            decoration: const InputDecoration(hintText: '192.168.1.2:53317'),
-          ),
-          if (_error case final error?) Text(error),
-          waveKeypadButton(_looking ? 'Looking…' : 'Find device', _submit),
-          waveKeypadButton('Back', () => Navigator.of(context).pop()),
-        ],
+  Widget build(BuildContext context) => WaveKeypadPage(
+    page: 'address',
+    title: 'Peer address',
+    controls: [
+      Text(_input.isEmpty ? 'IPv4 address or IP:port' : _input),
+      if (_error case final error?) Text(error),
+      WaveAddressKeys(
+        onKey: (key) {
+          if (_looking) return;
+          setState(() {
+            _error = null;
+            if (key == '⌫') {
+              if (_input.isNotEmpty) _input = _input.substring(0, _input.length - 1);
+            } else if (_input.length < 21) {
+              _input += key;
+            }
+          });
+        },
       ),
-    ),
+      waveKeypadButton(_looking ? 'Looking…' : 'Find device', _submit),
+      waveKeypadButton('Back', () => Navigator.of(context).pop()),
+    ],
+  );
+}
+
+/// The XP3800 does not need to enter punctuation through its Android IME.
+class WaveAddressKeys extends StatelessWidget {
+  const WaveAddressKeys({required this.onKey, super.key});
+
+  final ValueChanged<String> onKey;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (final row in const ['123.', '456:', '789⌫', '0'])
+        Row(
+          children: [
+            for (final key in row.split(''))
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: waveKeypadButton(key, () => onKey(key), first: key == '1', centered: true),
+                ),
+              ),
+            if (row == '0') const Spacer(flex: 3),
+          ],
+        ),
+    ],
   );
 }
 
@@ -424,14 +440,14 @@ List<Widget> _names(Iterable<String> names) => [
   if (names.length > 4) Text('… and ${names.length - 4} more'),
 ];
 
-Widget waveKeypadButton(String label, VoidCallback action, {bool first = false, Key? key}) => Padding(
+Widget waveKeypadButton(String label, VoidCallback action, {bool first = false, bool centered = false, Key? key}) => Padding(
   key: key,
   padding: const EdgeInsets.symmetric(vertical: 2),
   child: OutlinedButton(
     autofocus: first,
     onPressed: action,
     style: ButtonStyle(
-      alignment: Alignment.centerLeft,
+      alignment: centered ? Alignment.center : Alignment.centerLeft,
       minimumSize: const WidgetStatePropertyAll(Size(0, 38)),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 5)),

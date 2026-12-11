@@ -65,7 +65,7 @@ internal class XpStorage(private val activity: Activity) {
             val parent = CardGrant.document(tree, card, dir)
             val wanted = File(dir, name)
             val doc = CardGrant.document(tree, card, wanted)
-            if (!isDirectory(doc)) {
+            if (!isDirectory(tree, parent, doc)) {
                 val made = DocumentsContract.createDocument(
                     activity.contentResolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, name
                 ) ?: error("Cannot create SD card/Download/LocalSend.")
@@ -79,11 +79,25 @@ internal class XpStorage(private val activity: Activity) {
         return tree.toString()
     }
 
-    private fun isDirectory(uri: Uri): Boolean {
+    // Oreo throws when a direct query names a document that does not yet exist.
+    private fun isDirectory(tree: Uri, parent: Uri, wanted: Uri): Boolean {
+        val document = DocumentsContract.Document.COLUMN_DOCUMENT_ID
         val mime = DocumentsContract.Document.COLUMN_MIME_TYPE
-        return activity.contentResolver.query(uri, arrayOf(mime), null, null, null)?.use {
-            it.moveToFirst() && it.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR
-        } == true
+        val childId = DocumentsContract.getDocumentId(wanted)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent))
+        val rows = activity.contentResolver.query(children, arrayOf(document, mime), null, null, null)
+            ?: error("Cannot read the SD card directory.")
+        rows.use {
+            while (it.moveToNext()) {
+                if (it.getString(0).equals(childId, ignoreCase = true)) {
+                    check(it.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        "Cannot create SD card/Download/LocalSend: a file is in the way."
+                    }
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     fun completedPath(value: String): String? {
