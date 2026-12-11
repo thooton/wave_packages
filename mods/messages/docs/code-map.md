@@ -50,8 +50,10 @@ Config booleans in `apktool/res/values/bools.xml` (read-only for now; resources 
 | `ui/WaveComposePerf`, `ui/WaveHistory`, `ui/WaveStreetAddress`, `ui/WaveTextMms` | Conversation load, lightweight address links, inline text MMS |
 | `ui/WaveLongBody`, `ui/WaveTallBubble` (`WaveComposePerf.RowTextView`, `WaveComposePerf.rowInflater`) | Exceptionally long messages inline: background links, exact-width measure, windowed drawing, sliced tall bubble (docs/fixes/long-message) |
 | `ui/WaveMmsReply`, `ui/WaveMmsReplyText` (`MessageItem$PduLoadedMessageItemCallback`, `Conversation.getAttachmentInfo`, `MessagingNotification`) | MMS group replies shown inline (docs/fixes/mms-replies) |
+| `ui/WaveSearch` (`SearchConversationActivity`, its `QueryAddressTask$1` and `ThreadListQueryHandler`) | Inbox search: one Phone query for all matching contacts, opt-in timing markers (docs/fixes/performance/search.md) |
 | `wave/imsg/*`, `wave/WaveIMessageConfig`, `wave/WaveIMessageHost`, `transaction/WaveIMessageStore`, `transaction/WaveIMessageSend`, `ui/WaveIMessageUi`, `ui/WaveIMessageSettings` | Apple (iMessage) bridge client, foreground low-power service, routing, compose hint, settings & setup wizard |
 
 TelephonyProvider: `apps/TelephonyProvider/java/…/ThreadIntegrity` (docs/fixes/sms-orphaned-threads)
-and `WaveConversationSchema` / `WaveConversationQuery` (docs/fixes/conversation-load).
+and `WaveConversationSchema` / `WaveConversationQuery` (docs/fixes/conversation-load), and
+`WaveSearchQuery` / `WaveSearchIds` (`search-message` contact lookup, docs/fixes/performance/search.md).
 Magisk module extras: `module/service.sh` (boot-time `speed` dexopt, docs/fixes/performance).

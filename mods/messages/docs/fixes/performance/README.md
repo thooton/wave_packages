@@ -114,6 +114,12 @@ Left for later: the inbox root inflation still waits ~45 ms on its background in
 competes with the compose-root prewarm), RenderThread's EGL set-up (~140 ms) overlaps the
 first layout, and process start to `MmsApp.onCreate` is ~0.15-0.2 s.
 
+## Inbox search
+
+Typing in Menu > Search: one Phone query for all matching contacts and a batched contact thread
+lookup in the provider, same rows. A first letter matching 101 contacts went from 16.6 s to
+1.0 s before the result list changed; see [search.md](search.md).
+
 ## Verification
 `tools/testing/mms_suite.sh` 8/8 and the historical Argon RCS suite 13/13 on the build with all of
 the above; one notification (sound) per MMS checked in logcat (`updateNotification: new message`

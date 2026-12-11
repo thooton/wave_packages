@@ -1,7 +1,8 @@
 #!/bin/bash
 # tools/testing/push.sh : builds the on-device test helpers and pushes them to /data/local/tmp
 #   smsinject.dex  -> SmsInject (fake incoming SMS), WapPushInject (fake WAP push, e.g. MMS
-#                     notifications; used by mms_inject.sh), ProviderHammer (concurrent provider writes)
+#                     notifications; used by mms_inject.sh), ProviderHammer (concurrent provider writes),
+#                     SearchBench (inbox search timing and row digests, docs/fixes/performance/search.md)
 #   race.sh        -> orphaned-thread race reproducer
 # Usage on device afterwards:
 #   adb shell su -c 'CLASSPATH=/data/local/tmp/smsinject.dex app_process /system/bin SmsInject 22000 "hello" [count] [delayMs]'

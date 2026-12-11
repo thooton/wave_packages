@@ -139,6 +139,11 @@
 
     invoke-virtual {v0, p3}, Lcom/android/mms/ui/ConversationListViewAdapter;->changeCursor(Landroid/database/Cursor;)V
 
+    # PERF(search): opt-in timing marker (log.tag.WaveSearch)
+    iget-object v0, p0, Lcom/android/mms/ui/SearchConversationActivity$ThreadListQueryHandler;->this$0:Lcom/android/mms/ui/SearchConversationActivity;
+
+    invoke-static {v0, p3}, Lcom/android/mms/ui/WaveSearch;->shown(Landroid/app/ListActivity;Landroid/database/Cursor;)V
+
     goto :goto_0
 
     .line 348

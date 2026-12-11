@@ -341,6 +341,9 @@
     .locals 4
 
     .prologue
+    # PERF(search): opt-in timing marker (log.tag.WaveSearch)
+    invoke-static {p1}, Lcom/android/mms/ui/WaveSearch;->typed(Ljava/lang/CharSequence;)V
+
     const/4 v3, 0x0
 
     .line 163

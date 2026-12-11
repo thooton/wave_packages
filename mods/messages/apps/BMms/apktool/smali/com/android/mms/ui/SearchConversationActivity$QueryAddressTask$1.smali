@@ -75,7 +75,8 @@
     move-result-object v1
 
     .line 294
-    invoke-static {v0, v1}, Lcom/android/mms/ui/MessageUtils;->getAddressByName(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+    # PERF(search): one Phone query for all matching contacts instead of one per contact
+    invoke-static {v0, v1}, Lcom/android/mms/ui/WaveSearch;->addressByName(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object v0
 
