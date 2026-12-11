@@ -89,6 +89,30 @@ reset on reboot.
   interleaved A/B (A B, then B A, ...) of those benches with swap_bmms.sh and a FATAL/ANR check
   per arm; swaps A back at the end. Hold the phone lock around it.
 
+## Scrolling a long conversation
+Method, metrics and results: docs/fixes/performance/scroll.md.
+* `tools/testing/scroll_fixture.sh create|check|delete`: a synthetic 400-message conversation with
+  +15558886006 (SMS both ways, a text MMS every 9th, a photo MMS every 40th; bodies start with a tag
+  `sf0000`... for order checks). Runs `ScrollFixture` as root with root's `WRITE_SMS` app op allowed
+  for the run (reset on exit); `delete` removes the thread only when every message in it is a
+  fixture message, and `check`/`delete` never create a thread.
+* `tools/testing/scroll_bench.py --thread T [--mode hold|press] [--arms new,stock] [--cold]`:
+  keypad UP then DOWN passes (`KeyScroll`), per-key handling ms, keys/s, per-frame ms and janky
+  share from `gfxinfo`; `--arms new,stock` alternates ABBA in one boot through
+  `debug.wave.scroll.stock`; `--check-order ADDRESS` checks the visible rows' order, that the
+  arms end on the same selected row and that they show the same layout after each pass (every
+  Messages view's id, class and bounds, so bubble grouping).
+* `tools/testing/scroll_trace.sh OUT.trace T [keys] [us] [UP|DOWN]`: ART sampling trace of a held
+  key and the top main-thread methods (debuggable soft restart, see its header; it drops the
+  `oak adb` bridge, so run `oak adb connect` again; reboot afterwards).
+* `tools/testing/link_check.sh [fuzz] [country...]`: with the dev build installed, compares stock
+  Linkify's links with the `WaveScroll` phone-pass skip (`LinkCheck`: international, local, short
+  and Unicode numbers, the fixture's bodies and random fuzz; mask WEB|EMAIL|PHONE and PHONE) for
+  the phone's SIM country and each given `gsm.sim.operator.iso-country` value (set as root, `-` =
+  empty, restored on exit). Prints `LINKCHECK_OK` or the differing texts.
+* `tools/testing/scroll_links_test.py` (host): the phone-link check (every country Linkify could
+  use, no subscription state) and the grouping order in `MessageItem.canClusterWithMessage`.
+
 ## Search
 * `tools/testing/search_typing.py [--rounds 5] WORD...`: types each word into the inbox Search
   screen a letter at a time and times text change to result list (`log.tag.WaveSearch`),
