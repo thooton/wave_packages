@@ -50,7 +50,7 @@ This supplements the stock Messages behavior and the features listed in [README.
 
 ## Sending attachments
 
-- In an iMessage conversation, attaching an existing photo, video, or audio file uses the phone's 30 MiB total iMessage attachment budget, not the carrier MMS limit or its image resizing. Unsupported formats still show an error. Above the iMessage budget, Messages explains the limit instead of switching to MMS.
+- In an iMessage conversation, attaching an existing photo, video, or audio file uses the phone's 30 MiB total iMessage attachment budget, not the carrier MMS limit or its image resizing. Photos chosen from the picker or returned by the camera keep the composer’s route when the attachment is added in the background. Unsupported formats still show an error. Above the iMessage budget, Messages explains the limit instead of switching to MMS.
 - A media attachment selected for iMessage stays iMessage-only, including after saving a draft, changing recipients, a connection loss or restarting Messages. If it cannot be sent via iMessage, the composer keeps it or the conversation shows a failed send. Neither automatic retry nor retrying the failed message sends it by carrier. Delete the attachment or start a new MMS to choose the carrier instead.
 - Ordinary carrier attachments still use the stock carrier size limit, resizing and send flow. Text-only fallback is unchanged.
 

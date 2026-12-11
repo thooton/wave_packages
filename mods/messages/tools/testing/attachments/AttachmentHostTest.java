@@ -37,13 +37,9 @@ public final class AttachmentHostTest {
             check(!draft.getSlideshow().waveIMessageOnly, "MMS draft must not be marked");
             composer.iMessage = true;
             int mediaType = type;
-            if (type == 2) {
-                FutureTask<Integer> video = new FutureTask<>(() ->
-                        WaveIMessageAttachments.attach(draft, composer, mediaType, URI, true));
-                Runnable work = WaveIMessageAttachments.wrapVideo(composer, draft, video);
-                composer.iMessage = false; // disconnect after choosing the video, before the worker runs
-                new Thread(work).start();
-                check(video.get() == 0, "video uses the captured iMessage route");
+            if (type == 1 || type == 2) {
+                check(attachAsync(composer, draft, mediaType) == 0,
+                        "picker worker uses the captured iMessage route, type " + mediaType);
             } else {
                 check(WaveIMessageAttachments.attach(draft, composer, type, URI, true) == 0,
                         "iMessage accepts existing media, type " + type);
@@ -59,6 +55,20 @@ public final class AttachmentHostTest {
             WaveIMessageAttachments.restore(composer, URI, reopened.getSlideshow());
             check(reopened.getSlideshow().waveIMessageOnly, "retry restores iMessage-only route without host");
         }
+        // The missing photo hook also affected photos small enough to attach as MMS:
+        // they were accepted but were not marked iMessage-only if the connection dropped.
+        WorkingMessage small = new WorkingMessage(16 * 1024, MMS_LIMIT);
+        composer.iMessage = true;
+        check(attachAsync(composer, small, 1) == 0 && small.getSlideshow().waveIMessageOnly,
+                "small photo stays iMessage-only after disconnect");
+        WorkingMessage carrierPhoto = new WorkingMessage(16 * 1024, MMS_LIMIT);
+        check(attachAsync(composer, carrierPhoto, 1) == 0 && !carrierPhoto.getSlideshow().waveIMessageOnly,
+                "ordinary MMS photo stays on the carrier path");
+        check(attachAsync(composer, new WorkingMessage(MMS_LIMIT, MMS_LIMIT), 1) == -2,
+                "ordinary MMS photo still requests resizing above the carrier limit");
+        composer.iMessage = true;
+        check(attachAsync(composer, new WorkingMessage(IMSG_LIMIT + 1, MMS_LIMIT), 1)
+                == WaveIMessageAttachments.LIMIT_ERROR, "oversized iMessage photo does not request MMS resizing");
         composer.iMessage = true;
         WorkingMessage boundary = new WorkingMessage(IMSG_LIMIT, MMS_LIMIT);
         check(WaveIMessageAttachments.attach(boundary, composer, 1, URI, true) == 0, "exact limit");
@@ -72,6 +82,16 @@ public final class AttachmentHostTest {
         if (args.length != 0) streamFiles(args);
         System.out.println("attachment host tests passed (composer scopes, MMS limit, draft and retry intent"
                 + (args.length == 0 ? "" : ", JPEG/MP4/MP3 upload and server refusal") + ")");
+    }
+
+    private static int attachAsync(ComposeMessageActivity composer, WorkingMessage draft, int type)
+            throws Exception {
+        FutureTask<Integer> attach = new FutureTask<>(() ->
+                WaveIMessageAttachments.attach(draft, composer, type, URI, true));
+        Runnable work = WaveIMessageAttachments.wrapAsyncAttachment(composer, draft, attach);
+        composer.iMessage = false; // Disconnect after selection but before the worker runs.
+        new Thread(work).start();
+        return attach.get();
     }
 
     private static void streamFiles(String[] names) throws Exception {

@@ -78,7 +78,14 @@ def check_hooks():
     stock = (SMALI / "model/CarrierContentRestriction.smali").read_text()
     assert stock.index("->checkAttachmentSize(II)Z") < stock.index("->getMaxMessageSize()I")
     composer = (SMALI / "ui/ComposeMessageActivity.smali").read_text()
-    assert "->wrapVideo(" in composer and "->checkAttachmentSend(" in composer
+    # Both normal photo result branches (camera and gallery) dispatch addImageAsync,
+    # not the synchronous entry point. The wrapper has to run before dispatch.
+    results = composer.split(".method protected onActivityResult(", 1)[1].split(".end method", 1)[0]
+    assert results.count("->addImageAsync(Landroid/net/Uri;Z)V") == 2
+    for media in ("Image", "Video"):
+        worker = composer.split(f".method private add{media}Async(", 1)[1].split(".end method", 1)[0]
+        assert worker.index("->wrapAsyncAttachment(") < worker.index("->runAsync(")
+    assert "->checkAttachmentSend(" in composer
     working = (SMALI / "data/WorkingMessage.smali").read_text()
     assert working.count("WaveIMessageAttachments;->write(") == 2 and "->restore(" in working
     tx = (SMALI / "transaction/SendTransaction.smali").read_text()
