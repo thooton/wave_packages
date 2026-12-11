@@ -2,6 +2,7 @@
 """Repeatable cold/warm inbox launch benchmark (launcher intent -> ConversationList).
 
 usage: inbox_launch_bench.py [--runs N] [--modes cold,warm] [--settle S] [--label TEXT]
+                            [--samples FILE] [--round N] [--matched]
 
 cold: force-stop Messages, then launch (new process).
 warm: the process stays alive; the inbox activity was finished with BACK, then launch again
@@ -12,11 +13,14 @@ Per run it records, from the ActivityManager START line:
   rows        WaveLaunch inbox_rows: first nonempty list layout (pre-draw)
   cursor      WaveLaunch inbox_cursor: primary inbox cursor delivered
   app_ready   WaveLaunch app_ready (cold only): MmsApp.onCreate finished
-and prints the median, min, max and IQR per mode. The screen must be on and unlocked.
+and prints the median, min, max and IQR per mode. --samples appends one JSON line per valid
+run ({"label", "mode", "round", marks...}) so several sessions can be pooled (inbox_launch_ab.sh,
+inbox_launch_compare.py). --matched redoes left-out runs so each mode gets --runs valid samples.
+The screen must be on and unlocked.
 Needs adb on PATH (ANDROID_SERIAL selects the device). Only log tags and timings are read;
 no names, numbers or message text. Restores the log.tag properties on exit.
 """
-import argparse, re, statistics, subprocess, sys, time
+import argparse, json, re, statistics, subprocess, sys, time
 
 APP = "com.android.mms"
 CMP = APP + "/.ui.ConversationList"
@@ -115,6 +119,9 @@ def main():
     ap.add_argument("--modes", default="cold,warm")
     ap.add_argument("--settle", type=float, default=2.5)
     ap.add_argument("--label", default="")
+    ap.add_argument("--samples", default="")
+    ap.add_argument("--round", type=int, default=0)
+    ap.add_argument("--matched", action="store_true")
     a = ap.parse_args()
     for tag in TAGS:
         sh("setprop log.tag.%s DEBUG" % tag)
@@ -130,13 +137,23 @@ def main():
             # One discarded run per mode so the first sample isn't the first launch after a change.
             run_once(mode, a.settle)
             rs = []
-            for i in range(a.runs):
+            # --matched: redo left-out runs (up to as many again) so every mode has --runs valid
+            # samples and A/B arms compare equal counts.
+            tries = a.runs * 2 if a.matched else a.runs
+            for i in range(tries):
+                if a.matched and sum(1 for r in rs if "invalid" not in r) >= a.runs:
+                    break
                 m = run_once(mode, a.settle)
                 rs.append(m)
                 print("%s %s run %d: %s" % (a.label, mode, i + 1,
                       " ".join("%s=%.0f" % (k, v) for k, v in sorted(m.items(), key=lambda x: x[1]))),
                       flush=True)
             results[mode] = rs
+            if a.samples:
+                with open(a.samples, "a") as f:
+                    for r in rs:
+                        if "invalid" not in r:
+                            f.write(json.dumps(dict(r, label=a.label, mode=mode, round=a.round)) + "\n")
         print()
         for mode, rs in results.items():
             bad = sum(1 for r in rs if "invalid" in r)

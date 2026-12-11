@@ -59,8 +59,17 @@ reset on reboot.
 * `tools/testing/inbox_launch_bench.py [--runs N] [--modes cold,warm]`: repeated cold and warm
   launcher opens of the inbox; per run the ActivityManager `Displayed` and `TotalTime`, the
   `WaveLaunch` cursor, first-rows and app-ready marks; median, range and IQR per mode. Runs that
-  didn't recreate the activity are left out. Same conditions for both builds: fresh boot,
-  speed-compiled (`module/service.sh` done), the same uptime, screen on.
+  didn't recreate the activity are left out (`--matched` redoes them so each mode gets N valid
+  runs). Same conditions for both builds: fresh boot, speed-compiled (`module/service.sh` done),
+  the same uptime, screen on. `--samples FILE [--round R]` appends one JSON line per valid run.
+* `tools/testing/inbox_launch_ab.sh A.apk B.apk [C.apk ...]` (env `ROUNDS`, `RUNS`, `FIRST`,
+  `OUT`): interleaved cold/warm A/B of that bench with `swap_bmms.sh`, FATAL/ANR check per arm;
+  `tools/testing/inbox_launch_compare.py SAMPLES` pools the samples and applies a fixed
+  win/regression rule (90% bootstrap intervals, warm guard +10 ms). Method and results:
+  docs/fixes/performance/inbox-startup-priority.md.
+* `tools/testing/inbox_sched.sh OUTDIR [runs]`: kernel scheduler trace (root ftrace) of cold
+  inbox launches; `inbox_sched.py` prints per Messages thread the ms run and the ms waited for a
+  core in the first 900 ms, and the busiest other threads.
 * `tools/testing/inbox_trace.sh out.trace [us]`: ART sampling trace of one cold inbox launch
   (debuggable system, see its header; reboot afterwards). `trace_top.py out.trace METHOD
   --callers --thread=main` shows where a method is called from.
@@ -82,7 +91,9 @@ reset on reboot.
 * `tools/testing/conversation_trace.sh THREAD OUT.trace`: ART sampling trace of one cold open and
   its top main-thread methods (debuggable session, see the script header; reboot or
   `resetprop ro.debuggable 0` + soft restart afterwards).
-* `tools/testing/swap_bmms.sh APK` (`--save OUT.apk` first): swap only the module's Messages APK
+* `tools/testing/swap_bmms.sh APK` (`--save OUT.apk` first, `--recover` after a killed swap):
+  checksum-checked, keeps a recovery copy until the new APK verifies, one swap per phone at a
+  time (`swap_bmms_test.py` checks it on a fake phone). Swap only the module's Messages APK
   and compile it `speed`, without a reboot, for A/B timing of Messages-only changes. Swap the
   saved release APK back afterwards.
 * `tools/testing/conversation_open_ab.sh A.apk B.apk "THREAD..." [rounds] [runs] [warm_threads]`:

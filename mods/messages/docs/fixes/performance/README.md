@@ -115,6 +115,12 @@ Left for later: the inbox root inflation still waits ~45 ms on its background in
 competes with the compose-root prewarm), RenderThread's EGL set-up (~140 ms) overlaps the
 first layout, and process start to `MmsApp.onCreate` is ~0.15-0.2 s.
 
+Follow-up (finding, not shipped yet): startup thread priorities. A scheduler trace shows the 4
+cores saturated during a cold launch; running the warm-up workers at first-paint priority and the
+speculative compose-root inflation one step lower showed the inbox ~29 ms sooner cold but possibly
+a slower warm launch, so a confirming A/B with a fixed decision rule comes first; see
+[inbox-startup-priority.md](inbox-startup-priority.md).
+
 ## Inbox search
 
 Typing in Menu > Search: one Phone query for all matching contacts and a batched contact thread

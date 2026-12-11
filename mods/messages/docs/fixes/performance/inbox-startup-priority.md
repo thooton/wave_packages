@@ -1,0 +1,97 @@
+# Cold inbox launch: startup thread priorities (finding, not shipped yet)
+
+1.9.21 moved the first row bind's one-time work to two warm-up workers started in
+`MmsApp.onCreate` ([README.md](README.md#cold-inbox-launch-first-row-bind-1921)): the inbox
+showed ~136 ms sooner, but the inbox cursor arrived later (350 -> 453 ms) because more threads
+share the 4 cores during startup. This follow-up asked whether giving the first frame's work the
+cores first, and speculative work less, helps further.
+
+## Where the CPU goes (scheduler trace)
+
+`tools/testing/inbox_sched.sh OUTDIR [runs]` records a kernel scheduler trace (root ftrace,
+`sched_switch`/`sched_wakeup`/task events; no debuggable build needed) around cold launches and
+`inbox_sched.py` prints, per Messages thread, the ms it ran and the ms it was runnable but waited
+for a core in the first 900 ms of the process, plus the busiest threads of other processes.
+XP3800, 1.9.29, 2 cold launches each:
+
+| first 900 ms of the process | 1.9.29 (A) | B2 (below) |
+|---|---|---|
+| main thread: ran / waited for a core (ms) | 228-315 / 149-178 | 287-304 / 142-168 |
+| `wave-time-warm` ran / waited | 137-173 / 367-375 | 158-170 / 395-417 |
+| `wave-inbox-warm` ran / waited | 150-157 / 187-275 | 152-154 / 177-214 |
+| two `wave-row-pool` threads ran / waited | 114-148 / 237-331 | 111-151 / 254-388 |
+| all Messages threads ran / waited | 956-1141 / 1991-2188 | 1061-1151 / 2075-2398 |
+| other processes ran; cores idle | 2167-2435; 209-292 | 2187-2279; 260-262 |
+
+The 4 cores are saturated: Messages threads spend about twice as long waiting for a core as
+running, and other processes use more than half of the CPU in that window (surfaceflinger,
+SystemUI's RenderThread, system_server, the phone process). The single busiest outside thread,
+named `Shutdown thread`, belongs to a process that wasn't running at the pre-launch `ps`
+snapshot and ran 0.63-0.81 s in every window; it is worth identifying (it may be the `am` client
+of the benchmark itself, in which case it inflates every cold-launch measurement equally).
+(Raw traces of this session were lost with the VM; the numbers above are from the script's
+output.)
+
+## Candidates
+
+* **B1** (`WaveRowPool`): when the inbox opens, the thread inflating the speculative compose root
+  (70 views, started in `MmsApp.onCreate` for a later conversation open) drops one priority step
+  (`LESS_FAVORABLE`, not background, to keep AssetManager lock waits short): the mirror of
+  `composeOpening()`, which demotes the inbox root when a conversation opens first. It gets
+  `MORE_FAVORABLE` back as soon as a conversation claims the compose root or the inflation ends.
+  No change to pool sizes, the pool structure or refills.
+* **W** (`WaveInboxWarm`): the two warm-up workers run at `MORE_FAVORABLE`, like the other
+  first-paint workers (inbox query, inbox root, phone map), instead of the default priority.
+* **B2** = B1 + W.
+
+## Session 1 (XP3800, 1.9.29, 2026-12-11 17:41-17:58 UTC)
+
+`inbox_launch_ab.sh` (A = the released 1.9.29 `BMms.apk`, byte-identical to a master build, then
+B1, B2), 2 rounds (A B C, C B A), 6 cold + 6 warm launches per arm and round, 20 s settle after
+each `swap_bmms.sh`, one boot, screen on, same inbox. Warm runs whose activity wasn't recreated
+were left out (8-10 of 12 kept). No FATAL/ANR. `inbox_launch_compare.py` (90% bootstrap
+interval of the median difference):
+
+| metric (ms, lower is better) | A 1.9.29 | B1 | B2 |
+|---|---|---|---|
+| `inbox_cold_displayed_ms` | 889 (867-905), n=12 | 875, -14 [-41, +6] | 860, **-29 [-61, -6]** |
+| `inbox_cold_am_total_ms` | 844 (831-871) | 834, -10 [-40, +8] | 816, -28 [-56, -3] |
+| `inbox_cold_rows_ms` | 759 (737-788) | 737, -22 [-50, +5] | 732, **-27 [-60, -1]** |
+| `inbox_cold_cursor_ms` | 465 (446-501) | 473, +8 [-24, +27] | 482, +18 [-24, +37] |
+| `inbox_cold_app_ready_ms` | 227 (217-236) | 231, +4 | 226, -0 |
+| `inbox_warm_displayed_ms` | 265 (259-273), n=8 | 278, +13 [-4, +21] | 276, +11 [-1, +20] |
+| `inbox_warm_rows_ms` | 230 (225-232) | 228, -3 | 235, +4 [+2, +10] |
+| `inbox_warm_cursor_ms` | 104 (102-109) | 110, +6 | 113, +9 [+3, +12] |
+
+B2 shows the first frame and rows ~28 ms sooner cold, beyond the noise, but its warm launch may
+be slower by up to ~10-20 ms and its cold cursor by up to ~37 ms, so it was not shipped on this
+data. Cold numbers are higher than in the 1.9.21 write-up (889 vs 825 ms): the phone's load
+average was ~5 and it now holds a 600-message test thread; compare only within a session.
+
+## Decision rule for the confirming session (fixed before measuring)
+
+`inbox_launch_compare.py` applies it per arm against A:
+* win: cold displayed and cold rows median difference <= -15 ms with the whole 90% interval below
+  0, and cold displayed faster in at least 3 of 4 rounds;
+* guards (upper end of the 90% interval, so "not significant" alone never clears a regression):
+  warm displayed, rows, `am start` total and cursor <= +10 ms (under one 60 Hz frame of a
+  ~265 ms launch), cold cursor <= +25 ms, cold `app_ready` <= +15 ms;
+* then a cold conversation open of the same threads (`conversation_open_ab.sh`) no slower than
+  +10 ms median with its interval upper end <= +25 ms, and no FATAL/ANR.
+
+Arms A, W and B2 (W separates the warm-up priority from B1's demotion: the workers only run at
+process start, so a warm-launch effect can only come from B1), 4 rounds of 6 matched cold and
+warm samples (`--matched` redoes left-out runs), two back-to-back locks (`FIRST=3`).
+
+## Tooling notes
+
+* `swap_bmms.sh` used to write `cat staged > BMms.apk`: when an A/B was stopped during a swap,
+  the restore and the interrupted swap raced on one staging file and the redirect emptied
+  `BMms.apk` for ~30 s (Messages unusable until the release was swapped back by hand). It now
+  stages per run, checks the staged checksum before writing, keeps a recovery copy of the
+  current APK until the new one verifies (a failed write puts it back, `--recover` restores it
+  after a kill), cleans up after a kill and serializes swaps per phone (`flock`).
+  `tools/testing/swap_bmms_test.py` checks this against a fake phone. The write stays in place
+  (same inode) because Magisk's bind mount only shows the module's file that way.
+* `inbox_launch_bench.py --samples/--round/--matched`, `inbox_launch_ab.sh` (`FIRST` to continue
+  a session in a second lock), `inbox_launch_compare.py`, `inbox_sched.sh`/`.py`.
