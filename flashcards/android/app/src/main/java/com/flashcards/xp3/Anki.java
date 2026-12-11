@@ -67,6 +67,24 @@ final class Anki {
         return face;
     }
 
+    /** The white card Anki's deck options and graphs sit on: rounded, with a hairline border. */
+    static Drawable cardFace(Context context) {
+        GradientDrawable face = new GradientDrawable();
+        face.setColor(context.getColor(R.color.elevated));
+        face.setCornerRadius(Ui.dp(context, 6));
+        face.setStroke(1, context.getColor(R.color.border_subtle));
+        return face;
+    }
+
+    /** Plain text in a colour of the app's, at a size in sp. */
+    static TextView text(Context context, String value, float sp, int colorRes) {
+        TextView text = new TextView(context);
+        text.setText(value);
+        text.setTextSize(sp);
+        text.setTextColor(context.getColor(colorRes));
+        return text;
+    }
+
     /** The rounded grey Anki lays under the deck row the pointer is on. */
     static Drawable rowFace(Context context) {
         GradientDrawable on = new GradientDrawable();

@@ -1,7 +1,6 @@
 package com.flashcards.xp3;
 
 import android.content.Context;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.widget.LinearLayout;
@@ -48,11 +47,7 @@ final class OptionsPane extends LinearLayout {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(VERTICAL);
         card.setPadding(dp(10), dp(8), dp(8), dp(10));
-        GradientDrawable face = new GradientDrawable();
-        face.setColor(context.getColor(R.color.elevated));
-        face.setCornerRadius(dp(6));
-        face.setStroke(1, context.getColor(R.color.border_subtle));
-        card.setBackground(face);
+        card.setBackground(Anki.cardFace(context));
         addView(card, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
         TextView section = text("Daily Limits", 15, R.color.text);
@@ -153,11 +148,7 @@ final class OptionsPane extends LinearLayout {
     }
 
     private TextView text(String value, float sp, int colorRes) {
-        TextView text = new TextView(getContext());
-        text.setText(value);
-        text.setTextSize(sp);
-        text.setTextColor(getContext().getColor(colorRes));
-        return text;
+        return Anki.text(getContext(), value, sp, colorRes);
     }
 
     private int dp(float n) {
