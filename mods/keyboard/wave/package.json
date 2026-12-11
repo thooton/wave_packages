@@ -3,7 +3,7 @@
   "type": "module",
   "name": "Keyboard Improved",
   "summary": "Make XT9 super fast!!",
-  "description": "This tweak makes the stock XT9 keyboard ultra-responsive. With the Dictation app installed and switched on, * starts voice dictation in text fields.\n\n| Key press to suggestions | Stock | Improved |\n| --- | ---: | ---: |\n| Letters, median | 172 ms | 18 ms |\n| Letters, p95 | 212 ms | 26 ms |\n| Letters, p99 | not measured | 45 ms |\n| Letters, slowest | 247 ms | 76 ms |\n| Space, median | 96 ms | 20 ms |\n| Other keys, p95 | 131 ms | 26 ms |",
+  "description": "This tweak makes the stock XT9 keyboard ultra-responsive.\n\n| Key press to suggestions | Stock | Improved |\n| --- | ---: | ---: |\n| Letters, median | 172 ms | 18 ms |\n| Letters, p95 | 212 ms | 26 ms |\n| Letters, p99 | not measured | 45 ms |\n| Letters, slowest | 247 ms | 76 ms |\n| Space, median | 96 ms | 20 ms |\n| Other keys, p95 | 131 ms | 26 ms |",
   "author": "thooton",
   "homepage": "https://github.com/thooton/wave_packages/tree/master/mods/keyboard",
   "requires": {
