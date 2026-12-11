@@ -2,7 +2,8 @@
 """Minimal ART method-trace (.trace, v3, dual clock) reader: inclusive wall time per method for
 calls made under a given method name substring (or, with --children, the direct children of it in
 call order, >= 1 ms, with their start time in ms from the trace start).
-Usage: trace_top.py file.trace [root-substring] [n] [--children] [--thread=name-substring]
+(--callers: where root is called from, its 6 nearest callers, by inclusive time).
+Usage: trace_top.py file.trace [root-substring] [n] [--children|--callers] [--thread=name-substring]
 (--thread=main: the UI thread only)"""
 import struct, sys, collections
 
@@ -38,6 +39,8 @@ def tid_ok(tid):
 stacks = collections.defaultdict(list)   # tid -> [(mid, t_enter)]
 incl = collections.Counter(); calls = collections.Counter()
 children = '--children' in sys.argv  # only direct children of root, in call order
+callers = '--callers' in sys.argv    # who calls root: its 6 nearest callers, by inclusive time
+callers_us = collections.Counter(); callers_n = collections.Counter()
 order = []
 tfirst = None
 while p + recsize <= len(data):
@@ -69,6 +72,11 @@ while p + recsize <= len(data):
         while st:
             m, t0 = st.pop()
             if m == mid:
+                if callers:
+                    if root in methods.get(m, '') and not any(root in methods.get(x, '') for x, _ in st):
+                        chain = ' < '.join(methods.get(x, hex(x)) for x, _ in reversed(st[-6:]))
+                        callers_us[chain] += t - t0; callers_n[chain] += 1
+                    break
                 if children:
                     if st and root in methods.get(st[-1][0], ''):
                         order.append((t0, t - t0, m))
@@ -79,6 +87,10 @@ while p + recsize <= len(data):
                     if not any(x == m for x, _ in st):
                         incl[m] += t - t0; calls[m] += 1
                 break
+if callers:
+    for chain, us in callers_us.most_common(topn):
+        print(f'{us/1000:9.1f} ms {callers_n[chain]:6d}x  {chain[:400]}')
+    sys.exit(0)
 if children:
     order.sort()
     for t0, us, m in order:

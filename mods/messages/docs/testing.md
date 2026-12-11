@@ -45,6 +45,19 @@ reset on reboot.
   and without the optional MMS thread index.
 * `tools/testing/inbox_open.sh [samples]`: cold inbox window, contact map, query and first
   nonempty list layout timings. The phone must be unlocked. The script resets its log flags.
+* `tools/testing/inbox_launch_bench.py [--runs N] [--modes cold,warm]`: repeated cold and warm
+  launcher opens of the inbox; per run the ActivityManager `Displayed` and `TotalTime`, the
+  `WaveLaunch` cursor, first-rows and app-ready marks; median, range and IQR per mode. Runs that
+  didn't recreate the activity are left out. Same conditions for both builds: fresh boot,
+  speed-compiled (`module/service.sh` done), the same uptime, screen on.
+* `tools/testing/inbox_trace.sh out.trace [us]`: ART sampling trace of one cold inbox launch
+  (debuggable system, see its header; reboot afterwards). `trace_top.py out.trace METHOD
+  --callers --thread=main` shows where a method is called from.
+* `tools/testing/inbox_render_hash.sh`: hash of the visible inbox text (not the text), to check
+  that two builds show the same inbox; then opens the focused conversation and goes back.
+* `tools/testing/install_release.sh [version]`: put the released module back after testing a
+  dev build (`tools/deploy.sh`), then reboot. A reboot drops the `oak adb` bridge: connect with
+  `--idle 8m` so the lock survives it, and run `oak adb connect` again afterwards.
 * `tools/testing/conversation_open.sh THREAD [--cold]`: launch markers, row binds, PDU loads and
   WebView startup. Set `adb shell setprop log.tag.WaveLaunch DEBUG` before a cold launch to time
   app init, conversation view setup, history, and the first nonempty list layout. `rows_ready` is

@@ -493,6 +493,9 @@
     :cond_0
     sput-object p0, Lcom/android/mms/MmsApp;->sMmsApp:Lcom/android/mms/MmsApp;
 
+    # PERF(inbox first bind): own number, Patterns, ICU date styles and reply regexes off-main.
+    invoke-static {p0}, Lcom/android/mms/ui/WaveInboxWarm;->start(Landroid/content/Context;)V
+
     .line 86
     invoke-virtual {p0}, Lcom/android/mms/MmsApp;->getResources()Landroid/content/res/Resources;
 

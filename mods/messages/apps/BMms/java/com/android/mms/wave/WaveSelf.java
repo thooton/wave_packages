@@ -174,6 +174,7 @@ public final class WaveSelf {
         android.content.SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(ctx());
         if (n.equals(sp.getString(PREF, null))) return;
         sp.edit().putString(PREF, n).apply();
+        com.android.mms.ui.WaveInboxWarm.invalidateLocalNumber();
         Log.i(TAG, "learned own number from an incoming MMS");
     }
 
