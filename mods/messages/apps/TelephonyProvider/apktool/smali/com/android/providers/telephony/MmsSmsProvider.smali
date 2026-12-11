@@ -4600,6 +4600,45 @@
     return-void
 .end method
 
+# PERF(search): package-private bridges used by WaveSearchQuery
+.method ws_getSearchMessages(Landroid/net/Uri;Landroid/database/sqlite/SQLiteDatabase;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;
+    .locals 1
+
+    invoke-direct {p0, p1, p2, p3, p4}, Lcom/android/providers/telephony/MmsSmsProvider;->getSearchMessages(Landroid/net/Uri;Landroid/database/sqlite/SQLiteDatabase;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method ws_strictPhoneCompare()Z
+    .locals 1
+
+    iget-boolean v0, p0, Lcom/android/providers/telephony/MmsSmsProvider;->mUseStrictPhoneNumberComparation:Z
+
+    return v0
+.end method
+
+.method ws_addEscapeCharacter(Ljava/lang/String;)Ljava/lang/String;
+    .locals 1
+
+    invoke-direct {p0, p1}, Lcom/android/providers/telephony/MmsSmsProvider;->addEscapeCharacter(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method ws_getConversationQueryString(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    .locals 1
+
+    invoke-direct {p0, p1, p2, p3, p4}, Lcom/android/providers/telephony/MmsSmsProvider;->getConversationQueryString(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
 .method private getThreadIdByAddress(Ljava/lang/String;)Ljava/lang/String;
     .locals 2
 
@@ -7120,7 +7159,8 @@
 
     move-object/from16 v1, p1
 
-    invoke-direct {v0, v1, v6, v10, v11}, Lcom/android/providers/telephony/MmsSmsProvider;->getSearchMessages(Landroid/net/Uri;Landroid/database/sqlite/SQLiteDatabase;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;
+    # PERF(search): stock search SQL, contact thread lookup batched (docs/fixes/performance/search.md)
+    invoke-static {v0, v1, v6, v10, v11}, Lcom/android/providers/telephony/WaveSearchQuery;->search(Lcom/android/providers/telephony/MmsSmsProvider;Landroid/net/Uri;Landroid/database/sqlite/SQLiteDatabase;Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;
 
     move-result-object v6
 

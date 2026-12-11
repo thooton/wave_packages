@@ -65,6 +65,16 @@ reset on reboot.
   Use `log.tag.Mms=VERBOSE` separately for stock markers; it changes the startup workload.
   `trace_top.py` accepts `--thread=main` and ART streaming traces.
 
+## Search
+* `tools/testing/search_typing.py [--rounds 5] WORD...`: types each word into the inbox Search
+  screen a letter at a time and times text change to result list (`log.tag.WaveSearch`),
+  alternating stock and new code with `debug.wave.search.stock` (docs/fixes/performance/search.md).
+* `SearchBench [b]<runs> <text>...` (root `app_process`, in `smsinject.dex`): the screen's contact
+  lookup (`b`: batched) and provider query through the live providers, with row digests to
+  compare `debug.wave.search.stock` 1 and 0.
+* `tools/testing/search_ids_test.py`: host equivalence of the batched contact thread lookup with
+  stock's per-number SQL.
+
 ## SMS
 * `SmsInject <from> <body> [count] [delayMs]` (root `app_process`, see `push.sh`): a real
   SMS-DELIVER through the radio's broadcast path.

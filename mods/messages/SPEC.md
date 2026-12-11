@@ -26,6 +26,11 @@ This supplements the stock Messages behavior and the features listed in [README.
 - Messages, reactions, edits, unsends, and group notices from numbers on the Phone app’s Blocked numbers list are ignored. A blocked group member does not prevent messages from unblocked members from arriving.
 - Changes to the blocked list apply without restarting Messages and do not alter existing messages or restore discarded ones. Email-based iMessage senders and sent messages synced from the user’s own Apple devices are unchanged.
 
+## Inbox search
+
+- Menu > Search lists the same conversations, in the same order and with the same dates and snippets, as stock Messages for the typed text: conversations with a contact whose name contains it, and conversations whose SMS, MMS text, subject or address contains it, newest first.
+- The list follows each typed letter within about a second, also when the letter matches many contacts and messages. Opening a result opens that conversation as before.
+
 ## Incoming messages
 
 - The inbox and the open conversation reflect incoming messages without rebuilding the list for each overlapping notification from the message database. Returning to either screen refreshes changes made while it was stopped.
