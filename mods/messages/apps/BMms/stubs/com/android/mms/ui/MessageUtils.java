@@ -9,4 +9,5 @@ public class MessageUtils {
     public static String getLocalNumber() { return null; }
     public static String getAddressByName(Context c, String name) { return null; }
     public static String formatTimeStampString(Context c, long date) { return null; }
+    public static void launchSlideshowActivity(Context c, android.net.Uri uri, int requestCode) {}
 }

@@ -120,6 +120,13 @@ Typing in Menu > Search: one Phone query for all matching contacts and a batched
 lookup in the provider, same rows. A first letter matching 101 contacts went from 16.6 s to
 1.0 s before the result list changed; see [search.md](search.md).
 
+## Opening an MMS photo
+
+Rows of a conversation start the viewer without rewriting the message's parts first, and the
+viewer decodes photos at the size the screen needs, rotates them while drawing and loads the
+thumbnail strip afterwards. A 1600x1200 sideways photo went from 1.0 s to 0.23 s between OK and
+its first frame; see [attachment-open.md](attachment-open.md).
+
 ## Verification
 `tools/testing/mms_suite.sh` 8/8 and the historical Argon RCS suite 13/13 on the build with all of
 the above; one notification (sound) per MMS checked in logcat (`updateNotification: new message`

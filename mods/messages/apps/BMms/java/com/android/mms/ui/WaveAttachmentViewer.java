@@ -172,10 +172,20 @@ public final class WaveAttachmentViewer {
         }
     }
 
+    /**
+     * PERF(attachment open): decode photos only as large as the screen at full zoom needs,
+     * apply EXIF orientation when drawing instead of copying the bitmap, and load the strip's
+     * thumbnails and sizes after the first photo. {@code debug.wave.attach.stock} restores the
+     * stock decode for A/B measurements (see WaveAttachOpen).
+     */
+    private final boolean fastDecode;
+    private boolean thumbsPending = false;
+
     private WaveAttachmentViewer(Activity act, Uri mmsUri, long mmsId) {
         this.act = act;
         this.mmsUri = mmsUri;
         this.mmsId = mmsId;
+        this.fastDecode = !WaveAttachOpen.stockDecode();
     }
 
     // --- Lifecycle hooks called from AttachmentViewActivity ---
@@ -189,6 +199,7 @@ public final class WaveAttachmentViewer {
         if (data == null || !"content".equals(data.getScheme())) return false;
         long mmsId = parseMmsId(data);
         if (mmsId <= 0) return false;
+        WaveAttachOpen.mark("viewer_create");
 
         WaveAttachmentViewer viewer = new WaveAttachmentViewer(act, data, mmsId);
         ACTIVE.put(act, viewer);
@@ -301,6 +312,7 @@ public final class WaveAttachmentViewer {
         IO_EXEC.execute(() -> {
             if (markUnread) markAsRead();
             loadParts();
+            WaveAttachOpen.mark("parts");
             main.post(() -> {
                 if (destroyed) return;
                 if (parts.isEmpty()) {
@@ -317,6 +329,7 @@ public final class WaveAttachmentViewer {
                     captionTv.setText(captionText);
                     captionTv.setVisibility(View.VISIBLE);
                 }
+                thumbsPending = fastDecode;
                 buildThumbnailStrip();
                 showPart(0);
             });
@@ -364,7 +377,7 @@ public final class WaveAttachmentViewer {
 
                 String bestName = !fn.isEmpty() ? fn : (!cl.isEmpty() ? cl : name);
                 Uri uri = Uri.parse("content://mms/part/" + id);
-                long sz = measurePartSize(uri);
+                long sz = fastDecode ? -1 : measurePartSize(act, uri);
                 parts.add(new PartItem(id, uri, ct, bestName, kind, sz));
             }
         } catch (Throwable t) {
@@ -373,12 +386,12 @@ public final class WaveAttachmentViewer {
         captionText = cap.toString().trim();
     }
 
-    private long measurePartSize(Uri uri) {
+    private static long measurePartSize(Context ctx, Uri uri) {
         try (android.content.res.AssetFileDescriptor afd =
-                     act.getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                     ctx.getContentResolver().openAssetFileDescriptor(uri, "r")) {
             if (afd != null && afd.getLength() >= 0) return afd.getLength();
         } catch (Throwable ignored) {}
-        try (InputStream in = act.getContentResolver().openInputStream(uri)) {
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
             if (in == null) return 0;
             long total = 0;
             byte[] buf = new byte[4096];
@@ -405,13 +418,20 @@ public final class WaveAttachmentViewer {
         stripTiles.clear();
         for (int i = 0; i < parts.size(); i++) {
             final int idx = i;
-            ThumbTileView tile = new ThumbTileView(act, parts.get(i));
+            ThumbTileView tile = new ThumbTileView(act, parts.get(i), !thumbsPending);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(68), dp(66));
             if (i > 0) lp.leftMargin = dp(4);
             tile.setOnClickListener(v -> showPart(idx));
             stripRow.addView(tile, lp);
             stripTiles.add(tile);
         }
+    }
+
+    /** Fast mode: thumbnails and sizes load once the first part is on screen (or failed). */
+    private void startThumbLoads() {
+        if (!thumbsPending || destroyed) return;
+        thumbsPending = false;
+        for (ThumbTileView t : stripTiles) t.loadThumb();
     }
 
     private void updateStripSelection() {
@@ -437,6 +457,7 @@ public final class WaveAttachmentViewer {
         contentHost.removeAllViews();
 
         PartItem item = parts.get(idx);
+        if (item.kind != PartItem.Kind.IMAGE) startThumbLoads();
         switch (item.kind) {
             case IMAGE:
                 showImage(item);
@@ -471,8 +492,13 @@ public final class WaveAttachmentViewer {
         contentHost.addView(spinner, new FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER));
 
         final int expectedIdx = currentIndex;
+        final boolean fast = fastDecode;
+        final int maxEdge = fast ? zoomDecodeEdge() : 960;
         IO_EXEC.execute(() -> {
-            Bitmap bmp = decodeCrispBitmap(act, item.uri, 960);
+            int[] orient = {ExifInterface.ORIENTATION_NORMAL};
+            Bitmap bmp = fast ? decodeRaw(act, item.uri, maxEdge, orient)
+                    : decodeCrispBitmap(act, item.uri, maxEdge);
+            WaveAttachOpen.mark("decoded");
             main.post(() -> {
                 if (destroyed || currentIndex != expectedIdx) {
                     if (bmp != null && !bmp.isRecycled()) bmp.recycle();
@@ -480,17 +506,42 @@ public final class WaveAttachmentViewer {
                 }
                 contentHost.removeView(spinner);
                 if (bmp != null) {
-                    zp.setBitmap(bmp);
+                    zp.markNextFrame = WaveAttachOpen.MARKS;
+                    zp.setBitmap(bmp, fast ? orient[0] : ExifInterface.ORIENTATION_NORMAL);
                 } else {
                     showErrorLabel("Couldn't open image");
                 }
+                startThumbLoads();
             });
         });
+    }
+
+    /**
+     * Longest edge a photo needs: the screen's longest edge at full zoom (full-screen fit times
+     * ZoomPhotoView.ZOOM), so neither the fitted nor the zoomed photo is ever upscaled.
+     */
+    private int zoomDecodeEdge() {
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        try {
+            act.getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+        } catch (Throwable t) {
+            dm = act.getResources().getDisplayMetrics();
+        }
+        int edge = Math.max(dm.widthPixels, dm.heightPixels);
+        if (edge <= 0) return 960;
+        return Math.min(960, (int) Math.ceil(edge * ZoomPhotoView.ZOOM));
     }
 
     private static final int SMALL_IMAGE_READ_LIMIT = 512 * 1024;
 
     static Bitmap decodeCrispBitmap(Context ctx, Uri uri, int maxEdge) {
+        int[] orient = {ExifInterface.ORIENTATION_NORMAL};
+        Bitmap raw = decodeRaw(ctx, uri, maxEdge, orient);
+        return raw == null ? null : applyExifOrientation(raw, orient[0]);
+    }
+
+    /** Decoded as stored; the EXIF orientation goes to {@code orientOut[0]}. */
+    static Bitmap decodeRaw(Context ctx, Uri uri, int maxEdge, int[] orientOut) {
         try {
             // PERF: single ContentResolver open (1 Binder IPC instead of 3!) for <= 512 KB images
             // (covers 100% of 640px server previews and nearly all MMS photos).
@@ -519,8 +570,8 @@ public final class WaveAttachmentViewer {
                     opts.inPreferredConfig = Bitmap.Config.RGB_565;
                 }
                 Bitmap raw = BitmapFactory.decodeByteArray(small, 0, small.length, opts);
-                if (raw == null) return null;
-                return applyExifOrientation(raw, orient);
+                orientOut[0] = orient;
+                return raw;
             }
 
             // Streaming fallback for > 512 KB full-resolution images.
@@ -556,8 +607,8 @@ public final class WaveAttachmentViewer {
                 if (in == null) return null;
                 raw = BitmapFactory.decodeStream(in, null, opts);
             }
-            if (raw == null) return null;
-            return applyExifOrientation(raw, orient);
+            orientOut[0] = orient;
+            return raw;
         } catch (Throwable t) {
             Log.w(TAG, "decodeCrispBitmap failed for " + uri, t);
             return null;
@@ -582,7 +633,8 @@ public final class WaveAttachmentViewer {
         }
     }
 
-    private static Bitmap applyExifOrientation(Bitmap src, int orient) {
+    /** The EXIF orientations the viewer applies; null for none (as before: 5 and 7 are ignored). */
+    static Matrix orientationMatrix(int orient) {
         Matrix m = new Matrix();
         switch (orient) {
             case ExifInterface.ORIENTATION_ROTATE_90: m.postRotate(90); break;
@@ -590,8 +642,14 @@ public final class WaveAttachmentViewer {
             case ExifInterface.ORIENTATION_ROTATE_270: m.postRotate(270); break;
             case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: m.postScale(-1, 1); break;
             case ExifInterface.ORIENTATION_FLIP_VERTICAL: m.postScale(1, -1); break;
-            default: return src;
+            default: return null;
         }
+        return m;
+    }
+
+    private static Bitmap applyExifOrientation(Bitmap src, int orient) {
+        Matrix m = orientationMatrix(orient);
+        if (m == null) return src;
         try {
             Bitmap rotated = Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
             if (rotated != src) src.recycle();
@@ -1184,10 +1242,12 @@ public final class WaveAttachmentViewer {
 
         if (parts.size() > 1) {
             if (key == KeyEvent.KEYCODE_DPAD_LEFT && currentIndex > 0) {
+                WaveAttachOpen.mark("nav");
                 showPart(currentIndex - 1);
                 return true;
             }
             if (key == KeyEvent.KEYCODE_DPAD_RIGHT && currentIndex < parts.size() - 1) {
+                WaveAttachOpen.mark("nav");
                 showPart(currentIndex + 1);
                 return true;
             }
@@ -1427,7 +1487,7 @@ public final class WaveAttachmentViewer {
         private final RectF dstRect = new RectF();
         private final Rect srcRect = new Rect();
 
-        ThumbTileView(Context ctx, PartItem item) {
+        ThumbTileView(Context ctx, PartItem item, boolean loadNow) {
             super(ctx);
             this.item = item;
             float den = ctx.getResources().getDisplayMetrics().density;
@@ -1435,7 +1495,7 @@ public final class WaveAttachmentViewer {
             textPaint.setColor(0xFF616161);
             textPaint.setTextSize(10.5f * den);
             textPaint.setTextAlign(Paint.Align.CENTER);
-            loadThumb();
+            if (loadNow) loadThumb();
         }
 
         void setSelectedTile(boolean sel) {
@@ -1450,9 +1510,11 @@ public final class WaveAttachmentViewer {
             thumb = null;
         }
 
-        private void loadThumb() {
+        void loadThumb() {
             final Context app = getContext().getApplicationContext();
             IO_EXEC.execute(() -> {
+                final long size = item.sizeBytes < 0 ? measurePartSize(app, item.uri) : -1;
+                if (size >= 0) post(() -> { item.sizeBytes = size; invalidate(); });
                 Bitmap b = null;
                 if (item.kind == PartItem.Kind.IMAGE || item.kind == PartItem.Kind.GIF) {
                     b = decodeCrispBitmap(app, item.uri, 120);
@@ -1561,17 +1623,40 @@ public final class WaveAttachmentViewer {
 
     /** Aspect-preserving photo view with 2.2x D-pad zoom & clamped pan on white background. */
     private static final class ZoomPhotoView extends View {
+        static final float ZOOM = 2.2f;
         private Bitmap bmp;
+        /** Bitmap -> upright photo (EXIF orientation); null when stored upright. */
+        private Matrix orient;
+        private float photoW, photoH;
         private boolean zoomed = false;
         private float panX = 0f, panY = 0f;
+        boolean markNextFrame = false;
         private final Matrix drawMatrix = new Matrix();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
         ZoomPhotoView(Context ctx) { super(ctx); }
 
         void setBitmap(Bitmap b) {
+            setBitmap(b, ExifInterface.ORIENTATION_NORMAL);
+        }
+
+        void setBitmap(Bitmap b, int exifOrientation) {
             recycleBitmap();
             bmp = b;
+            orient = null;
+            if (b != null) {
+                photoW = b.getWidth();
+                photoH = b.getHeight();
+                Matrix m = orientationMatrix(exifOrientation);
+                if (m != null) {
+                    RectF r = new RectF(0, 0, photoW, photoH);
+                    m.mapRect(r);
+                    m.postTranslate(-r.left, -r.top);
+                    photoW = r.width();
+                    photoH = r.height();
+                    orient = m;
+                }
+            }
             zoomed = false;
             panX = 0f;
             panY = 0f;
@@ -1602,15 +1687,14 @@ public final class WaveAttachmentViewer {
 
         private float fitScale() {
             if (bmp == null || getWidth() <= 0 || getHeight() <= 0) return 1f;
-            return Math.min(getWidth() / (float) bmp.getWidth(),
-                    getHeight() / (float) bmp.getHeight());
+            return Math.min(getWidth() / photoW, getHeight() / photoH);
         }
 
         private void clampPan() {
             if (bmp == null) return;
-            float scale = fitScale() * (zoomed ? 2.2f : 1f);
-            float bw = bmp.getWidth() * scale;
-            float bh = bmp.getHeight() * scale;
+            float scale = fitScale() * (zoomed ? ZOOM : 1f);
+            float bw = photoW * scale;
+            float bh = photoH * scale;
             float maxX = Math.max(0f, (bw - getWidth()) * 0.5f);
             float maxY = Math.max(0f, (bh - getHeight()) * 0.5f);
             panX = Math.max(-maxX, Math.min(maxX, panX));
@@ -1622,14 +1706,19 @@ public final class WaveAttachmentViewer {
             if (bmp == null || bmp.isRecycled()) return;
             float vw = getWidth(), vh = getHeight();
             if (vw <= 0 || vh <= 0) return;
-            float scale = fitScale() * (zoomed ? 2.2f : 1f);
+            float scale = fitScale() * (zoomed ? ZOOM : 1f);
             clampPan();
-            float tx = (vw - bmp.getWidth() * scale) * 0.5f + panX;
-            float ty = (vh - bmp.getHeight() * scale) * 0.5f + panY;
-            drawMatrix.reset();
+            float tx = (vw - photoW * scale) * 0.5f + panX;
+            float ty = (vh - photoH * scale) * 0.5f + panY;
+            if (orient != null) drawMatrix.set(orient); else drawMatrix.reset();
             drawMatrix.postScale(scale, scale);
             drawMatrix.postTranslate(tx, ty);
             c.drawBitmap(bmp, drawMatrix, paint);
+            if (markNextFrame) {
+                markNextFrame = false;
+                WaveAttachOpen.mark("drawn");
+                post(() -> WaveAttachOpen.mark("frame"));
+            }
         }
     }
 

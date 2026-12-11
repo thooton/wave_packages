@@ -47,6 +47,7 @@ Config booleans in `apktool/res/values/bools.xml` (read-only for now; resources 
 | `transaction/WaveMmsReceive` (`PushReceiver`, `TransactionService`, ack composers) | held placeholder, reveal/sweep, Report-Allowed, MMS test network |
 | `transaction/WavePerf` (`MessagingNotification`, `NotificationTransaction`, `TransactionService`, `PushReceiver`, `DownloadManager`) | receive latency |
 | `ui/WaveInboxWarm` (`MmsApp.onCreate`, `MessageUtils.isLocalNumber`) | Cold inbox first row bind: off-main warm-up, own number reused for 2 s (docs/fixes/performance) |
+| `ui/WaveAttachOpen` (`MessageUtils.viewMmsMessageAttachment`), `ui/WaveAttachmentViewer` (`AttachmentViewActivity`) | Attachment viewer: conversation rows open it without re-persisting parts; screen-sized photo decode (docs/fixes/performance) |
 | `ui/WaveComposePerf`, `ui/WaveHistory`, `ui/WaveStreetAddress`, `ui/WaveTextMms` | Conversation load, lightweight address links, inline text MMS |
 | `ui/WaveLongBody`, `ui/WaveTallBubble` (`WaveComposePerf.RowTextView`, `WaveComposePerf.rowInflater`) | Exceptionally long messages inline: background links, exact-width measure, windowed drawing, sliced tall bubble (docs/fixes/long-message) |
 | `ui/WaveMmsReply`, `ui/WaveMmsReplyText` (`MessageItem$PduLoadedMessageItemCallback`, `Conversation.getAttachmentInfo`, `MessagingNotification`) | MMS group replies shown inline (docs/fixes/mms-replies) |
