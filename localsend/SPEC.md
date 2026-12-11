@@ -13,8 +13,11 @@ signing key and a distinct Android application ID.
 - Run LocalSend on both devices on the same network. Leave encryption on in
   stock LocalSend. On the XP3800, use Up/Down to move the visible highlight,
   Center to select, and Back to go back or cancel a transfer.
-- **Send files** opens Android's file picker. Choose a file, then a nearby
-  device, then **Send now**. Use **Scan again** if needed. **Enter IP address**
+- **Send files** opens Android's file picker at the SD card's top folder (the
+  phone's Download folder when there is no card), because Android 8.1's picker
+  can't reach its drawer or leave an empty Recent list with the D-pad. Move
+  between items with the D-pad, Center opens a folder or picks a file, and
+  Back goes up. Choose a file, then a nearby device, then **Send now**. Use **Scan again** if needed. **Enter IP address**
   opens an on-screen D-pad keypad for entering an IPv4 address and optional
   port for a peer that multicast did not find. The send screen shows waiting, progress, and the result.
 - For receiving, choose **Allow SD card access** and accept Android's prompt.

@@ -100,6 +100,14 @@ internal class XpStorage(private val activity: Activity) {
         return false
     }
 
+    // Android 8.1's picker traps the D-pad on an empty Recent view and its drawer
+    // can't be reached without touch, so sending starts where folders are items:
+    // the card's top folder, or the phone's Download when there is no card.
+    fun pickerStart(): Uri = DocumentsContract.buildDocumentUri(
+        "com.android.externalstorage.documents",
+        card()?.let { "${it.name}:" } ?: "primary:${Environment.DIRECTORY_DOWNLOADS}",
+    )
+
     fun completedPath(value: String): String? {
         val card = card() ?: return null
         val granted = CardGrant.tree(activity, card) ?: return null

@@ -36,6 +36,7 @@ class _WaveKeypadState extends State<WaveKeypad> with Refena, WidgetsBindingObse
   List<CrossFile> _files = [];
   String? _card;
   String? _notice;
+  String? _offerChecked;
   Device? _target;
   bool _choosing = false;
   bool _busy = false;
@@ -214,6 +215,11 @@ class _WaveKeypadState extends State<WaveKeypad> with Refena, WidgetsBindingObse
   Widget build(BuildContext context) {
     final server = ref.watch(serverProvider);
     final incoming = server?.session;
+    // The card can come out while LocalSend stays open: check it again for each offer.
+    if (incoming != null && incoming.status == SessionStatus.waiting && incoming.sessionId != _offerChecked) {
+      _offerChecked = incoming.sessionId;
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_updateCard()));
+    }
     final outgoing = ref.watch(sendProvider).values.firstOrNull;
     final devices = ref.watch(nearbyDevicesProvider).devices.values.toList()..sort((a, b) => a.alias.toLowerCase().compareTo(b.alias.toLowerCase()));
     final ip = ref.watch(localIpProvider).localIps.firstOrNull;

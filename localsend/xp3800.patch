@@ -70,7 +70,7 @@ index 4a99120..fcf424a 100644
               This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
          <meta-data
 diff --git a/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt b/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt
-index 6da642c..b33d88e 100644
+index 6da642c..31316f6 100644
 --- a/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt
 +++ b/app/android/app/src/main/kotlin/org/localsend/localsend_app/MainActivity.kt
 @@ -9,6 +9,7 @@ import android.content.pm.PackageManager
@@ -150,7 +150,15 @@ index 6da642c..b33d88e 100644
                  result.error("OPEN_FAILED", "The content provider did not return a file descriptor", null)
                  return
              }
-@@ -349,6 +379,11 @@ class MainActivity : FlutterActivity() {
+@@ -339,6 +369,7 @@ class MainActivity : FlutterActivity() {
+             addCategory(Intent.CATEGORY_OPENABLE)
+             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+             putExtra("multi-pick", true)
++            putExtra(DocumentsContract.EXTRA_INITIAL_URI, xpStorage.pickerStart())
+             type = "*/*"
+             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+         }
+@@ -349,6 +380,11 @@ class MainActivity : FlutterActivity() {
      @Override
      override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
          super.onActivityResult(requestCode, resultCode, data)
@@ -162,7 +170,7 @@ index 6da642c..b33d88e 100644
          if (resultCode == Activity.RESULT_CANCELED) {
              pendingResult?.error("CANCELED", "Canceled", null)
              pendingResult = null
-@@ -408,19 +443,17 @@ class MainActivity : FlutterActivity() {
+@@ -408,19 +444,17 @@ class MainActivity : FlutterActivity() {
                      data.data != null -> listOf(data.data!!)
                      else -> {
                          pendingResult?.error("Error", "Failed to access file", null)
