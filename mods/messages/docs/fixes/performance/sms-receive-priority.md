@@ -5,7 +5,8 @@ handler thread, created at `THREAD_PRIORITY_BACKGROUND` (nice 10). The question:
 the `SMS_DELIVER` job at `THREAD_PRIORITY_DEFAULT` (nice 0, then back to the thread's own priority)
 show an SMS sooner without costing the foreground? **Answer so far: no evidence that it helps, a
 possible cold-start regression, and the A/B is unfinished. The change is not in the source tree and
-was never released; Messages Improved 1.9.31 has the same app code as 1.9.30.**
+was never released; Messages Improved 1.9.31 and 1.9.32 (which adds the tools below) have the
+same app code as 1.9.30.**
 
 ## The candidate (dropped, described for the record)
 
