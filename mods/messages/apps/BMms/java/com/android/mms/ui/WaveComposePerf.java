@@ -276,6 +276,11 @@ public final class WaveComposePerf {
 
             int mask = linkMask(text, baseLinkMask, linkStreets);
             int effectiveMask = mask & ~Linkify.MAP_ADDRESSES;
+            // PERF(scroll): skip Linkify's phone pass (and its telephony binder calls) when its
+            // number finder finds no number here; see WaveScroll.
+            if ((effectiveMask & Linkify.PHONE_NUMBERS) != 0 && !WaveScroll.mayLinkPhone(text)) {
+                effectiveMask &= ~Linkify.PHONE_NUMBERS;
+            }
             if (getAutoLinkMask() != effectiveMask) {
                 setAutoLinkMask(effectiveMask);
             }

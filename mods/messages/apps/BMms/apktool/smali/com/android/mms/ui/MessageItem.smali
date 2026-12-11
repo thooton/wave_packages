@@ -1221,6 +1221,38 @@
 
     .line 353
     :goto_0
+    # PERF(scroll): the same three side-effect-free checks, isSameSub (a telephony binder call for
+    # messages stored without a subscription) last, so it runs only when the others pass. Stock
+    # order with debug.wave.scroll.stock=1 (WaveScroll).
+    invoke-static {}, Lcom/android/mms/ui/WaveScroll;->stock()Z
+
+    move-result v5
+
+    if-nez v5, :wave_scroll_stock
+
+    invoke-direct {p0, v0, v1}, Lcom/android/mms/ui/MessageItem;->isInDateDelta(J)Z
+
+    move-result v5
+
+    if-eqz v5, :cond_2
+
+    invoke-direct {p0, v2}, Lcom/android/mms/ui/MessageItem;->isSameBox(I)Z
+
+    move-result v5
+
+    if-eqz v5, :cond_2
+
+    invoke-direct {p0, v4}, Lcom/android/mms/ui/MessageItem;->isSameSub(I)Z
+
+    move-result v5
+
+    if-eqz v5, :cond_2
+
+    const/4 v5, 0x1
+
+    return v5
+
+    :wave_scroll_stock
     invoke-direct {p0, v4}, Lcom/android/mms/ui/MessageItem;->isSameSub(I)Z
 
     move-result v4

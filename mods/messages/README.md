@@ -30,6 +30,8 @@ What it changes (the UI stays as it is):
   [receipts](docs/fixes/receipts/README.md), [mms-ack](docs/fixes/mms-ack/README.md)
 * **Inbox search results as you type** instead of seconds per letter, with the same results:
   [search](docs/fixes/performance/search.md)
+* **Smoother keypad scrolling in long conversations** (fewer janky frames, same links and
+  bubble grouping): [scroll](docs/fixes/performance/scroll.md)
 * **Faster receiving**, MMS notifications especially, and a faster cold inbox:
   [receive latency and inbox launch](docs/fixes/performance/README.md),
   [receive-time UI refreshes](docs/fixes/receive-refresh/README.md)
