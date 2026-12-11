@@ -14,9 +14,7 @@ void main() {
         home: WaveKeypadPage(
           page: 'peers',
           title: 'Choose device',
-          controls: [
-            for (var i = 0; i < 15; i++) waveKeypadButton('Peer $i', () => activated = i, first: i == 0),
-          ],
+          controls: [for (var i = 0; i < 15; i++) waveKeypadButton('Peer $i', () => activated = i, first: i == 0)],
         ),
       ),
     );
@@ -68,5 +66,37 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     expect(action, 'accept');
+  });
+
+  testWidgets('the peer address keypad enters digits and punctuation with the D-pad alone', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(240, 320);
+    addTearDown(tester.view.reset);
+    final input = StringBuffer();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WaveKeypadPage(
+          page: 'address',
+          title: 'Peer address',
+          controls: [WaveAddressKeys(onKey: input.write)],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final key in [
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.arrowRight,
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.select,
+      LogicalKeyboardKey.arrowDown,
+      LogicalKeyboardKey.select,
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+    expect(input.toString(), '1.:⌫');
   });
 }

@@ -15,8 +15,8 @@ signing key and a distinct Android application ID.
   Center to select, and Back to go back or cancel a transfer.
 - **Send files** opens Android's file picker. Choose a file, then a nearby
   device, then **Send now**. Use **Scan again** if needed. **Enter IP address**
-  accepts an IPv4 address and optional port for a peer that multicast did not
-  find. The send screen shows waiting, progress, and the result.
+  opens an on-screen D-pad keypad for entering an IPv4 address and optional
+  port for a peer that multicast did not find. The send screen shows waiting, progress, and the result.
 - For receiving, choose **Allow SD card access** and accept Android's prompt.
   The app keeps the grant for that card. Leave LocalSend in the foreground.
   Each offer identifies its sender and displays file names; **Decline** is
