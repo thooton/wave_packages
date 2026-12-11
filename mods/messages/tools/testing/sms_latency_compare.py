@@ -13,7 +13,7 @@ def load(dirs, arm):
     runs = {}
     for d in dirs:
         for f in sorted(glob.glob(os.path.join(d, arm + "[0-9]*.json"))):
-            if "burst" in f:
+            if "burst" in f or f.endswith("-fg.json"):  # burst checks, sms_burst_frames.py output
                 continue
             for r in json.load(open(f))["results"]:
                 if r.get("warmup") or not r.get("ok"):
