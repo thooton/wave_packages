@@ -138,6 +138,15 @@ Running those first uses inside the wait sped up the 436-message thread by 46-11
 `conversation_trace.sh`), baselines and every A/B, see
 [conversation-open.md](conversation-open.md).
 
+## Composer typing
+
+Typing in the message box: while a key is handled, the counter takes the GSM and CDMA length
+calculators' common answer instead of asking the phone process which SMS format to use (stock,
+live, whenever they differ). Matched A/B vs 1.9.24, 7 runs: per-key handling 29.5 -> 20.9 ms on a
+900-message thread with an 800-character draft and 23.5 -> 15.7 ms on a short one; key to frame
+47.3 -> 33.9 ms (long). Counter and SMS/MMS state identical at every tested boundary; see
+[composer-typing.md](composer-typing.md).
+
 ## Verification
 `tools/testing/mms_suite.sh` 8/8 and the historical Argon RCS suite 13/13 on the build with all of
 the above; one notification (sound) per MMS checked in logcat (`updateNotification: new message`

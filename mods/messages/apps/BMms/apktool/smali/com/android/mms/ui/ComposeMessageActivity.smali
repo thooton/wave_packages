@@ -20721,6 +20721,17 @@
 .end method
 
 # FEAT(imessage): package bridge for WaveIMessageUi compose hint
+# PERF(composer typing): package bridge for WaveComposeTyping (the stock code it replaces)
+.method waveTypingUpdate(Ljava/lang/CharSequence;III)V
+    .locals 1
+    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity;->mWorkingMessage:Lcom/android/mms/data/WorkingMessage;
+    invoke-virtual {v0, p1}, Lcom/android/mms/data/WorkingMessage;->setText(Ljava/lang/CharSequence;)V
+    invoke-direct {p0}, Lcom/android/mms/ui/ComposeMessageActivity;->updateSendButtonState()V
+    invoke-direct {p0, p1, p2, p3, p4}, Lcom/android/mms/ui/ComposeMessageActivity;->updateCounter(Ljava/lang/CharSequence;III)V
+    invoke-direct {p0}, Lcom/android/mms/ui/ComposeMessageActivity;->ensureCorrectButtonHeight()V
+    return-void
+.end method
+
 .method waveUpdateComposeHint()V
     .locals 6
     move-object v0, p0
@@ -21571,7 +21582,9 @@
 
     .line 1178
     :cond_3
-    invoke-static {p1, v2}, Landroid/telephony/SmsMessage;->calculateLength(Ljava/lang/CharSequence;Z)[I
+    # PERF(composer typing): while typing, the GSM/CDMA calculators' common length (no format
+    # check); stock with the live format when they differ (WaveComposeTyping.calculateLength)
+    invoke-static {p1, v2}, Lcom/android/mms/ui/WaveComposeTyping;->calculateLength(Ljava/lang/CharSequence;Z)[I
 
     move-result-object v0
 
