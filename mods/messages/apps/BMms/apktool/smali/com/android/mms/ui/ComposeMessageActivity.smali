@@ -25565,6 +25565,9 @@
     # PERF(row pool): pre-inflate message rows off-main in parallel with onCreate/onStart/onResume.
     invoke-static {p0}, Lcom/android/mms/ui/WaveRowPool;->prewarmMessages(Landroid/content/Context;)V
 
+    # PERF(close memory): a conversation is open; cancel any pending idle GC (WaveIdleGc).
+    invoke-static {p0}, Lcom/android/mms/ui/WaveIdleGc;->composeCreated(Landroid/app/Activity;)V
+
     # PERF(imessage): warm wave_imessage.db UI caches off-main before first row binds.
     invoke-static {p0}, Lcom/android/mms/wave/WaveIMessageDb;->warmUiCachesAsync(Landroid/content/Context;)V
 
@@ -25761,6 +25764,9 @@
     .locals 2
 
     .prologue
+    # PERF(close memory): free closed screens once the app is quiet (WaveIdleGc).
+    invoke-static {p0}, Lcom/android/mms/ui/WaveIdleGc;->composeDestroyed(Landroid/app/Activity;)V
+
     const/4 v1, 0x0
 
     .line 3729

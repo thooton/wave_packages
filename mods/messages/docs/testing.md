@@ -147,6 +147,15 @@ Method, metrics and results: docs/fixes/performance/scroll.md.
   WRITE_SMS allowed) and reads it back as length and digest only (root, from the database: the
   provider hides drafts from other apps); `sent`/`purge` list and delete rows stored since a time.
 
+## Memory
+* `tools/testing/memory_cycle.py [--runs 7] [--convs 5] [--label L] [--json OUT] [--dump DIR]`:
+  inbox -> open/close the top N conversations -> settle 8 s -> forced GC, `dumpsys meminfo`
+  counters at each point with medians/ranges (docs/fixes/performance/close-memory.md).
+  `--dump` adds heap dumps (debuggable session); `tools/testing/heap_summary.py` reads them.
+* `tools/testing/idle_gc_stress.py [--label L] [--json OUT] [--skip scroll,reopen,quick,paced,idle]`:
+  GCs overlapping scrolling/typing near the idle-GC deadline, idle GCs per quick/paced cycle, CPU,
+  context switches and GC pauses.
+
 ## SMS
 * `SmsInject <from> <body> [count] [delayMs]` (root `app_process`, see `push.sh`): a real
   SMS-DELIVER through the radio's broadcast path.
