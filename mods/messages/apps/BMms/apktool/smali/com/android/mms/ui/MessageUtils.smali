@@ -7269,7 +7269,8 @@
 
     .line 1544
     :cond_1
-    invoke-static {}, Lcom/android/mms/ui/MessageUtils;->getLocalNumber()Ljava/lang/String;
+    # PERF(inbox first bind): reuse the own number for 2 s instead of 5 Binder calls per recipient.
+    invoke-static {}, Lcom/android/mms/ui/WaveInboxWarm;->localNumberForCompare()Ljava/lang/String;
 
     move-result-object v0
 

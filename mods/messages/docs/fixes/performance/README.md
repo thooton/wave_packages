@@ -70,6 +70,50 @@ Cold-process receive stays ~2 s (process start + first-use class loading). On th
 fixes 2 and 4 additionally remove one MMSC round trip before every notification and the PDN
 bring-up for MMS arriving within 5 s of each other.
 
+## Cold inbox launch: first row bind (1.9.21)
+
+Measured with `tools/testing/inbox_launch_bench.py` (launcher intent, `am start -W`; cold =
+force-stopped, warm = activity finished with BACK, process alive) and traced with
+`tools/testing/inbox_trace.sh` (ART sampling, 500 us; `trace_top.py --callers` for who calls
+what). On the XP3800 test phone with its inbox (~250 contacts), the primary inbox cursor arrived
+at ~0.35-0.43 s but the first nonempty list layout only at ~0.82-0.9 s: almost all of it was
+binding row 0, which paid one-time costs on the main thread:
+
+| What (main thread, before the first draw) | Traced ms (sampling inflates ~2.3x; first layout 647) |
+|---|---|
+| `ContactList.removeLocalNumber` -> `MessageUtils.isLocalNumber` -> `getLocalNumber`: 5 telephony Binder calls, for every recipient of every row, and again in `onPrepareOptionsMenu` before the first draw | 215 (11 calls) |
+| ICU `DateIntervalFormat` set-up for the row's date style (`WaveTimeFormat.warm` only warmed "today") | 255 |
+| `android.util.Patterns` / `Telephony.Mms` class init (`Telephony.Mms.isEmailAddress` in the Contact cache) | 119 |
+| `WaveMmsReplyText.<clinit>` (three `Pattern.compile`) | 110 |
+
+Fix (`ui/WaveInboxWarm.java`, hooks `PERF(inbox first bind)` in `MmsApp.smali` and
+`MessageUtils.smali`): `MmsApp.onCreate` starts two daemon workers right after the app instance
+is published. One looks up the own number, runs the e-mail check once and initializes
+`WaveMmsReplyText`; the other formats one timestamp of each style (today, this week, this year,
+other years) through the stock `WaveTimeFormat` path. `isLocalNumber` reuses the own number for
+2 s (`WaveInboxWarm.localNumberForCompare`); a number learned from an MMS invalidates it at once
+(`WaveSelf.learn`). Other `getLocalNumber` callers (sending, MMS persistence) are unchanged, and
+so is what the inbox shows: the same calls, cached by the same code.
+
+Results, same phone and data, each build freshly booted and speed-compiled, measured at ~9 min
+uptime, 12 runs per mode (median, IQR):
+
+| metric (ms, lower is better) | 1.9.20 | 1.9.21 |
+|---|---|---|
+| `inbox_cold_displayed_ms` (START -> `Displayed`) | 961 (942-983) | 825 (769-874), n=11 |
+| `inbox_cold_am_total_ms` (`am start -W` TotalTime) | 920 (907-945) | 788 (734-834) |
+| `inbox_cold_rows_ms` (START -> first nonempty layout) | 820 (799-847) | 703 (648-729) |
+| `inbox_warm_displayed_ms` | 287 (278-315), n=9 | 273 (263-286), n=10 (within noise) |
+
+The cursor itself now arrives a little later (median 453 vs 350 ms) because the workers share
+the 4 cores with the main thread during `MmsApp`/`ConversationList.onCreate`; the bind saves
+more than that. `tools/testing/inbox_render_hash.sh` gave the same hash of the visible inbox text
+on both builds; opening a conversation from the inbox and going back logged no FATAL or ANR.
+
+Left for later: the inbox root inflation still waits ~45 ms on its background inflation (it
+competes with the compose-root prewarm), RenderThread's EGL set-up (~140 ms) overlaps the
+first layout, and process start to `MmsApp.onCreate` is ~0.15-0.2 s.
+
 ## Verification
 `tools/testing/mms_suite.sh` 8/8 and the historical Argon RCS suite 13/13 on the build with all of
 the above; one notification (sound) per MMS checked in logcat (`updateNotification: new message`
