@@ -32,6 +32,8 @@ What it changes (the UI stays as it is):
   [search](docs/fixes/performance/search.md)
 * **Smoother keypad scrolling in long conversations** (fewer janky frames, same links and
   bubble grouping): [scroll](docs/fixes/performance/scroll.md)
+* **Less memory after closing conversations** (closed screens are freed once the inbox is idle):
+  [close memory](docs/fixes/performance/close-memory.md)
 * **Faster receiving**, MMS notifications especially, and a faster cold inbox:
   [receive latency and inbox launch](docs/fixes/performance/README.md),
   [receive-time UI refreshes](docs/fixes/receive-refresh/README.md)
