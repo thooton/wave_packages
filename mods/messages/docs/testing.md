@@ -179,6 +179,16 @@ Method, metrics and results: docs/fixes/performance/scroll.md.
   GCs overlapping scrolling/typing near the idle-GC deadline, idle GCs per quick/paced cycle, CPU,
   context switches and GC pauses.
 
+## Idle
+* `tools/testing/idle_wakeups.py --mode fg|off|bg [--unplug] [--windows N] [--window-s S]
+  [--settle-s T] [--procs P1,P2] [--json OUT]`: thread runs (context switches, a wakeup proxy)
+  and CPU per thread of each process over fixed idle windows, sampled by a root script on the
+  phone with no adb traffic during the windows, plus the app's wakeup alarms and wakelocks per
+  run. `--compare A.json ... -- B.json ...` pools two builds. `tools/testing/idle_session.sh
+  OUTDIR LABEL [modes]` runs the modes for one build with a FATAL/ANR check; connect with
+  `oak adb connect --idle 15m --ttl 30m`. Method, limitations and restoring the phone:
+  docs/fixes/performance/idle-wakeups.md.
+
 ## SMS
 * `SmsInject <from> <body> [count] [delayMs]` (root `app_process`, see `push.sh`): a real
   SMS-DELIVER through the radio's broadcast path.
