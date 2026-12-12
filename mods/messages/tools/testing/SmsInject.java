@@ -54,7 +54,7 @@ public class SmsInject {
     }
 
     /** Builds an SMS-DELIVER TPDU (with empty SMSC prefix), GSM 7-bit default alphabet. */
-    static byte[] buildDeliverPdu(String from, String text) {
+    public static byte[] buildDeliverPdu(String from, String text) {
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         o.write(0x00);                         // no SMSC address
         o.write(0x04);                         // SMS-DELIVER, TP-MMS (no more messages)

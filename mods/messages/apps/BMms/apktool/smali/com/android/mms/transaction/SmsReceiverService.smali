@@ -1220,6 +1220,16 @@
 
     :wave_not_reg_resp
 
+    # FEAT(spam): consume only if the assembled SMS is durably saved outside TelephonyProvider
+    invoke-static {p0, v7}, Lcom/android/mms/transaction/WaveSpam;->quarantineSms(Landroid/content/Context;[Landroid/telephony/SmsMessage;)Z
+
+    move-result v0
+
+    if-eqz v0, :wave_not_spam
+
+    return-void
+
+    :wave_not_spam
     .line 604
     const-string/jumbo v0, "format"
 

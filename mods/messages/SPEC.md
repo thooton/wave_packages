@@ -65,3 +65,17 @@ This supplements the stock Messages behavior and the features listed in [README.
 - When the header quotes the replied-to message, the quote appears above the reply like an inline reply. Otherwise a small `↩ Replied to a message` marker appears above it. The marker and the edge of the quote card line up with the body or caption inset, with no extra gap before the reply text. A text-only reply is an ordinary text bubble; a photo reply keeps its photo and shows the reply text as its caption.
 - The inbox line and the new-message notification show `↩ ` and the reply text instead of "SlideShow" or the header (`↩ Picture` for a reply that is only a photo). The notification doesn't label a reply "Slideshow"; a photo reply with text is labelled as a picture.
 - Ordinary slideshows, photo messages and text MMS, including ones whose text merely mentions replying, are unchanged. A message that is only the header stays as it is.
+
+## SMS spam
+
+- Menu > Spam shows a separate inbox for carrier SMS from numbers in the user's
+  Spam settings. The filter defaults to on, but no numbers are bundled. Enter
+  one number per line as received, including a leading `+` when present. Digits
+  must match the whole number, not just its suffix.
+- With filtering on, listed SMS goes to Spam without the regular inbox, unread
+  badge, popup, sound, or notification. Normal SMS keeps the existing receive
+  path. Turning the filter off resumes regular receipt for those senders and
+  stops new arrivals in Spam; existing spam remains readable and deletable.
+- The whole assembled SMS is readable from Spam. Normal inbox search, receive
+  batching, and inline long messages are unchanged. MMS and iMessage do not
+  use this filter, and Phone's Blocked numbers list is separate.
