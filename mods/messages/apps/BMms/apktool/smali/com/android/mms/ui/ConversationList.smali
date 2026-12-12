@@ -2266,6 +2266,9 @@
 
     invoke-virtual {v0, v2, p1}, Landroid/view/MenuInflater;->inflate(ILandroid/view/Menu;)V
 
+    # FEAT(spam): separate inbox, not a filter over the stock thread list
+    invoke-static {p0, p1}, Lcom/android/mms/ui/WaveSpamUi;->addMenu(Landroid/app/Activity;Landroid/view/Menu;)V
+
     .line 803
     const v0, 0x7f0f0193
 

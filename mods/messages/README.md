@@ -18,6 +18,8 @@ What it changes (the UI stays as it is):
   both ways (full size on Save attachment), downloading other files (PDFs, zips, ...) on demand, tapback badges and sending tapbacks, edits, unsends,
   inline-reply quotes and group change notices:
   [imessage](docs/fixes/imessage/README.md)
+* **SMS spam inbox**: Menu > Spam silently separates new texts from numbers you add in
+  Spam settings. No third-party numbers are bundled. [Details](docs/fixes/spam/README.md)
 * **Group MMS appears once, in the right conversation** (no 1:1 "Downloading..." first):
   [mms-receive-placeholder](docs/fixes/mms-receive-placeholder/README.md),
   [self-number](docs/fixes/self-number/README.md)

@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.wave.spamtest">
+    <uses-sdk android:minSdkVersion="27" android:targetSdkVersion="27" />
+    <application android:label="Spam test fixture" android:theme="@android:style/Theme.Material.Light">
+        <activity android:name="com.android.mms.transaction.SpamFixture" android:exported="true" />
+    </application>
+    <instrumentation android:name="com.android.mms.transaction.SpamCheck"
+        android:targetPackage="com.wave.spamtest" />
+</manifest>
