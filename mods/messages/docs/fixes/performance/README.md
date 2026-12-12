@@ -137,6 +137,15 @@ viewer decodes photos at the size the screen needs, rotates them while drawing a
 thumbnail strip afterwards. A 1600x1200 sideways photo went from 1.0 s to 0.23 s between OK and
 its first frame; see [attachment-open.md](attachment-open.md).
 
+## Idle wakeups (finding, not shipped)
+
+At idle (inbox in front with the screen on or off, or in the background) released 1.9.32 used
+8-21 ms of CPU and 32-65 thread runs (context switches, a wakeup proxy) per minute on the
+XP3800; 62-77 % of it was the iMessage client retrying against the phone's unreachable local
+test server, and no other app work repeats. Nothing to change beyond the noise; no
+force-stopped control yet. Tools `idle_wakeups.py` / `idle_session.sh`; see
+[idle-wakeups.md](idle-wakeups.md).
+
 ## Opening a conversation (finding, not shipped)
 
 Cold conversation opens take 0.85-1.25 s to `Displayed` on the XP3800, against 0.25-0.3 s warm.
