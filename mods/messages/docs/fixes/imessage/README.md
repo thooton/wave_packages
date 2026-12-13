@@ -114,7 +114,13 @@ resources, or conversation UI.
      `"Type MMS message"`, or `"Type iMessage"` based on recipient capabilities and attachments.
    - Routes 1:1 text, email recipients, and all-iMessage text groups through the bridge with
      capability caching (`CHECK_TARGETS`/`TARGET_STATUS`), `sender_guid` reuse, and automatic SMS
-     fallback on failure.
+     fallback on failure. Lookups avoid unnecessary Apple IDS traffic: merely opening a thread to
+     read it or typing in `To:` never triggers `CHECK_TARGETS` (only composing text, attaching
+     media, or moving focus out of `To:` does); existing non-iMessage MMS groups and mixed groups
+     with any unregistered member are never queried; short codes, NANP toll-free numbers and
+     invalid NANP area codes are rejected locally; capabilities stay cached 7 days for registered
+     contacts, 14 days for never-registered contacts, and 12 hours if a formerly-registered contact
+     returns unregistered, with a 10-minute cooldown on unknown answers.
    - Stores incoming 1:1, group, and self-sent (synced from other Apple devices) messages into
      `mmssms.db` with `apple_msg_id` deduplication and stock notifications.
 

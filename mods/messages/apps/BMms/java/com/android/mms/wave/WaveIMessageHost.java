@@ -888,6 +888,8 @@ public final class WaveIMessageHost implements PushClient.Listener {
         }
     }
 
+    private static final long TARGET_CHECK_COOLDOWN_MS = 10L * 60L * 1000L;
+
     /**
      * Asks the server (async, debounced) whether the given normalized targets are registered on iMessage.
      * Results update the capability cache and trigger ComposeMessageActivity hint refresh.
@@ -905,7 +907,7 @@ public final class WaveIMessageHost implements PushClient.Listener {
                 if (TextUtils.isEmpty(t)) continue;
                 String key = t.toLowerCase(java.util.Locale.ROOT);
                 Long last = pendingTargetChecks.get(key);
-                if (last == null || (now - last) > 15_000L) {
+                if (last == null || (now - last) > TARGET_CHECK_COOLDOWN_MS) {
                     pendingTargetChecks.put(key, now);
                     toCheck.add(t);
                 }
@@ -1312,6 +1314,14 @@ public final class WaveIMessageHost implements PushClient.Listener {
     }
 
     private void handleTargetStatus(Body body) {
+        synchronized (pendingTargetChecks) {
+            for (String r : body.registered) {
+                if (!TextUtils.isEmpty(r)) pendingTargetChecks.remove(r.toLowerCase(java.util.Locale.ROOT));
+            }
+            for (String u : body.unregistered) {
+                if (!TextUtils.isEmpty(u)) pendingTargetChecks.remove(u.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
         for (String r : body.registered) {
             config.setCapability(r, true);
         }

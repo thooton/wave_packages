@@ -46,7 +46,13 @@ public final class WaveIMessageConfig {
     public static final int CAP_REGISTERED = 1;
     public static final int CAP_UNREGISTERED = 2;
 
-    private static final long CAP_TTL_MS = 24L * 60L * 60L * 1000L;
+    /** Matches Apple's 7-day IDS session token lifetime (refreshed on every iMessage). */
+    static final long CAP_REGISTERED_TTL_MS = 7L * 24L * 60L * 60L * 1000L;
+    /** Long negative cache for handles never seen on iMessage, avoiding daily re-queries. */
+    static final long CAP_UNREGISTERED_TTL_MS = 14L * 24L * 60L * 60L * 1000L;
+    /** Shorter retry window if a formerly-registered iMessage contact fails (e.g. Apple throttle). */
+    static final long CAP_FORMERLY_REGISTERED_UNREG_TTL_MS = 12L * 60L * 60L * 1000L;
+    private static final long PACK_EVER_REGISTERED = 0x4L;
     private static final int MAX_DEDUPE_IDS = 400;
 
     private final Context ctx;
@@ -239,52 +245,67 @@ public final class WaveIMessageConfig {
     // -----------------------------------------------------------------------------------------
     // Capability cache
 
-    public int getCapability(String normalizedTarget) {
-        if (TextUtils.isEmpty(normalizedTarget)) return CAP_UNKNOWN;
-        String key = normalizedTarget.toLowerCase(Locale.ROOT);
+    static long capabilityTtlMs(int val, boolean everRegistered) {
+        if (val == CAP_REGISTERED) return CAP_REGISTERED_TTL_MS;
+        return everRegistered ? CAP_FORMERLY_REGISTERED_UNREG_TTL_MS : CAP_UNREGISTERED_TTL_MS;
+    }
+
+    private long loadCapabilityPacked(String key) {
         Long packed = capCache.get(key);
-        if (packed != null) {
-            long p = packed;
-            if (p == 0L) return CAP_UNKNOWN;
-            int val = (int) (p & 0x3L);
-            long ts = p >>> 2;
-            long now = System.currentTimeMillis();
-            if (now >= ts && (now - ts) > CAP_TTL_MS) {
-                capCache.remove(key);
-                return CAP_UNKNOWN;
-            }
-            return val;
-        }
+        if (packed != null) return packed;
         String raw = capsSp.getString(key, null);
         if (raw == null) {
             capCache.put(key, 0L);
-            return CAP_UNKNOWN;
+            return 0L;
         }
         int colon = raw.indexOf(':');
-        if (colon <= 0) return CAP_UNKNOWN;
+        if (colon <= 0) return 0L;
         try {
             int val = Integer.parseInt(raw.substring(0, colon));
-            long ts = Long.parseLong(raw.substring(colon + 1));
-            long now = System.currentTimeMillis();
-            // Handle 1970 clock safely: only expire if now >= ts and elapsed > TTL.
-            if (now >= ts && (now - ts) > CAP_TTL_MS) {
-                capCache.put(key, 0L);
-                return CAP_UNKNOWN;
-            }
-            capCache.put(key, (ts << 2) | (val & 0x3L));
-            return val;
+            int second = raw.indexOf(':', colon + 1);
+            long ts = Long.parseLong(second > 0 ? raw.substring(colon + 1, second) : raw.substring(colon + 1));
+            boolean everReg = val == CAP_REGISTERED
+                    || (second > 0 && "1".equals(raw.substring(second + 1)));
+            long p = (ts << 3) | (everReg ? PACK_EVER_REGISTERED : 0L) | (val & 0x3L);
+            capCache.put(key, p);
+            return p;
         } catch (NumberFormatException e) {
+            return 0L;
+        }
+    }
+
+    public int getCapability(String normalizedTarget) {
+        if (TextUtils.isEmpty(normalizedTarget)) return CAP_UNKNOWN;
+        String key = normalizedTarget.toLowerCase(Locale.ROOT);
+        long p = loadCapabilityPacked(key);
+        int val = (int) (p & 0x3L);
+        if (val == CAP_UNKNOWN) return CAP_UNKNOWN;
+        boolean everReg = (p & PACK_EVER_REGISTERED) != 0L;
+        long ts = p >>> 3;
+        long now = System.currentTimeMillis();
+        // Handle 1970 clock safely: only expire if now >= ts and elapsed > TTL.
+        if (now >= ts && (now - ts) > capabilityTtlMs(val, everReg)) {
+            capCache.put(key, everReg ? PACK_EVER_REGISTERED : 0L);
             return CAP_UNKNOWN;
         }
+        return val;
+    }
+
+    /** True if this handle has ever been confirmed as registered on iMessage. */
+    public boolean wasEverRegistered(String normalizedTarget) {
+        if (TextUtils.isEmpty(normalizedTarget)) return false;
+        long p = loadCapabilityPacked(normalizedTarget.toLowerCase(Locale.ROOT));
+        return (p & PACK_EVER_REGISTERED) != 0L;
     }
 
     public void setCapability(String normalizedTarget, boolean registered) {
         if (TextUtils.isEmpty(normalizedTarget)) return;
         String key = normalizedTarget.toLowerCase(Locale.ROOT);
         int val = registered ? CAP_REGISTERED : CAP_UNREGISTERED;
+        boolean everReg = registered || wasEverRegistered(key);
         long now = System.currentTimeMillis();
-        capCache.put(key, (now << 2) | (val & 0x3L));
-        capsSp.edit().putString(key, val + ":" + now).apply();
+        capCache.put(key, (now << 3) | (everReg ? PACK_EVER_REGISTERED : 0L) | (val & 0x3L));
+        capsSp.edit().putString(key, everReg ? (val + ":" + now + ":1") : (val + ":" + now)).apply();
     }
 
     public void clearCapabilities() {
@@ -409,19 +430,53 @@ public final class WaveIMessageConfig {
         if (s.isEmpty()) return null;
         int slash = s.indexOf("/TYPE=");
         if (slash >= 0) s = s.substring(0, slash).trim();
+        String target;
         if (s.regionMatches(true, 0, "tel:", 0, 4)) {
             String num = toE164(c, s.substring(4));
-            return num == null ? null : ("tel:" + num);
-        }
-        if (s.regionMatches(true, 0, "mailto:", 0, 7)) {
+            target = num == null ? null : ("tel:" + num);
+        } else if (s.regionMatches(true, 0, "mailto:", 0, 7)) {
             String em = s.substring(7).trim().toLowerCase(Locale.ROOT);
-            return em.contains("@") ? ("mailto:" + em) : null;
+            target = em.contains("@") ? ("mailto:" + em) : null;
+        } else if (s.indexOf('@') > 0) {
+            target = "mailto:" + s.toLowerCase(Locale.ROOT);
+        } else {
+            String num = toE164(c, s);
+            target = num == null ? null : ("tel:" + num);
         }
-        if (s.indexOf('@') > 0) {
-            return "mailto:" + s.toLowerCase(Locale.ROOT);
+        return isQueryableIMessageTarget(target) ? target : null;
+    }
+
+    /**
+     * Rejects handles that can never be personal iMessage accounts (short codes, NANP toll-free
+     * prefixes, invalid NANP area codes starting with 0/1, malformed emails) so we never waste
+     * Apple IDS lookups on them.
+     */
+    public static boolean isQueryableIMessageTarget(String target) {
+        if (target == null || target.isEmpty()) return false;
+        if (target.startsWith("mailto:")) {
+            int at = target.indexOf('@', 7);
+            if (at <= 7 || target.indexOf('@', at + 1) >= 0) return false;
+            int dot = target.indexOf('.', at + 1);
+            return dot > at + 1 && dot < target.length() - 1;
         }
-        String num = toE164(c, s);
-        return num == null ? null : ("tel:" + num);
+        if (!target.startsWith("tel:+")) return false;
+        String digits = target.substring(5);
+        int len = digits.length();
+        if (len < 7 || len > 15) return false;
+        for (int i = 0; i < len; i++) {
+            char ch = digits.charAt(i);
+            if (ch < '0' || ch > '9') return false;
+        }
+        if (len == 11 && digits.charAt(0) == '1') {
+            char npa0 = digits.charAt(1);
+            if (npa0 == '0' || npa0 == '1') return false;
+            String npa = digits.substring(1, 4);
+            if ("800".equals(npa) || "833".equals(npa) || "844".equals(npa) || "855".equals(npa)
+                    || "866".equals(npa) || "877".equals(npa) || "888".equals(npa)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static String toE164(Context c, String n) {

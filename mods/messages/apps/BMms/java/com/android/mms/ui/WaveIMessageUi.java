@@ -57,7 +57,7 @@ public final class WaveIMessageUi {
         if (!isSmsEnabled) return;
 
         try {
-            String hint = resolveHint(activity, workingMessage, conversation, recipientsEditor);
+            String hint = resolveHint(activity, textEditor, workingMessage, conversation, recipientsEditor);
             CharSequence current = textEditor.getHint();
             if (current == null || !hint.equals(current.toString())) {
                 textEditor.setHint(hint);
@@ -83,11 +83,19 @@ public final class WaveIMessageUi {
 
     private static String resolveHint(
             ComposeMessageActivity activity,
+            EditText textEditor,
             WorkingMessage wm,
             Conversation conv,
             RecipientsEditor recipientsEditor
     ) {
-        if (hasIMessageOnlyAttachment(wm) || canUseIMessage(activity, conv, recipientsEditor)) {
+        boolean editorVisible = recipientsEditor != null && recipientsEditor.getVisibility() == View.VISIBLE;
+        // Emulate real iOS / OpenBubbles: never fire Apple IDS lookups merely for opening a
+        // conversation to read it or mid-keystroke while typing in the To: field.
+        boolean allowQuery = (textEditor != null && textEditor.length() > 0)
+                || (wm != null && wm.hasAttachment())
+                || (editorVisible && !recipientsEditor.hasFocus());
+        if (hasIMessageOnlyAttachment(wm)
+                || canUseIMessage(activity, conv, recipientsEditor, allowQuery)) {
             return HINT_IMESSAGE;
         }
         return wm != null && wm.requiresMms() ? HINT_MMS : HINT_SMS;
@@ -95,6 +103,11 @@ public final class WaveIMessageUi {
 
     static boolean canUseIMessage(ComposeMessageActivity activity, Conversation conv,
                                   RecipientsEditor recipientsEditor) {
+        return canUseIMessage(activity, conv, recipientsEditor, false);
+    }
+
+    private static boolean canUseIMessage(ComposeMessageActivity activity, Conversation conv,
+                                          RecipientsEditor recipientsEditor, boolean allowQuery) {
         WaveIMessageHost host = WaveIMessageHost.sending();
         if (host == null) return false;
         WaveIMessageConfig cfg = host.config();
@@ -102,18 +115,40 @@ public final class WaveIMessageUi {
         if (targets.isEmpty()) return false;
         List<String> unknown = new ArrayList<>();
         boolean allCapable = true;
+        boolean anyUnregistered = false;
         for (String target : targets) {
             int cap = cfg.getCapability(target);
             if (cap == WaveIMessageConfig.CAP_REGISTERED) continue;
             if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
                 allCapable = false;
+                anyUnregistered = true;
             } else {
                 unknown.add(target);
                 if (targets.size() != 1 || !target.startsWith("mailto:")) allCapable = false;
             }
         }
-        if (!unknown.isEmpty()) host.requestTargetCheckAsync(unknown);
+        if (allowQuery && !unknown.isEmpty()) {
+            // If any member of a group is already known non-iMessage, the group cannot use
+            // iMessage, so don't query Apple for the remaining members.
+            if (targets.size() > 1 && anyUnregistered) return false;
+            boolean editorVisible = recipientsEditor != null && recipientsEditor.getVisibility() == View.VISIBLE;
+            // Existing carrier MMS group threads never convert to iMessage groups (matching iOS).
+            if (targets.size() > 1 && !editorVisible && conv != null && conv.getThreadId() > 0
+                    && conv.getDate() > 0 && isExistingNonIMessageGroup(cfg, targets)) {
+                return false;
+            }
+            host.requestTargetCheckAsync(unknown);
+        }
         return allCapable;
+    }
+
+    private static boolean isExistingNonIMessageGroup(WaveIMessageConfig cfg, List<String> targets) {
+        String convKey = WaveIMessageConfig.conversationKeyForTargets(targets);
+        if (cfg.getSenderGuid(convKey) != null) return false;
+        for (String t : targets) {
+            if (!cfg.wasEverRegistered(t)) return true;
+        }
+        return false;
     }
 
     private static boolean hasIMessageOnlyAttachment(WorkingMessage wm) {
