@@ -7,14 +7,22 @@ import android.util.Log;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+
+import javax.net.ssl.HttpsURLConnection;
 
 /**
  * FEAT(rcs): Headless, privacy-preserving one-time RCS bootstrap orchestrator.
@@ -43,6 +51,16 @@ public final class WaveRcsProvisioner {
             "/data/adb/modules/messages_improved/rcs_bootstrap",
             "/data/local/tmp"
     };
+
+    // Verified genuine Google-signed ARM32 (armeabi-v7a) APK hashes matching imsg-server.
+    private static final String SHA256_GSF =
+            "20a2ce3c44305a20c6d6c2d6805152083a15b15c5b1defc81dd64d4167806e69";
+    private static final String SHA256_GMS =
+            "85a10559364093015b65fd7664c09bfed3a1295c3f76050356dc6c0e927d4f4c";
+    private static final String SHA256_BUGLE =
+            "a3a63f77f74f4674da77ac279151452ee30ba43e1de767457047373879ea7b9d";
+
+    private static final String DOWNLOAD_CACHE_SUBDIR = "wave_rcs_bootstrap";
 
     private static final String PKG_GMS = "com.google.android.gms";
     private static final String PKG_GSF = "com.google.android.gsf";
@@ -155,9 +173,20 @@ public final class WaveRcsProvisioner {
             String gmsApk = findFirstApk("gms.apk", "gms26.apk", "gms2325.apk");
             String bugleApk = findFirstApk("bugle_bootstrap.apk", "bugle23.apk", "bugle.apk");
 
+            // Clean-device path: if any temporary bootstrap APK is not pre-staged locally,
+            // download it on demand from the paired imsg-server over authenticated TLS and
+            // delete the cached downloads automatically during cleanup.
             if (TextUtils.isEmpty(gsfApk) || TextUtils.isEmpty(gmsApk) || TextUtils.isEmpty(bugleApk)) {
-                return new Result(false, "", false, true, false,
-                        "Bootstrap APKs not found in /data/adb/rcs_bootstrap/ (need gsf.apk, gms.apk, bugle.apk).");
+                touchedSystem = true;
+                if (TextUtils.isEmpty(gsfApk)) {
+                    gsfApk = downloadBootstrapApk(cb, "gsf.apk", SHA256_GSF, "Google Services Framework");
+                }
+                if (TextUtils.isEmpty(gmsApk)) {
+                    gmsApk = downloadBootstrapApk(cb, "gms.apk", SHA256_GMS, "Google Play Services");
+                }
+                if (TextUtils.isEmpty(bugleApk)) {
+                    bugleApk = downloadBootstrapApk(cb, "bugle_bootstrap.apk", SHA256_BUGLE, "RCS setup helper");
+                }
             }
 
             // --- Step 2: Temporarily install sandboxed Google Play Services ---
@@ -320,6 +349,8 @@ public final class WaveRcsProvisioner {
         try {
             setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
         } catch (Throwable ignored) {}
+        // Delete any temporary bootstrap APKs downloaded from imsg-server
+        deleteDownloadCache();
     }
 
     private void runHeadlessCheckin() throws Exception {
@@ -584,10 +615,190 @@ public final class WaveRcsProvisioner {
     }
 
     private void installApkOrThrow(String path, String label) throws Exception {
-        String out = suOut("pm install -r '" + path.replace("'", "'\\''") + "' 2>&1");
+        String escaped = path.replace("'", "'\\''");
+        // Stream through `pm install -r -S <bytes>` so PackageManagerService never needs
+        // direct SELinux read access to BMms's private cache directory.
+        String out = suOut(
+                "SZ=$(stat -c %s '" + escaped + "' 2>/dev/null || wc -c < '" + escaped + "'); "
+                + "pm install -r -S \"$SZ\" < '" + escaped + "' 2>&1");
         if (!out.contains("Success")) {
             throw new IllegalStateException("Failed to install " + label + ": " + out.trim());
         }
+    }
+
+    /**
+     * Downloads a temporary bootstrap APK over authenticated TLS from the paired imsg-server
+     * (`GET /rcs-bootstrap/<filename>`) into BMms's private cache directory and verifies its
+     * ZIP header and SHA-256 digest before returning its local path.
+     */
+    private String downloadBootstrapApk(
+            ProgressListener cb,
+            String filename,
+            String pinnedSha256,
+            String displayLabel
+    ) throws Exception {
+        checkCancelled();
+        WaveIMessageConfig cfg = new WaveIMessageConfig(ctx);
+        if (!cfg.isConfigured()) {
+            throw new IllegalStateException(
+                    "Pair with your imsg-server first (or stage bootstrap APKs with `imsg-server rcs-bootstrap import`).");
+        }
+        String hostName = cfg.getHost();
+        int port = cfg.getPort();
+        String tokenHex = cfg.getTokenHex();
+
+        String urlStr = (port == 443)
+                ? ("https://" + hostName + "/rcs-bootstrap/" + filename)
+                : ("https://" + hostName + ":" + port + "/rcs-bootstrap/" + filename);
+
+        File cacheDir = new File(ctx.getCacheDir(), DOWNLOAD_CACHE_SUBDIR);
+        if (!cacheDir.exists() && !cacheDir.mkdirs()) {
+            throw new IOException("Cannot create bootstrap cache dir: " + cacheDir.getAbsolutePath());
+        }
+        File partFile = new File(cacheDir, filename + ".part");
+        File finalFile = new File(cacheDir, filename);
+        if (partFile.exists()) partFile.delete();
+        if (finalFile.exists()) finalFile.delete();
+
+        emit(cb, 1, "Downloading setup packages", "Fetching " + displayLabel + " from your server...");
+        Log.i(TAG, "downloading bootstrap APK from " + urlStr);
+
+        HttpsURLConnection conn = (HttpsURLConnection) new URL(urlStr).openConnection();
+        try {
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("Authorization", "Bearer " + tokenHex);
+            conn.setRequestProperty("Accept", "application/vnd.android.package-archive");
+
+            int code = conn.getResponseCode();
+            if (code == 401 || code == 403) {
+                throw new IllegalStateException(
+                        "Server rejected authentication while downloading " + filename
+                                + ". Please re-pair in Modern messaging.");
+            }
+            if (code == 404) {
+                throw new IllegalStateException(
+                        filename + " is not staged on your server. Run `imsg-server rcs-bootstrap import` on the server and try again.");
+            }
+            if (code != 200) {
+                throw new IOException("Server returned HTTP " + code + " for " + filename);
+            }
+
+            long expectedLen = -1L;
+            String clHdr = conn.getHeaderField("Content-Length");
+            if (!TextUtils.isEmpty(clHdr)) {
+                try { expectedLen = Long.parseLong(clHdr.trim()); } catch (Throwable ignored) {}
+            }
+            String serverSha = conn.getHeaderField("X-Content-SHA256");
+            if (serverSha != null) {
+                serverSha = serverSha.trim().toLowerCase(Locale.ROOT);
+            }
+
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            long downloaded = 0L;
+            long lastEmitMs = 0L;
+            byte[] first4 = new byte[4];
+            int gotFirst4 = 0;
+
+            InputStream in = new BufferedInputStream(conn.getInputStream(), 32768);
+            FileOutputStream fos = new FileOutputStream(partFile);
+            try {
+                byte[] buf = new byte[32768];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    checkCancelled();
+                    if (gotFirst4 < 4) {
+                        int take = Math.min(4 - gotFirst4, n);
+                        System.arraycopy(buf, 0, first4, gotFirst4, take);
+                        gotFirst4 += take;
+                    }
+                    fos.write(buf, 0, n);
+                    md.update(buf, 0, n);
+                    downloaded += n;
+
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmitMs >= 500L) {
+                        lastEmitMs = now;
+                        if (expectedLen > 0L) {
+                            int pct = (int) Math.min(100L, (downloaded * 100L) / expectedLen);
+                            emit(cb, 1, "Downloading setup packages",
+                                    displayLabel + " (" + pct + "%)...");
+                        } else {
+                            long mb = downloaded / (1024L * 1024L);
+                            emit(cb, 1, "Downloading setup packages",
+                                    displayLabel + " (" + mb + " MB)...");
+                        }
+                    }
+                }
+                fos.flush();
+            } finally {
+                try { fos.close(); } catch (Throwable ignored) {}
+                try { in.close(); } catch (Throwable ignored) {}
+            }
+
+            if (gotFirst4 < 4
+                    || first4[0] != 'P' || first4[1] != 'K'
+                    || first4[2] != 0x03 || first4[3] != 0x04) {
+                throw new IOException("Downloaded " + filename + " is not a valid APK archive.");
+            }
+            if (expectedLen > 0L && downloaded != expectedLen) {
+                throw new IOException("Incomplete download for " + filename
+                        + " (" + downloaded + "/" + expectedLen + " bytes).");
+            }
+
+            String actualSha = toHexLower(md.digest());
+            if (!TextUtils.isEmpty(serverSha)) {
+                if (!serverSha.equals(actualSha)) {
+                    throw new IOException("SHA-256 mismatch while downloading " + filename + ".");
+                }
+                if (!TextUtils.isEmpty(pinnedSha256) && !pinnedSha256.equalsIgnoreCase(actualSha)) {
+                    Log.w(TAG, filename + " matched server X-Content-SHA256 but differs from default pinned hash");
+                }
+            } else if (!TextUtils.isEmpty(pinnedSha256) && !pinnedSha256.equalsIgnoreCase(actualSha)) {
+                throw new IOException("SHA-256 verification failed for " + filename + ".");
+            }
+
+            if (!partFile.renameTo(finalFile)) {
+                throw new IOException("Failed to finalize downloaded " + filename);
+            }
+            Log.i(TAG, "downloaded & verified " + filename + " (" + downloaded
+                    + " bytes, sha256=" + actualSha.substring(0, 16) + ")");
+            return finalFile.getAbsolutePath();
+        } catch (Exception e) {
+            if (partFile.exists()) partFile.delete();
+            if (finalFile.exists()) finalFile.delete();
+            throw e;
+        } finally {
+            try { conn.disconnect(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private void deleteDownloadCache() {
+        try {
+            File cacheDir = new File(ctx.getCacheDir(), DOWNLOAD_CACHE_SUBDIR);
+            if (cacheDir.exists()) {
+                File[] children = cacheDir.listFiles();
+                if (children != null) {
+                    for (File f : children) {
+                        try { f.delete(); } catch (Throwable ignored) {}
+                    }
+                }
+                cacheDir.delete();
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static String toHexLower(byte[] bytes) {
+        final char[] hex = "0123456789abcdef".toCharArray();
+        char[] out = new char[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int v = bytes[i] & 0xFF;
+            out[i * 2] = hex[v >>> 4];
+            out[i * 2 + 1] = hex[v & 0x0F];
+        }
+        return new String(out);
     }
 
     private boolean isPackageInstalled(String pkg) {

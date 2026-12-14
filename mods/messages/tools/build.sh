@@ -23,8 +23,9 @@ for app in "${apps[@]}"; do
         javac -nowarn -source 8 -target 8 -cp "$ANDROID_JAR:$B/stubs" -d "$B/classes" \
             $(find "$A/java" -name '*.java') "${shared[@]}"
         [ -n "$(find "$B/classes" -name '*.class')" ] || { echo "$app: javac failed"; exit 1; }
+        jar cf "$B/classes.jar" -C "$B/classes" .
         "$BT/d8" --release --min-api $MIN_API --lib "$ANDROID_JAR" --classpath "$B/stubs" \
-            --output "$B/d8" $(find "$B/classes" -name '*.class')
+            --output "$B/d8" "$B/classes.jar"
         n=$((n + 1)); mv "$B/d8/classes.dex" "$B/dex/classes$n.dex"
         python3 "$SHARED/dexcheck.py" "$B/dex" "$B/classes"
     fi
@@ -45,3 +46,6 @@ for app in "${apps[@]}"; do
     fi
     echo "$app: built stock-signed APK ($B/$app.apk)"
 done
+if [ "$#" -eq 0 ] && [ -f "$ROOT/framework/gmsp/build.sh" ]; then
+    bash "$ROOT/framework/gmsp/build.sh"
+fi

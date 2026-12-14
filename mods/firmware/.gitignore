@@ -16,6 +16,9 @@
 !system/priv-app/BMusic/BMusic.apk
 
 !sqlite-inputs.sha256
+!framework-inputs.sha256
+!system/framework/
+!system/framework/services-stock.jar
 !system/lib/
 !system/lib/libsqlite.so
 !system/lib/libicuuc.so
