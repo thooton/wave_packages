@@ -4520,6 +4520,7 @@
     const/4 v8, 0x0
 
     .line 166
+    # FEAT(rcs-privacy): never allow Google bootstrap packages to read user MMS
     invoke-virtual {p0}, Lcom/android/providers/telephony/MmsProvider;->getContext()Landroid/content/Context;
 
     move-result-object v0
@@ -4532,6 +4533,15 @@
 
     move-result v2
 
+    invoke-static {v0, v1, v2, p2}, Lcom/android/providers/telephony/WaveSmsPrivacyFilter;->blockMmsOrThreadQuery(Landroid/content/Context;Ljava/lang/String;I[Ljava/lang/String;)Landroid/database/Cursor;
+
+    move-result-object v3
+
+    if-eqz v3, :cond_wave_mms_ok
+
+    return-object v3
+
+    :cond_wave_mms_ok
     .line 165
     invoke-static {v0, v1, v2}, Lcom/android/providers/telephony/ProviderUtil;->isAccessRestricted(Landroid/content/Context;Ljava/lang/String;I)Z
 

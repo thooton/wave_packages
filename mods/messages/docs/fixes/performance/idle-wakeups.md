@@ -65,7 +65,7 @@ starts, plus a held-MMS sweep at 200 s that did not show in the windows); the id
 runs at most once after a conversation closes; the stock inbox runnables only loop while a draft
 is being saved; the voice-player tick, attachment viewer timers and iMessage send waiters only
 run during use; no marquee text or infinite animations; the TelephonyProvider thread repair is
-one-shot. The iMessage client (`wave/imsg/PushClient`, `wave/WaveIMessageHost`) is the only
+one-shot. The iMessage client (`wave/mm/PushClient`, `wave/WaveMmHost`) is the only
 recurring work: AlarmManager keepalives with brief partial wakelocks while connected, and
 backoff reconnects (the log shows 1.5, 4, 8, 16, 32, 64 s apart) plus a reconnect on every network change while
 not connected.

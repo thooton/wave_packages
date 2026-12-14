@@ -4383,6 +4383,7 @@
     const/4 v8, 0x1
 
     .line 154
+    # FEAT(rcs-privacy): restrict Google bootstrap packages to active verification SMS only
     invoke-virtual {p0}, Lcom/android/providers/telephony/SmsProvider;->getContext()Landroid/content/Context;
 
     move-result-object v0
@@ -4395,6 +4396,15 @@
 
     move-result v2
 
+    invoke-static {v0, v1, v2, p1, p2}, Lcom/android/providers/telephony/WaveSmsPrivacyFilter;->blockSmsQueryIfDisallowed(Landroid/content/Context;Ljava/lang/String;ILandroid/net/Uri;[Ljava/lang/String;)Landroid/database/Cursor;
+
+    move-result-object v3
+
+    if-eqz v3, :cond_wave_sms_ok
+
+    return-object v3
+
+    :cond_wave_sms_ok
     .line 153
     invoke-static {v0, v1, v2}, Lcom/android/providers/telephony/ProviderUtil;->isAccessRestricted(Landroid/content/Context;Ljava/lang/String;I)Z
 
@@ -4469,6 +4479,21 @@
     move-object v7, p5
 
     :goto_1
+    # FEAT(rcs-privacy): apply verification-SMS-only WHERE filter for Google bootstrap callers
+    invoke-virtual {p0}, Lcom/android/providers/telephony/SmsProvider;->getContext()Landroid/content/Context;
+
+    move-result-object v3
+
+    invoke-virtual {p0}, Lcom/android/providers/telephony/SmsProvider;->getCallingPackage()Ljava/lang/String;
+
+    move-result-object v4
+
+    invoke-static {}, Landroid/os/Binder;->getCallingUid()I
+
+    move-result v6
+
+    invoke-static {v3, v4, v6, v0}, Lcom/android/providers/telephony/WaveSmsPrivacyFilter;->restrictSmsQueryBuilder(Landroid/content/Context;Ljava/lang/String;ILandroid/database/sqlite/SQLiteQueryBuilder;)V
+
     move-object v3, p3
 
     move-object v4, p4

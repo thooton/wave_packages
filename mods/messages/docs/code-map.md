@@ -52,7 +52,7 @@ Config booleans in `apktool/res/values/bools.xml` (read-only for now; resources 
 | `ui/WaveLongBody`, `ui/WaveTallBubble` (`WaveComposePerf.RowTextView`, `WaveComposePerf.rowInflater`) | Exceptionally long messages inline: background links, exact-width measure, windowed drawing, sliced tall bubble (docs/fixes/long-message) |
 | `ui/WaveMmsReply`, `ui/WaveMmsReplyText` (`MessageItem$PduLoadedMessageItemCallback`, `Conversation.getAttachmentInfo`, `MessagingNotification`) | MMS group replies shown inline (docs/fixes/mms-replies) |
 | `ui/WaveSearch` (`SearchConversationActivity`, its `QueryAddressTask$1` and `ThreadListQueryHandler`) | Inbox search: one Phone query for all matching contacts, opt-in timing markers (docs/fixes/performance/search.md) |
-| `wave/imsg/*`, `wave/WaveIMessageConfig`, `wave/WaveIMessageHost`, `transaction/WaveIMessageStore`, `transaction/WaveIMessageSend`, `ui/WaveIMessageUi`, `ui/WaveIMessageSettings` | Apple (iMessage) bridge client, foreground low-power service, routing, compose hint, settings & setup wizard |
+| `wave/mm/*`, `wave/WaveMmConfig`, `wave/WaveMmHost`, `transaction/WaveMmStore`, `transaction/WaveMmSend`, `ui/WaveMmUi`, `ui/WaveMmSettings` | Apple (iMessage) bridge client, foreground low-power service, routing, compose hint, settings & setup wizard |
 
 TelephonyProvider: `apps/TelephonyProvider/java/…/ThreadIntegrity` (docs/fixes/sms-orphaned-threads)
 and `WaveConversationSchema` / `WaveConversationQuery` (docs/fixes/conversation-load), and

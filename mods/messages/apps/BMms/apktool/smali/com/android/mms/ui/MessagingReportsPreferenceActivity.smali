@@ -167,7 +167,7 @@
     # FEAT(imessage): host Apple (iMessage) settings & setup wizard
     iget-object v0, p0, Lcom/android/mms/ui/MessagingReportsPreferenceActivity;->mMsgType:Ljava/lang/String;
 
-    invoke-static {p0, v0}, Lcom/android/mms/ui/WaveIMessageSettings;->onCreate(Landroid/preference/PreferenceActivity;Ljava/lang/String;)V
+    invoke-static {p0, v0}, Lcom/android/mms/ui/WaveMmSettings;->onCreate(Landroid/preference/PreferenceActivity;Ljava/lang/String;)V
 
     .line 66
     invoke-virtual {p0}, Lcom/android/mms/ui/MessagingReportsPreferenceActivity;->getActionBar()Landroid/app/ActionBar;
@@ -187,7 +187,7 @@
 .method public onBackPressed()V
     .locals 1
 
-    invoke-static {p0}, Lcom/android/mms/ui/WaveIMessageSettings;->onBackPressed(Landroid/app/Activity;)Z
+    invoke-static {p0}, Lcom/android/mms/ui/WaveMmSettings;->onBackPressed(Landroid/app/Activity;)Z
 
     move-result v0
 

@@ -131,9 +131,9 @@ public class MmsApp extends android.content.Context {
     public static MmsApp getApplication() { return app; }
 }
 """,
-    "com/android/mms/wave/WaveIMessageConfig.java": """
+    "com/android/mms/wave/WaveMmConfig.java": """
 package com.android.mms.wave;
-public class WaveIMessageConfig {
+public class WaveMmConfig {
     public static String stripHandlePrefix(String h) {
         if (h == null) return null;
         String s = h.trim();
@@ -142,26 +142,26 @@ public class WaveIMessageConfig {
     }
 }
 """,
-    "com/android/mms/wave/WaveIMessageDb.java": """
+    "com/android/mms/wave/WaveMmDb.java": """
 package com.android.mms.wave;
-public class WaveIMessageDb {
+public class WaveMmDb {
     public static final String ME = "me";
     public static class Msg {
         public String appleId; public android.net.Uri uri; public String sender; public String text;
     }
 }
 """,
-    "com/android/mms/wave/imsg/Body.java": """
-package com.android.mms.wave.imsg;
+    "com/android/mms/wave/mm/Body.java": """
+package com.android.mms.wave.mm;
 public class Body {
     public static final int REACT_HEART = 0, REACT_LIKE = 1, REACT_DISLIKE = 2, REACT_LAUGH = 3,
             REACT_EMPHASIZE = 4, REACT_QUESTION = 5, REACT_EMOJI = 6, REACT_STICKER = 7;
     public String sender; public int reaction; public String emoji; public boolean enable;
 }
 """,
-    "com/android/mms/transaction/WaveIMessageStore.java": """
+    "com/android/mms/transaction/WaveMmStore.java": """
 package com.android.mms.transaction;
-class WaveIMessageStore {
+class WaveMmStore {
     static String snippet(String s, int max) {
         String one = s.replace('\\n', ' ').trim();
         return one.length() <= max ? one : one.substring(0, max - 1).trim() + "\\u2026";
@@ -211,17 +211,17 @@ import android.content.Context;
 import android.net.Uri;
 import android.service.notification.StatusBarNotification;
 import com.android.mms.MmsApp;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.imsg.Body;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.mm.Body;
 import java.lang.reflect.Field;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 public class TapbackNotifyTest {
     static void check(boolean c, String label) { if (!c) throw new AssertionError(label); }
 
-    static WaveIMessageDb.Msg mine(String id, String text) {
-        WaveIMessageDb.Msg m = new WaveIMessageDb.Msg();
-        m.appleId = id; m.uri = Uri.parse("content://sms/1"); m.sender = WaveIMessageDb.ME; m.text = text;
+    static WaveMmDb.Msg mine(String id, String text) {
+        WaveMmDb.Msg m = new WaveMmDb.Msg();
+        m.appleId = id; m.uri = Uri.parse("content://sms/1"); m.sender = WaveMmDb.ME; m.text = text;
         return m;
     }
 

@@ -63,7 +63,7 @@ public final class WaveInit {
             Log.w(TAG, "mms sweep", ex);
         }
         try {
-            WaveIMessageHost.onAppCreate(app);
+            WaveMmHost.onAppCreate(app);
         } catch (Throwable ex) {
             Log.w(TAG, "imessage init", ex);
         }

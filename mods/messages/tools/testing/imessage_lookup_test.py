@@ -106,6 +106,19 @@ public class TextUtils {
     }
 }
 """,
+    "com.android.mms.wave.WaveRcsAcsClient": """package com.android.mms.wave;
+import android.content.Context;
+final class WaveRcsAcsClient {
+    static boolean isEnabled(Context ctx) { return false; }
+    static boolean isConfigured(Context ctx) { return false; }
+}
+""",
+    "com.android.mms.wave.WaveMmFiles": """package com.android.mms.wave;
+import java.io.File;
+final class WaveMmFiles {
+    static File get(File parent, String name, String legacy) { return new File(parent, name); }
+}
+""",
 }
 
 HARNESS = r"""package com.android.mms.wave;
@@ -123,45 +136,45 @@ public class IMessageLookupTest {
         Context ctx = new Context(new File(args[0]));
 
         // 1. Queryable target filter
-        check("tel:+16025551234".equals(WaveIMessageConfig.toIMessageTarget(ctx, "(602) 555-1234")), "normal NANP");
-        check("tel:+447911123456".equals(WaveIMessageConfig.toIMessageTarget(ctx, "+447911123456")), "international");
-        check("mailto:alice@icloud.com".equals(WaveIMessageConfig.toIMessageTarget(ctx, "Alice@iCloud.com")), "email");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "1-800-555-1234") == null, "reject 800");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "+18334966381") == null, "reject 833");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "+18449514714") == null, "reject 844");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "+18885551234") == null, "reject 888");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "1602555123") == null, "reject mid-keystroke +11...");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "+10123456789") == null, "reject invalid NPA 0xx");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "22000") == null, "reject short code");
-        check(WaveIMessageConfig.toIMessageTarget(ctx, "mailto:bad@nodot") == null, "reject malformed email");
+        check("tel:+16025551234".equals(WaveMmConfig.toIMessageTarget(ctx, "(602) 555-1234")), "normal NANP");
+        check("tel:+447911123456".equals(WaveMmConfig.toIMessageTarget(ctx, "+447911123456")), "international");
+        check("mailto:alice@icloud.com".equals(WaveMmConfig.toIMessageTarget(ctx, "Alice@iCloud.com")), "email");
+        check(WaveMmConfig.toIMessageTarget(ctx, "1-800-555-1234") == null, "reject 800");
+        check(WaveMmConfig.toIMessageTarget(ctx, "+18334966381") == null, "reject 833");
+        check(WaveMmConfig.toIMessageTarget(ctx, "+18449514714") == null, "reject 844");
+        check(WaveMmConfig.toIMessageTarget(ctx, "+18885551234") == null, "reject 888");
+        check(WaveMmConfig.toIMessageTarget(ctx, "1602555123") == null, "reject mid-keystroke +11...");
+        check(WaveMmConfig.toIMessageTarget(ctx, "+10123456789") == null, "reject invalid NPA 0xx");
+        check(WaveMmConfig.toIMessageTarget(ctx, "22000") == null, "reject short code");
+        check(WaveMmConfig.toIMessageTarget(ctx, "mailto:bad@nodot") == null, "reject malformed email");
 
         // 2. Capability TTLs & everRegistered preservation
-        WaveIMessageConfig cfg = new WaveIMessageConfig(ctx);
+        WaveMmConfig cfg = new WaveMmConfig(ctx);
         SharedPreferences caps = ctx.getSharedPreferences("wave_imessage_caps", 0);
         long now = System.currentTimeMillis();
         long day = 24L * 60L * 60L * 1000L;
 
         // Legacy 2-part entry for registered contact: stays valid for 7 days.
-        caps.edit().putString("tel:+16025550001", WaveIMessageConfig.CAP_REGISTERED + ":" + (now - 5 * day)).apply();
-        check(cfg.getCapability("tel:+16025550001") == WaveIMessageConfig.CAP_REGISTERED, "registered valid at 5d");
+        caps.edit().putString("tel:+16025550001", WaveMmConfig.CAP_REGISTERED + ":" + (now - 5 * day)).apply();
+        check(cfg.getIMessageCapability("tel:+16025550001") == WaveMmConfig.CAP_REGISTERED, "registered valid at 5d");
         check(cfg.wasEverRegistered("tel:+16025550001"), "legacy registered sets everRegistered");
 
         // Legacy 2-part entry for never-registered contact: stays unregistered for 14 days.
-        caps.edit().putString("tel:+16025550002", WaveIMessageConfig.CAP_UNREGISTERED + ":" + (now - 10 * day)).apply();
-        check(cfg.getCapability("tel:+16025550002") == WaveIMessageConfig.CAP_UNREGISTERED, "unregistered valid at 10d");
+        caps.edit().putString("tel:+16025550002", WaveMmConfig.CAP_UNREGISTERED + ":" + (now - 10 * day)).apply();
+        check(cfg.getIMessageCapability("tel:+16025550002") == WaveMmConfig.CAP_UNREGISTERED, "unregistered valid at 10d");
         check(!cfg.wasEverRegistered("tel:+16025550002"), "never-registered has everRegistered=false");
 
         // Formerly-registered contact that fails later: shorter 12h negative TTL, keeps everRegistered.
         cfg.setCapability("tel:+16025550003", true);
         cfg.setCapability("tel:+16025550003", false);
         check(cfg.wasEverRegistered("tel:+16025550003"), "keeps everRegistered after negative");
-        check(cfg.getCapability("tel:+16025550003") == WaveIMessageConfig.CAP_UNREGISTERED, "recent negative active");
+        check(cfg.getIMessageCapability("tel:+16025550003") == WaveMmConfig.CAP_UNREGISTERED, "recent negative active");
 
         // Simulate 13 hours passing on a formerly-registered negative entry (reloaded fresh).
         caps.edit().putString("tel:+16025550004",
-                WaveIMessageConfig.CAP_UNREGISTERED + ":" + (now - 13L * 3600_000L) + ":1").apply();
-        WaveIMessageConfig cfg2 = new WaveIMessageConfig(ctx);
-        check(cfg2.getCapability("tel:+16025550004") == WaveIMessageConfig.CAP_UNKNOWN,
+                WaveMmConfig.CAP_UNREGISTERED + ":" + (now - 13L * 3600_000L) + ":1").apply();
+        WaveMmConfig cfg2 = new WaveMmConfig(ctx);
+        check(cfg2.getIMessageCapability("tel:+16025550004") == WaveMmConfig.CAP_UNKNOWN,
                 "formerly-registered negative expires after 12h");
         check(cfg2.wasEverRegistered("tel:+16025550004"),
                 "everRegistered survives expiry");
@@ -188,8 +201,8 @@ def main():
         harness.parent.mkdir(parents=True, exist_ok=True)
         harness.write_text(HARNESS, encoding="utf-8")
         sources.append(str(harness))
-        sources.append(str(BMMS_JAVA / "com/android/mms/wave/WaveIMessageConfig.java"))
-        sources.append(str(BMMS_JAVA / "com/android/mms/wave/imsg/ClientState.java"))
+        sources.append(str(BMMS_JAVA / "com/android/mms/wave/WaveMmConfig.java"))
+        sources.append(str(BMMS_JAVA / "com/android/mms/wave/mm/ClientState.java"))
         subprocess.run(["javac", "-nowarn", "-d", str(classes)] + sources, check=True)
         subprocess.run(["java", "-cp", str(classes), "com.android.mms.wave.IMessageLookupTest", str(tmp)], check=True)
 

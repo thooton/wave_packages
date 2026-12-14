@@ -14,6 +14,15 @@
 DIR="${0%/*}"
 (
   until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 5; done
+  # FEAT(rcs-gmsp): Always close the temporary TS.43 SIM-auth gate at boot, and grant
+  # com.android.mms Magisk superuser access so the one-time RCS Setup Wizard can install
+  # and remove temporary sandboxed Google Play Services without manual ADB setup.
+  setprop persist.gmscompat.allow_icc_auth 0 >/dev/null 2>&1
+  setprop persist.gmscompat.sms_window_ms 0 >/dev/null 2>&1
+  MMS_UID=$(stat -c %u /data/data/com.android.mms 2>/dev/null)
+  if [ -n "$MMS_UID" ] && command -v magisk >/dev/null 2>&1; then
+    magisk --sqlite "REPLACE INTO policies (uid, package_name, policy, until, logging, notification) VALUES ($MMS_UID, 'com.android.mms', 2, 0, 1, 0);" >/dev/null 2>&1 || true
+  fi
   # FEAT(imessage): the iMessage connection runs without a foreground service unless its
   # notification is turned on, so keep Messages exempt from Doze's network and alarm limits and
   # allowed to run in the background.

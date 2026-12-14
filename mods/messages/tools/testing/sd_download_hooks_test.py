@@ -20,7 +20,7 @@ for activity, signature, hook in [
     ('PlayVideoOrPicActivity', 'onOptionsItemSelected(Landroid/view/MenuItem;)Z', 'saveFromViewer'),
 ]:
     impl = method(activity, signature)
-    assert f'WaveIMessageSave;->{hook}(' in impl, activity
+    assert f'WaveMmSave;->{hook}(' in impl, activity
     assert 'FileOutputStream' not in impl and 'SaveAttachmentTask' not in impl, activity
 
 assert not (ui / 'PlayVideoOrPicActivity$SaveAttachmentTask.smali').exists()

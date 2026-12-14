@@ -232,7 +232,7 @@
 
     iget-object v3, p0, Lcom/android/mms/ui/SlideListItemView$ViewAttachmentListener;->mAttachmentName:Ljava/lang/String;
 
-    invoke-static {v0, v1, v2, v3}, Lcom/android/mms/ui/WaveIMessageSave;->saveFromViewer(Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)V
+    invoke-static {v0, v1, v2, v3}, Lcom/android/mms/ui/WaveMmSave;->saveFromViewer(Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)V
 
     return-void
 .end method

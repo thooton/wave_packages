@@ -435,7 +435,7 @@
 
     .prologue
     # FIX(imessage-attachments): use the bridge limit only inside an iMessage attachment operation.
-    invoke-static {p1, p2}, Lcom/android/mms/data/WaveIMessageAttachments;->checkAttachmentSize(II)Z
+    invoke-static {p1, p2}, Lcom/android/mms/data/WaveMmAttachments;->checkAttachmentSize(II)Z
 
     move-result v0
 

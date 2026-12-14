@@ -1238,7 +1238,7 @@
     move-result-object v6
 
     # FIX(imessage-attachments): persist the route with a newly created draft/outbox row.
-    invoke-static {p2, p1}, Lcom/android/mms/data/WaveIMessageAttachments;->write(Lcom/android/mms/model/SlideshowModel;Lcom/google/android/mms/pdu/SendReq;)V
+    invoke-static {p2, p1}, Lcom/android/mms/data/WaveMmAttachments;->write(Lcom/android/mms/model/SlideshowModel;Lcom/google/android/mms/pdu/SendReq;)V
 
     .line 1825
     invoke-virtual {p1, v6}, Lcom/google/android/mms/pdu/SendReq;->setBody(Lcom/google/android/mms/pdu/PduBody;)V
@@ -2067,7 +2067,7 @@
     # FIX(imessage-attachments): carry send intent through drafts and manual retries.
     iget-object v1, p0, Lcom/android/mms/data/WorkingMessage;->mActivity:Landroid/app/Activity;
 
-    invoke-static {v1, p1, v0}, Lcom/android/mms/data/WaveIMessageAttachments;->restore(Landroid/content/Context;Landroid/net/Uri;Lcom/android/mms/model/SlideshowModel;)V
+    invoke-static {v1, p1, v0}, Lcom/android/mms/data/WaveMmAttachments;->restore(Landroid/content/Context;Landroid/net/Uri;Lcom/android/mms/model/SlideshowModel;)V
     :try_end_0
     .catch Lcom/google/android/mms/MmsException; {:try_start_0 .. :try_end_0} :catch_0
 
@@ -3755,7 +3755,7 @@
 
     sget-object v7, Lcom/android/mms/data/WorkingMessage;->MMS_OUTBOX_PROJECTION:[Ljava/lang/String;
 
-    sget-object v8, Lcom/android/mms/data/WaveIMessageAttachments;->CARRIER_OUTBOX_SELECTION:Ljava/lang/String;
+    sget-object v8, Lcom/android/mms/data/WaveMmAttachments;->CARRIER_OUTBOX_SELECTION:Ljava/lang/String;
 
     const/4 v9, 0x0
 
@@ -6167,7 +6167,7 @@
     .line 1889
     :cond_1
     # FIX(imessage-attachments): preserve an iMessage-only draft when rewriting its headers.
-    invoke-static {p2, p3}, Lcom/android/mms/data/WaveIMessageAttachments;->write(Lcom/android/mms/model/SlideshowModel;Lcom/google/android/mms/pdu/SendReq;)V
+    invoke-static {p2, p3}, Lcom/android/mms/data/WaveMmAttachments;->write(Lcom/android/mms/model/SlideshowModel;Lcom/google/android/mms/pdu/SendReq;)V
 
     invoke-virtual {p1, p0, p3}, Lcom/google/android/mms/pdu/PduPersister;->updateHeaders(Landroid/net/Uri;Lcom/google/android/mms/pdu/SendReq;)V
 
@@ -8264,7 +8264,7 @@
 
     iget-object v0, p0, Lcom/android/mms/data/WorkingMessage;->mActivity:Landroid/app/Activity;
 
-    invoke-static {p0, v0, p1, p2, p3}, Lcom/android/mms/data/WaveIMessageAttachments;->attach(Lcom/android/mms/data/WorkingMessage;Landroid/app/Activity;ILandroid/net/Uri;Z)I
+    invoke-static {p0, v0, p1, p2, p3}, Lcom/android/mms/data/WaveMmAttachments;->attach(Lcom/android/mms/data/WorkingMessage;Landroid/app/Activity;ILandroid/net/Uri;Z)I
 
     move-result v0
 

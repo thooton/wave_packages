@@ -1342,12 +1342,12 @@ public final class WaveAttachmentViewer {
                 else if (cur.kind == PartItem.Kind.AUDIO) toggleAudioPlayPause();
                 return true;
             case MENU_SAVE:
-                if (!WaveIMessageSave.savePart(act, cur.uri)) {
-                    WaveIMessageSave.saveLocalPart(act, cur.uri, cur.mime, cur.filename);
+                if (!WaveMmSave.savePart(act, cur.uri)) {
+                    WaveMmSave.saveLocalPart(act, cur.uri, cur.mime, cur.filename);
                 }
                 return true;
             case MENU_SAVE_ALL:
-                if (!WaveIMessageSave.saveAll(act, mmsUri)) {
+                if (!WaveMmSave.saveAll(act, mmsUri)) {
                     List<Uri> uris = new ArrayList<>();
                     List<String> mimes = new ArrayList<>();
                     List<String> names = new ArrayList<>();
@@ -1356,7 +1356,7 @@ public final class WaveAttachmentViewer {
                         mimes.add(p.mime);
                         names.add(p.filename);
                     }
-                    WaveIMessageSave.saveLocalParts(act, uris, mimes, names);
+                    WaveMmSave.saveLocalParts(act, uris, mimes, names);
                 }
                 return true;
             case MENU_REACT:

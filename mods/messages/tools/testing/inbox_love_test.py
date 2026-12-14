@@ -102,21 +102,21 @@ STUBS = {
         public boolean hasDraft() { return draft; }
         public boolean hasUnreadMessages() { return false; }
     }''',
-    'com.android.mms.transaction.WaveIMessageStore': '''import android.content.Context;
-    public class WaveIMessageStore {
+    'com.android.mms.transaction.WaveMmStore': '''import android.content.Context;
+    public class WaveMmStore {
         public static String displayName(Context c, String who) { return "Alex"; }
         public static String snippet(String s, int max) { return s.replace('\\n', ' ').trim(); }
     }''',
-    'com.android.mms.wave.WaveIMessageDb': '''import android.content.Context;
+    'com.android.mms.wave.WaveMmDb': '''import android.content.Context;
     import android.database.Cursor;
-    public class WaveIMessageDb {
+    public class WaveMmDb {
         public static final String ME = "me";
         public static Object[][] rows;
         public static int reads;
-        public static WaveIMessageDb get(Context c) { return new WaveIMessageDb(); }
+        public static WaveMmDb get(Context c) { return new WaveMmDb(); }
         public Cursor inboxReactions() { reads++; return new Cursor(rows); }
     }''',
-    'com.android.mms.wave.imsg.Body': '''public class Body {
+    'com.android.mms.wave.mm.Body': '''public class Body {
         public static final int REACT_HEART = 0;
     }''',
     'com.android.mms.ui.ConversationListItem': '''import android.content.Context;
@@ -132,7 +132,7 @@ STUBS = {
     import android.os.Handler;
     import android.widget.CursorAdapter;
     import com.android.mms.data.Conversation;
-    import com.android.mms.wave.WaveIMessageDb;
+    import com.android.mms.wave.WaveMmDb;
     import java.util.Objects;
     import java.util.concurrent.CountDownLatch;
     import java.util.concurrent.TimeUnit;
@@ -161,9 +161,9 @@ STUBS = {
             Handler.runNext();
         }
         static void count(int db, int provider) {
-            if (db != WaveIMessageDb.reads || provider != row.context.queries) {
+            if (db != WaveMmDb.reads || provider != row.context.queries) {
                 throw new AssertionError("expected " + db + "/" + provider + ", got "
-                        + WaveIMessageDb.reads + "/" + row.context.queries + " DB/provider reads");
+                        + WaveMmDb.reads + "/" + row.context.queries + " DB/provider reads");
             }
         }
         static void assertNoWork() {
@@ -184,7 +184,7 @@ STUBS = {
                 else assertNoWork();
             }
             count(reference ? 12 : 0, reference ? 24 : 0);
-            System.out.println("12 quick inbox-to-chat opens: " + WaveIMessageDb.reads + " reaction DB scans / "
+            System.out.println("12 quick inbox-to-chat opens: " + WaveMmDb.reads + " reaction DB scans / "
                     + row.context.queries + " provider queries (host fixtures, not device latency)");
         }
         public static void main(String[] args) throws Exception {
@@ -193,7 +193,7 @@ STUBS = {
                     row.context.threads.put("content://sms/" + i, (long) i);
                 }
                 row.context.threads.put("content://mms/1", 2L);  // ID collides with an SMS in a different thread.
-                WaveIMessageDb.rows = new Object[][]{
+                WaveMmDb.rows = new Object[][]{
                     {"content://sms/404", "someone", 0, 500L, "deleted", 0},
                     {"content://mms/1", "someone", 0, 420L, "The message", 4},
                     {"content://sms/1", "someone", 0, 410L, "The message", 0},
@@ -255,7 +255,7 @@ STUBS = {
                 count(1, 7);
                 preview(2, 200, false, null);
                 // Writes invalidate even if the stock cursor wasn't replaced yet.
-                WaveIMessageDb.rows[2] = new Object[]{"content://sms/1", "someone", 1, 510L, "replacement", 0};
+                WaveMmDb.rows[2] = new Object[]{"content://sms/1", "someone", 1, 510L, "replacement", 0};
                 changed();
                 Handler.runNext();
                 refresh();
@@ -264,7 +264,7 @@ STUBS = {
                 preview(3, 100, false, "You loved \"The message\"");
                 // Cached emptiness means no work at all on subsequent read-only inbox changes.
                 focus(false);
-                WaveIMessageDb.rows = new Object[0][];
+                WaveMmDb.rows = new Object[0][];
                 changed();
                 assertNoWork();
                 focus(true);

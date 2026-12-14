@@ -7,10 +7,10 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-IMSG_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "imsg"
+MM_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "mm"
 
 HARNESS = r"""
-import com.android.mms.wave.imsg.*;
+import com.android.mms.wave.mm.*;
 import java.io.*;
 import java.util.*;
 
@@ -99,7 +99,12 @@ public class IMessageHostTest {
             Body.simInfo("310260", "+15551234567"),
             Body.simInfo("", null),
             Body.sendRegSms("28818773", "REG-REQ?v=3;t=AB;r=1;"),
-            Body.regResp("REG-RESP?v=3;r=1;n=+15551234567;s=00")
+            Body.regResp("REG-RESP?v=3;r=1;n=+15551234567;s=00"),
+            Body.rcsCreds("{\"msisdn\":\"+16027180316\"}"),
+            Body.rcsStatus(true, "+16027180316", 1800000000000L, Body.REG_STATE_OK, "Connected"),
+            Body.rcsStatusReq(),
+            Body.targetCaps("q-2", Arrays.asList("tel:+15551112222"), Arrays.asList("tel:+15553334444"),
+                    Arrays.asList("tel:+15550000000"))
         };
         for (Body b : bodies) {
             byte[] enc = b.encode();
@@ -141,12 +146,20 @@ public class IMessageHostTest {
                         && dec.participants.size() == 2 && dec.senderGuid == null, "sendUnsend");
             } else if (b.kind == Body.KIND_GROUP_EVENT) {
                 check(dec.event == Body.GROUP_PARTICIPANTS && dec.newParticipants.size() == 1, "groupEvent");
+            } else if (b.kind == Body.KIND_RCS_CREDS) {
+                check(dec.text.contains("+16027180316"), "rcsCreds");
+            } else if (b.kind == Body.KIND_RCS_STATUS) {
+                check(dec.providerConnected && "+16027180316".equals(dec.sender)
+                        && dec.authExpiresAtMs == 1800000000000L && "Connected".equals(dec.text), "rcsStatus");
+            } else if (b.kind == Body.KIND_TARGET_CAPS) {
+                check("q-2".equals(dec.reqId) && dec.registered.size() == 1
+                        && dec.rcsRegistered.size() == 1 && dec.unregistered.size() == 1, "targetCaps");
             }
         }
 
         // 3. ClientState atomic persistence, outbox replay, learned intervals
         File tmpDir = new File(args[0]);
-        File stFile = new File(tmpDir, "imsg.state");
+        File stFile = new File(tmpDir, "mm.state");
         ClientState st = ClientState.loadOrDefault(stFile);
         List<String> to = Arrays.asList("tel:+15551234567");
         long s1 = st.enqueue(Body.sendMessage("c-1", to, "one", null, null).encode());
@@ -208,7 +221,7 @@ def main():
         harness.write_text(HARNESS, encoding="utf-8")
         classes = tmp / "classes"
         classes.mkdir()
-        sources = [str(p) for p in sorted(IMSG_DIR.glob("*.java"))] + [str(harness)]
+        sources = [str(p) for p in sorted(MM_DIR.glob("*.java"))] + [str(harness)]
         subprocess.run(
             ["javac", "-nowarn", "-d", str(classes)] + sources,
             check=True,

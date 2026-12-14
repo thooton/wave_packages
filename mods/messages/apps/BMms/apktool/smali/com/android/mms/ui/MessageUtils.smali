@@ -1950,7 +1950,7 @@
     .line 2296
     :cond_1
     # FEAT(imessage): allow sending over Wi-Fi without a SIM when iMessage is connected
-    invoke-static {v0}, Lcom/android/mms/wave/WaveIMessageHost;->activatedIccCardCount(I)I
+    invoke-static {v0}, Lcom/android/mms/wave/WaveMmHost;->activatedIccCardCount(I)I
 
     move-result v0
 
@@ -3044,11 +3044,19 @@
 
     move-result-object v0
 
+    invoke-static {p0, p1, v0}, Lcom/android/mms/ui/WaveMessageDetails;->withService(Landroid/content/Context;Landroid/database/Cursor;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+
     return-object v0
 
     .line 479
     :cond_3
     invoke-static {p0, p1, v1}, Lcom/android/mms/ui/MessageUtils;->getTextMessageDetails(Landroid/content/Context;Landroid/database/Cursor;Z)Ljava/lang/String;
+
+    move-result-object v0
+
+    invoke-static {p0, p1, v0}, Lcom/android/mms/ui/WaveMessageDetails;->withService(Landroid/content/Context;Landroid/database/Cursor;Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object v0
 

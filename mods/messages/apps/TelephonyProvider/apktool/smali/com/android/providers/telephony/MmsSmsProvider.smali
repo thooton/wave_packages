@@ -6299,6 +6299,7 @@
 
     .prologue
     .line 347
+    # FEAT(rcs-privacy): never allow Google bootstrap packages to read user conversations/threads
     invoke-virtual/range {p0 .. p0}, Lcom/android/providers/telephony/MmsSmsProvider;->getContext()Landroid/content/Context;
 
     move-result-object v6
@@ -6311,6 +6312,17 @@
 
     move-result v8
 
+    move-object/from16 v9, p2
+
+    invoke-static {v6, v7, v8, v9}, Lcom/android/providers/telephony/WaveSmsPrivacyFilter;->blockMmsOrThreadQuery(Landroid/content/Context;Ljava/lang/String;I[Ljava/lang/String;)Landroid/database/Cursor;
+
+    move-result-object v9
+
+    if-eqz v9, :cond_wave_mmssms_ok
+
+    return-object v9
+
+    :cond_wave_mmssms_ok
     .line 346
     invoke-static {v6, v7, v8}, Lcom/android/providers/telephony/ProviderUtil;->isAccessRestricted(Landroid/content/Context;Ljava/lang/String;I)Z
 
