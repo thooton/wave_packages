@@ -32,6 +32,8 @@ public interface WakeupClock {
     String WAKE_MAIN = "main";
     /** The incoming-message queue's retry (a failed attachment download). */
     String WAKE_INBOX = "inbox";
+    /** Automatic HTTPS RCS credential renewal wakeup (no GMS required). */
+    String WAKE_RCS = "rcs";
 
     /** Schedule the main wakeup after delayMs (replaces the previous main wakeup). */
     void scheduleWakeup(long delayMs);

@@ -51,6 +51,14 @@ public final class Body {
     public static final int KIND_SEND_EDIT = 0x14;
     /** Phone to server: take back our own message {@code targetId} ({@code part} = its part count). */
     public static final int KIND_SEND_UNSEND = 0x15;
+    /** Phone to server: Google RCS (Tachygram) provisioning credentials JSON in {@code text}. */
+    public static final int KIND_RCS_CREDS = 0x16;
+    /** Server to phone: Google RCS connection and credential expiry status. */
+    public static final int KIND_RCS_STATUS = 0x17;
+    /** Phone to server: request current Google RCS status. */
+    public static final int KIND_RCS_STATUS_REQ = 0x18;
+    /** Server to phone: per-provider reachability for CHECK_TARGETS (iMessage vs RCS vs SMS). */
+    public static final int KIND_TARGET_CAPS = 0x19;
 
     public static final int SETUP_READY = 0;
     public static final int SETUP_NEED_SIM = 1;
@@ -132,6 +140,7 @@ public final class Body {
     public String reqId;
     public List<String> targets = Collections.emptyList();
     public List<String> registered = Collections.emptyList();
+    public List<String> rcsRegistered = Collections.emptyList();
     public List<String> unregistered = Collections.emptyList();
     public long authExpiresAtMs;
     public long nextReregAtMs;
@@ -360,6 +369,35 @@ public final class Body {
         return b;
     }
 
+    public static Body rcsCreds(String json) {
+        Body b = new Body(KIND_RCS_CREDS);
+        b.text = json == null ? "" : json;
+        return b;
+    }
+
+    public static Body rcsStatus(boolean connected, String msisdn, long expiresAtMs, int state, String detail) {
+        Body b = new Body(KIND_RCS_STATUS);
+        b.providerConnected = connected;
+        b.sender = msisdn == null ? "" : msisdn;
+        b.authExpiresAtMs = expiresAtMs;
+        b.regState = state;
+        b.text = detail == null ? "" : detail;
+        return b;
+    }
+
+    public static Body rcsStatusReq() {
+        return new Body(KIND_RCS_STATUS_REQ);
+    }
+
+    public static Body targetCaps(String reqId, List<String> imessage, List<String> rcs, List<String> unregistered) {
+        Body b = new Body(KIND_TARGET_CAPS);
+        b.reqId = reqId;
+        b.registered = copy(imessage);
+        b.rcsRegistered = copy(rcs);
+        b.unregistered = copy(unregistered);
+        return b;
+    }
+
     public byte[] encode() throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream dos = new DataOutputStream(baos);
@@ -502,6 +540,24 @@ public final class Body {
                 dos.writeByte(event);
                 writeStr(dos, name);
                 writeStrList(dos, newParticipants);
+                break;
+            case KIND_RCS_CREDS:
+                writeText(dos, text);
+                break;
+            case KIND_RCS_STATUS:
+                dos.writeByte(providerConnected ? 1 : 0);
+                writeStr(dos, sender);
+                dos.writeLong(authExpiresAtMs);
+                dos.writeByte(regState);
+                writeStr(dos, text);
+                break;
+            case KIND_RCS_STATUS_REQ:
+                break;
+            case KIND_TARGET_CAPS:
+                writeStr(dos, reqId);
+                writeStrList(dos, registered);
+                writeStrList(dos, rcsRegistered);
+                writeStrList(dos, unregistered);
                 break;
             default:
                 throw new IOException("Unknown body kind: " + kind);
@@ -682,6 +738,27 @@ public final class Body {
                 body = groupEvent(appleMsgId, sender, participants, senderGuid, ts, event, name, newParticipants);
                 break;
             }
+            case KIND_RCS_CREDS:
+                body = rcsCreds(readText(dis));
+                break;
+            case KIND_RCS_STATUS: {
+                boolean conn = readBool(dis);
+                String msisdn = readStr(dis);
+                long exp = dis.readLong();
+                int st = dis.readUnsignedByte();
+                body = rcsStatus(conn, msisdn, exp, st, readStr(dis));
+                break;
+            }
+            case KIND_RCS_STATUS_REQ:
+                body = rcsStatusReq();
+                break;
+            case KIND_TARGET_CAPS: {
+                String reqId = readStr(dis);
+                List<String> imsg = readStrList(dis);
+                List<String> rcs = readStrList(dis);
+                body = targetCaps(reqId, imsg, rcs, readStrList(dis));
+                break;
+            }
             default:
                 throw new IOException("Unknown body kind: 0x" + Integer.toHexString(kind));
         }
@@ -829,6 +906,16 @@ public final class Body {
                 return "UNSEND(appleId=" + appleMsgId + ", on=" + targetId + ")";
             case KIND_GROUP_EVENT:
                 return "GROUP_EVENT(appleId=" + appleMsgId + ", event=" + event + ", members=" + newParticipants.size() + ")";
+            case KIND_RCS_CREDS:
+                return "RCS_CREDS(len=" + len(text) + ")";
+            case KIND_RCS_STATUS:
+                return "RCS_STATUS(connected=" + providerConnected + ", msisdn=" + sender + ", expMs=" + authExpiresAtMs
+                        + ", state=" + regState + ")";
+            case KIND_RCS_STATUS_REQ:
+                return "RCS_STATUS_REQ";
+            case KIND_TARGET_CAPS:
+                return "TARGET_CAPS(reqId=" + reqId + ", imsg=" + registered.size() + ", rcs=" + rcsRegistered.size()
+                        + ", unreg=" + unregistered.size() + ")";
             default:
                 return "BODY(kind=" + kind + ")";
         }

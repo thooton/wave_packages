@@ -140,7 +140,7 @@ public class IMessageInteropTest {
         } catch (MediaClient.ServerError e) {
             check(true, "missing attachment is a server error (" + e.getMessage() + ")");
         }
-        check(mc.connectionsOpened() >= 9, "plain client opens a connection per request");
+        check(mc.connectionsOpened() >= (heicFile.exists() ? 9 : 7), "plain client opens a connection per request");
 
         // keepOpen(): one connection for uploads, downloads and a server error in between.
         MediaClient kc = new MediaClient(HOST, port, token).keepOpen();

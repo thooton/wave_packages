@@ -45,6 +45,11 @@ public final class WaveIMessageConfig {
     public static final int CAP_UNKNOWN = 0;
     public static final int CAP_REGISTERED = 1;
     public static final int CAP_UNREGISTERED = 2;
+    public static final int CAP_RCS = 3;
+
+    public static boolean isCapable(int cap) {
+        return cap == CAP_REGISTERED || cap == CAP_RCS;
+    }
 
     private static final long CAP_TTL_MS = 24L * 60L * 60L * 1000L;
     private static final int MAX_DEDUPE_IDS = 400;
@@ -279,9 +284,12 @@ public final class WaveIMessageConfig {
     }
 
     public void setCapability(String normalizedTarget, boolean registered) {
+        setCapabilityValue(normalizedTarget, registered ? CAP_REGISTERED : CAP_UNREGISTERED);
+    }
+
+    public void setCapabilityValue(String normalizedTarget, int val) {
         if (TextUtils.isEmpty(normalizedTarget)) return;
         String key = normalizedTarget.toLowerCase(Locale.ROOT);
-        int val = registered ? CAP_REGISTERED : CAP_UNREGISTERED;
         long now = System.currentTimeMillis();
         capCache.put(key, (now << 2) | (val & 0x3L));
         capsSp.edit().putString(key, val + ":" + now).apply();

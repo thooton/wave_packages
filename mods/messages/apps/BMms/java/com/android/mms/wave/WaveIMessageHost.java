@@ -97,6 +97,14 @@ public final class WaveIMessageHost implements PushClient.Listener {
     private volatile int regState = -1;
     private volatile String regDetail = "";
 
+    // Google RCS status pushed by the server via RCS_STATUS.
+    private volatile boolean hasRcsStatus = false;
+    private volatile boolean rcsConnected = false;
+    private volatile String rcsMsisdn = "";
+    private volatile long rcsExpiresAtMs = 0L;
+    private volatile int rcsState = -1;
+    private volatile String rcsDetail = "";
+
     private volatile PushClient.Status status = PushClient.Status.OFFLINE;
     private volatile String statusDetail = "Off";
     private volatile int currentIntervalS = 60;
@@ -110,10 +118,14 @@ public final class WaveIMessageHost implements PushClient.Listener {
         public void onReceive(Context context, Intent intent) {
             // Held until the loop this tick wakes has handled it (it releases HOLD_ALARM).
             wakeupClock.acquireBriefWakeLock(WakeupClock.HOLD_ALARM, 15_000L);
-            if (wakeupClock.onAlarm().contains(WakeupClock.WAKE_INBOX)) {
+            java.util.Set<String> due = wakeupClock.onAlarm();
+            if (due.contains(WakeupClock.WAKE_INBOX)) {
                 // kick() takes the inbox's own wakelock before we drop the alarm's.
                 com.android.mms.transaction.WaveIMessageInbox.get(ctx).onRetryAlarm();
                 wakeupClock.releaseWakeLock(WakeupClock.WAKE_INBOX);
+            }
+            if (due.contains(WakeupClock.WAKE_RCS)) {
+                onRcsRefreshAlarm();
             }
             PushClient c = client;
             if (c != null) {
@@ -573,15 +585,15 @@ public final class WaveIMessageHost implements PushClient.Listener {
 
         Intent openSettings = new Intent().setClassName(ctx.getPackageName(),
                 "com.android.mms.ui.MessagingReportsPreferenceActivity");
-        openSettings.putExtra("msg_type", "wave_imessage");
+        openSettings.putExtra("msg_type", "wave_modern_messaging");
         PendingIntent pi = PendingIntent.getActivity(ctx, NOTIF_ID, openSettings, PendingIntent.FLAG_UPDATE_CURRENT);
 
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, NOTIF_CHANNEL_ID)
                 : new Notification.Builder(ctx);
         b.setSmallIcon(icon)
-                .setContentTitle("iMessage")
-                .setContentText(formatStatusSummary())
+                .setContentTitle("Modern messaging")
+                .setContentText(formatModernMessagingSummary())
                 .setOngoing(true)
                 .setContentIntent(pi);
         if (Build.VERSION.SDK_INT < 26) {
@@ -758,7 +770,11 @@ public final class WaveIMessageHost implements PushClient.Listener {
         }
 
         public boolean isNotRegisteredError() {
-            return !ok && error != null && error.toLowerCase(java.util.Locale.ROOT).contains("not registered on imessage");
+            if (ok || error == null) return false;
+            String low = error.toLowerCase(java.util.Locale.ROOT);
+            return low.contains("not registered on imessage")
+                    || low.contains("not registered on rcs")
+                    || low.contains("not registered");
         }
 
         @Override
@@ -962,6 +978,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
         // before a restart that got none (a row stuck in "Sending" since).
         handler.removeCallbacks(pendingSweep);
         handler.postDelayed(pendingSweep, 60_000L);
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                syncRcsInBackground(false);
+                scheduleRcsAutoRefresh();
+            }
+        });
     }
 
     private static final long HANDLES_REFRESH_MS = 6L * 60L * 60L * 1000L;
@@ -1040,6 +1063,12 @@ public final class WaveIMessageHost implements PushClient.Listener {
                 break;
             case Body.KIND_REG_INFO:
                 handleRegInfo(body);
+                break;
+            case Body.KIND_RCS_STATUS:
+                handleRcsStatus(body);
+                break;
+            case Body.KIND_TARGET_CAPS:
+                handleTargetCaps(body);
                 break;
             default:
                 break;
@@ -1313,12 +1342,242 @@ public final class WaveIMessageHost implements PushClient.Listener {
 
     private void handleTargetStatus(Body body) {
         for (String r : body.registered) {
-            config.setCapability(r, true);
+            // Do not downgrade an RCS-only target if already marked RCS by TargetCaps.
+            if (config.getCapability(r) != WaveIMessageConfig.CAP_RCS) {
+                config.setCapability(r, true);
+            }
         }
         for (String u : body.unregistered) {
-            config.setCapability(u, false);
+            if (config.getCapability(u) != WaveIMessageConfig.CAP_RCS) {
+                config.setCapability(u, false);
+            }
         }
         WaveIMessageUi.refreshActiveComposeHint();
+    }
+
+    private void handleTargetCaps(Body body) {
+        for (String im : body.registered) {
+            config.setCapabilityValue(im, WaveIMessageConfig.CAP_REGISTERED);
+        }
+        for (String rcs : body.rcsRegistered) {
+            // iMessage takes priority when a contact supports both.
+            if (config.getCapability(rcs) != WaveIMessageConfig.CAP_REGISTERED) {
+                config.setCapabilityValue(rcs, WaveIMessageConfig.CAP_RCS);
+            }
+        }
+        for (String u : body.unregistered) {
+            int cur = config.getCapability(u);
+            if (cur != WaveIMessageConfig.CAP_REGISTERED && cur != WaveIMessageConfig.CAP_RCS) {
+                config.setCapabilityValue(u, WaveIMessageConfig.CAP_UNREGISTERED);
+            }
+        }
+        WaveIMessageUi.refreshActiveComposeHint();
+    }
+
+    private void handleRcsStatus(Body body) {
+        hasRcsStatus = true;
+        rcsConnected = body.providerConnected;
+        rcsMsisdn = body.sender == null ? "" : body.sender;
+        rcsExpiresAtMs = body.authExpiresAtMs;
+        rcsState = body.regState;
+        rcsDetail = body.text == null ? "" : body.text;
+        updateForegroundNotification();
+        writeStatusFile();
+        if (rcsState == Body.REG_STATE_NEEDS_PHONE
+                && WaveRcsAcsClient.isConfigured(ctx)
+                && WaveRcsAcsClient.isEnabled(ctx)) {
+            syncRcsInBackground(false);
+        }
+        scheduleRcsAutoRefresh();
+    }
+
+    public boolean hasRcsStatus() {
+        return hasRcsStatus;
+    }
+
+    public boolean isRcsConnected() {
+        return rcsConnected;
+    }
+
+    public String getRcsMsisdn() {
+        if (!TextUtils.isEmpty(rcsMsisdn)) return rcsMsisdn;
+        return WaveRcsAcsClient.getMsisdn(ctx);
+    }
+
+    public long getRcsExpiresAtMs() {
+        if (rcsExpiresAtMs > 0L) return rcsExpiresAtMs;
+        return WaveRcsAcsClient.getValidUntilMs(ctx);
+    }
+
+    public int getRcsState() {
+        return rcsState;
+    }
+
+    public String getRcsDetail() {
+        return rcsDetail;
+    }
+
+    public String formatRcsStatusSummary() {
+        boolean localConfigured = WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx);
+        if (rcsConnected) {
+            String exp = formatDaysUntil(getRcsExpiresAtMs());
+            String num = TextUtils.isEmpty(getRcsMsisdn()) ? "" : (" " + getRcsMsisdn());
+            return "Connected" + num + (exp != null ? (" (" + exp + ")") : "");
+        }
+        if (localConfigured) {
+            String num = WaveRcsAcsClient.getMsisdn(ctx);
+            if (!config.isConfigured() || !config.isEnabled()) {
+                return "Ready (" + num + ") \u00b7 pair server to connect";
+            }
+            if (status != PushClient.Status.CONNECTED) {
+                return "Ready (" + num + ") \u00b7 server offline";
+            }
+            if (!TextUtils.isEmpty(rcsDetail)) return rcsDetail;
+            return "Connecting (" + num + ")...";
+        }
+        if (hasRcsStatus && !TextUtils.isEmpty(rcsDetail) && !"Waiting for RCS credentials".equals(rcsDetail)) {
+            return rcsDetail;
+        }
+        return "Not set up";
+    }
+
+    /** Compact one-line summary for Settings -> Modern messaging. */
+    public String formatModernMessagingSummary() {
+        boolean serverCfg = config.isConfigured();
+        boolean rcsLocal = WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx);
+        if (!serverCfg && !rcsLocal) {
+            return "Set up iMessage & RCS";
+        }
+        String imPart;
+        if (!serverCfg) {
+            imPart = "Off";
+        } else if (!config.isEnabled()) {
+            imPart = "Off";
+        } else if (status == PushClient.Status.CONNECTED) {
+            imPart = providerConnected ? "On" : (config.getHandles().isEmpty() ? "Ready" : "On");
+        } else if (status == PushClient.Status.CONNECTING) {
+            imPart = "Connecting";
+        } else {
+            imPart = "Offline";
+        }
+
+        String rcsPart;
+        if (rcsConnected) {
+            rcsPart = "On";
+        } else if (rcsLocal) {
+            rcsPart = (status == PushClient.Status.CONNECTED) ? "Connecting" : "Ready";
+        } else {
+            rcsPart = "Off";
+        }
+        return "iMessage: " + imPart + " \u00b7 RCS: " + rcsPart;
+    }
+
+    public void refreshRcsStatus() {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                PushClient c = client;
+                if (c != null && c.isConnected()) {
+                    try {
+                        c.sendBody(Body.rcsStatusReq());
+                    } catch (Throwable t) {
+                        Log.w(TAG, "refreshRcsStatus failed", t);
+                    }
+                }
+            }
+        });
+    }
+
+    public void clearRcsOnServer() {
+        rcsConnected = false;
+        rcsMsisdn = "";
+        rcsExpiresAtMs = 0L;
+        rcsState = Body.REG_STATE_NEEDS_PHONE;
+        rcsDetail = "Not set up";
+        wakeupClock.cancelWakeup(WakeupClock.WAKE_RCS);
+        writeStatusFile();
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                PushClient c = client;
+                try {
+                    if (c != null && c.isConnected()) {
+                        c.sendBody(Body.rcsCreds("{\"clear\":true}"));
+                        Log.i(TAG, "sent RCS clear/deregister to server");
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "clearRcsOnServer failed", t);
+                }
+            }
+        });
+    }
+
+    private void onRcsRefreshAlarm() {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx)) {
+                        WaveRcsCredSync.syncIfNewer(ctx, WaveIMessageHost.this, false);
+                    }
+                } catch (Throwable e) {
+                    Log.w(TAG, "RCS refresh alarm error", e);
+                } finally {
+                    scheduleRcsAutoRefresh();
+                    wakeupClock.releaseWakeLock(WakeupClock.WAKE_RCS);
+                }
+            }
+        }, "wave-rcs-alarm");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public void syncRcsInBackground(final boolean force) {
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                WaveRcsCredSync.syncIfNewer(ctx, WaveIMessageHost.this, force);
+            }
+        }, "wave-rcs-sync");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public void scheduleRcsAutoRefresh() {
+        if (!WaveRcsAcsClient.isConfigured(ctx) || !WaveRcsAcsClient.isEnabled(ctx)) {
+            wakeupClock.cancelWakeup(WakeupClock.WAKE_RCS);
+            return;
+        }
+        long validUntil = WaveRcsAcsClient.getValidUntilMs(ctx);
+        long now = System.currentTimeMillis();
+        long target = validUntil - WaveRcsAcsClient.REFRESH_LEAD_MS;
+        long delayMs;
+        if (validUntil <= 0L || target <= now) {
+            // Check again in 1 hour if refresh is already due (avoids tight retry loops offline).
+            delayMs = 60L * 60L * 1000L;
+        } else {
+            delayMs = Math.min(12L * 3600L * 1000L, Math.max(60_000L, target - now));
+        }
+        wakeupClock.scheduleWakeup(WakeupClock.WAKE_RCS, delayMs);
+    }
+
+    /** Pushes refreshed Google RCS provisioning JSON from this phone to imsg-server. */
+    public void pushRcsCredentials(final String rcsJson) {
+        if (TextUtils.isEmpty(rcsJson)) return;
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                PushClient c = client;
+                try {
+                    if (c != null && c.isConnected()) {
+                        c.sendBody(Body.rcsCreds(rcsJson));
+                        Log.i(TAG, "pushed RCS credentials (" + rcsJson.length() + " chars) to server");
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "pushRcsCredentials failed", t);
+                }
+            }
+        });
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1397,6 +1656,12 @@ public final class WaveIMessageHost implements PushClient.Listener {
             sb.append("provider_connected=").append(providerConnected).append('\n');
             sb.append("renew_at_ms=").append(renewAtMs).append('\n');
             sb.append("auth_expires_at_ms=").append(authExpiresAtMs).append('\n');
+            sb.append("rcs_connected=").append(rcsConnected).append('\n');
+            sb.append("rcs_msisdn=").append(getRcsMsisdn()).append('\n');
+            sb.append("rcs_expires_at_ms=").append(getRcsExpiresAtMs()).append('\n');
+            sb.append("rcs_state=").append(rcsState).append('\n');
+            sb.append("rcs_detail=").append(rcsDetail).append('\n');
+            sb.append("rcs_local_configured=").append(WaveRcsAcsClient.isConfigured(ctx)).append('\n');
             File f = new File(ctx.getFilesDir(), "imessage_status.txt");
             FileOutputStream fos = new FileOutputStream(f);
             try {

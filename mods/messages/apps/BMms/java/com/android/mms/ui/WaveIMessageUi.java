@@ -31,6 +31,7 @@ public final class WaveIMessageUi {
     public static final String HINT_SMS = "Type SMS message";
     public static final String HINT_MMS = "Type MMS message";
     public static final String HINT_IMESSAGE = "Type iMessage";
+    public static final String HINT_RCS = "Type RCS message";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile WeakReference<ComposeMessageActivity> sActiveCompose =
@@ -87,7 +88,11 @@ public final class WaveIMessageUi {
             Conversation conv,
             RecipientsEditor recipientsEditor
     ) {
-        if (hasIMessageOnlyAttachment(wm) || canUseIMessage(activity, conv, recipientsEditor)) {
+        int route = resolveBridgeRoute(activity, conv, recipientsEditor);
+        if (route == WaveIMessageConfig.CAP_RCS) {
+            return HINT_RCS;
+        }
+        if (hasIMessageOnlyAttachment(wm) || route == WaveIMessageConfig.CAP_REGISTERED) {
             return HINT_IMESSAGE;
         }
         return wm != null && wm.requiresMms() ? HINT_MMS : HINT_SMS;
@@ -95,25 +100,40 @@ public final class WaveIMessageUi {
 
     static boolean canUseIMessage(ComposeMessageActivity activity, Conversation conv,
                                   RecipientsEditor recipientsEditor) {
+        return WaveIMessageConfig.isCapable(resolveBridgeRoute(activity, conv, recipientsEditor));
+    }
+
+    private static int resolveBridgeRoute(ComposeMessageActivity activity, Conversation conv,
+                                          RecipientsEditor recipientsEditor) {
         WaveIMessageHost host = WaveIMessageHost.sending();
-        if (host == null) return false;
+        if (host == null) return WaveIMessageConfig.CAP_UNKNOWN;
         WaveIMessageConfig cfg = host.config();
         List<String> targets = collectNormalizedTargets(activity, conv, recipientsEditor, cfg);
-        if (targets.isEmpty()) return false;
+        if (targets.isEmpty()) return WaveIMessageConfig.CAP_UNKNOWN;
         List<String> unknown = new ArrayList<>();
-        boolean allCapable = true;
+        boolean allIMsg = true;
+        boolean allBridge = true;
+        boolean anyRcs = false;
         for (String target : targets) {
             int cap = cfg.getCapability(target);
             if (cap == WaveIMessageConfig.CAP_REGISTERED) continue;
+            allIMsg = false;
+            if (cap == WaveIMessageConfig.CAP_RCS) {
+                anyRcs = true;
+                continue;
+            }
             if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
-                allCapable = false;
+                allBridge = false;
             } else {
                 unknown.add(target);
-                if (targets.size() != 1 || !target.startsWith("mailto:")) allCapable = false;
+                if (targets.size() != 1 || !target.startsWith("mailto:")) allBridge = false;
             }
         }
         if (!unknown.isEmpty()) host.requestTargetCheckAsync(unknown);
-        return allCapable;
+        if (allIMsg) return WaveIMessageConfig.CAP_REGISTERED;
+        if (allBridge && anyRcs) return WaveIMessageConfig.CAP_RCS;
+        if (allBridge) return WaveIMessageConfig.CAP_REGISTERED;
+        return WaveIMessageConfig.CAP_UNKNOWN;
     }
 
     private static boolean hasIMessageOnlyAttachment(WorkingMessage wm) {

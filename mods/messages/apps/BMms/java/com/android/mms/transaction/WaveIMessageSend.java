@@ -126,9 +126,13 @@ public final class WaveIMessageSend {
             } else {
                 moveSms(c, uri, 4 /* OUTBOX */, 0);
                 String convKey = WaveIMessageConfig.conversationKeyForTargets(Collections.singletonList(target));
-                clientMsgId = host.sendText(target, text, cfg.getSenderGuid(convKey));
+                String sendGuid = cfg.getSenderGuid(convKey);
+                if (sendGuid == null && cap == WaveIMessageConfig.CAP_RCS) {
+                    sendGuid = "rcs:1to1";
+                }
+                clientMsgId = host.sendText(target, text, sendGuid);
                 cfg.putPendingSend(clientMsgId, "sms", SESSION, uri);
-                Log.i(TAG, "sms " + uri + " -> imessage " + clientMsgId + " to " + target);
+                Log.i(TAG, "sms " + uri + " -> bridge " + clientMsgId + " to " + target + " guid=" + sendGuid);
             }
             final String sentText = text;
             final String sentGuid = cfg.getSenderGuid(
@@ -139,7 +143,9 @@ public final class WaveIMessageSend {
                 public void onResult(WaveIMessageHost.SendOutcome r) {
                     keepIfServerHasIt(cfg, clientMsgId, uri, r);
                     if (r.ok) {
-                        cfg.setCapability(target, true);
+                        int capVal = (r.appleMsgId != null && r.appleMsgId.startsWith("rcs:"))
+                                ? WaveIMessageConfig.CAP_RCS : WaveIMessageConfig.CAP_REGISTERED;
+                        cfg.setCapabilityValue(target, capVal);
                         cfg.recordSentAppleMsgId(r.appleMsgId, uri);
                         recordSent(c, r.appleMsgId, uri, sentText, Collections.singletonList(target), sentGuid);
                         WaveIMessageUi.refreshActiveComposeHint();
@@ -620,6 +626,9 @@ public final class WaveIMessageSend {
             if (targets == null || targets.isEmpty()) return null;
             String convKey = WaveIMessageConfig.conversationKeyForTargets(targets);
             String guid = cfg.getSenderGuid(convKey);
+            if (guid == null && allRcsOrMixedRcs(cfg, targets)) {
+                guid = "rcs:1to1";
+            }
 
             // Stock MMS retries a message whose sender died; the earlier send may have gone out.
             WaveIMessageHost.SendOutcome r = resumeEarlierSend(host, cfg, uri, only);
@@ -651,7 +660,9 @@ public final class WaveIMessageSend {
                 return null;
             }
 
-            for (String t : targets) cfg.setCapability(t, true);
+            int sentCapVal = (r.appleMsgId != null && r.appleMsgId.startsWith("rcs:"))
+                    ? WaveIMessageConfig.CAP_RCS : WaveIMessageConfig.CAP_REGISTERED;
+            for (String t : targets) cfg.setCapabilityValue(t, sentCapVal);
             Uri sent = PduPersister.getPduPersister(c).move(uri, Telephony.Mms.Sent.CONTENT_URI);
             ContentValues v = new ContentValues(1);
             v.put("resp_st", 128);
@@ -826,17 +837,30 @@ public final class WaveIMessageSend {
             String t = targets.get(0);
             int cap = cfg.getCapability(t);
             return cap != WaveIMessageConfig.CAP_UNREGISTERED && (alreadySelected
-                    || !hasMedia || cap == WaveIMessageConfig.CAP_REGISTERED || t.startsWith("mailto:"));
+                    || !hasMedia || WaveIMessageConfig.isCapable(cap) || t.startsWith("mailto:"));
         }
-        // Group text: route via iMessage only when every recipient is known registered on iMessage
+        // Group text: route via bridge only when every recipient is known registered on iMessage or RCS
         // (or is an email address).
         for (String t : targets) {
             int cap = cfg.getCapability(t);
             if (cap == WaveIMessageConfig.CAP_UNREGISTERED) return false;
-            if (!alreadySelected && cap != WaveIMessageConfig.CAP_REGISTERED
+            if (!alreadySelected && !WaveIMessageConfig.isCapable(cap)
                     && (!t.startsWith("mailto:") || hasMedia)) return false;
         }
         return true;
+    }
+
+    private static boolean allRcsOrMixedRcs(WaveIMessageConfig cfg, List<String> targets) {
+        boolean anyRcs = false;
+        for (String t : targets) {
+            int cap = cfg.getCapability(t);
+            if (cap == WaveIMessageConfig.CAP_RCS) {
+                anyRcs = true;
+            } else if (cap != WaveIMessageConfig.CAP_REGISTERED) {
+                return false;
+            }
+        }
+        return anyRcs;
     }
 
     private static List<String> extractTargets(Context c, WaveIMessageConfig cfg, SendReq req) {

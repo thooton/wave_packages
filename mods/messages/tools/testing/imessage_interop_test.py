@@ -95,7 +95,7 @@ def main():
         token = secrets.token_hex(32)
         token2 = secrets.token_hex(32)
         cfg = tmp / "config.toml"
-        cfg.write_text(CONFIG.format(port=port, tmp=tmp, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+        cfg.write_text(CONFIG.format(port=port, tmp=tmp.as_posix(), token_hash=hashlib.sha256(token.encode()).hexdigest(),
                                      token2_hash=hashlib.sha256(token2.encode()).hexdigest()))
         log = open(tmp / "server.log", "w")
 
@@ -114,7 +114,7 @@ def main():
         try:
             classes = tmp / "classes"
             classes.mkdir()
-            run(["javac", "-nowarn", "-d", str(classes)]
+            run(["javac", "-encoding", "UTF-8", "-nowarn", "-d", str(classes)]
                 + [str(p) for p in sorted(IMSG_DIR.glob("*.java"))] + [str(p) for p in HARNESSES])
             java = ["java", f"-Djavax.net.ssl.trustStore={tmp / 'trust.p12'}",
                     "-Djavax.net.ssl.trustStorePassword=changeit", "-cp", str(classes)]
@@ -143,6 +143,7 @@ def main():
         finally:
             proc.terminate()
             proc.wait(10)
+            log.close()
 
 
 if __name__ == "__main__":
