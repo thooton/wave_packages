@@ -26,7 +26,10 @@ import java.util.Set;
  */
 public final class WaveIMessageConfig {
     private static final String PREFS = "wave_imessage";
+    /** Per-contact iMessage reachability (legacy value 3 = RCS, from before the split). */
     private static final String PREFS_CAPS = "wave_imessage_caps";
+    /** Per-contact RCS reachability, kept apart from iMessage's so a contact can have both. */
+    private static final String PREFS_CAPS_RCS = "wave_imessage_caps_rcs";
     private static final String PREFS_GUIDS = "wave_imessage_guids";
     private static final String PREFS_DEDUPE = "wave_imessage_dedupe";
 
@@ -38,6 +41,7 @@ public final class WaveIMessageConfig {
     private static final String K_CLIENT_ID = "client_id";
     private static final String K_SMS_FALLBACK = "sms_fallback";
     private static final String K_SEND = "send_imessage";
+    private static final String K_SEND_RCS = "send_rcs";
     private static final String K_NOTIFICATION = "connection_notification";
     private static final String K_HANDLES = "handles_csv";
     private static final String K_PREFERRED = "preferred_handle";
@@ -75,12 +79,15 @@ public final class WaveIMessageConfig {
     private final Context ctx;
     private final SharedPreferences sp;
     private final SharedPreferences capsSp;
+    private final SharedPreferences capsRcsSp;
     private final SharedPreferences guidsSp;
     private final SharedPreferences dedupeSp;
 
     private volatile List<String> cachedHandles;
     private static volatile String sCachedCountryIso;
     private final java.util.concurrent.ConcurrentHashMap<String, Long> capCache =
+            new java.util.concurrent.ConcurrentHashMap<String, Long>();
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> capRcsCache =
             new java.util.concurrent.ConcurrentHashMap<String, Long>();
 
     private final Object dedupeLock = new Object();
@@ -96,6 +103,7 @@ public final class WaveIMessageConfig {
         this.ctx = c.getApplicationContext();
         this.sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.capsSp = ctx.getSharedPreferences(PREFS_CAPS, Context.MODE_PRIVATE);
+        this.capsRcsSp = ctx.getSharedPreferences(PREFS_CAPS_RCS, Context.MODE_PRIVATE);
         this.guidsSp = ctx.getSharedPreferences(PREFS_GUIDS, Context.MODE_PRIVATE);
         this.dedupeSp = ctx.getSharedPreferences(PREFS_DEDUPE, Context.MODE_PRIVATE);
     }
@@ -265,15 +273,33 @@ public final class WaveIMessageConfig {
     }
 
     /**
-     * Whether outgoing messages may go over iMessage. When off, everything is sent as SMS/MMS and
-     * the phone never asks the server whether a contact is on iMessage; receiving is unaffected.
+     * Whether outgoing messages may go over iMessage or RCS at all ("Send with iMessage" or "Send
+     * with RCS" on). When both are off, everything is sent as SMS/MMS and the phone never asks
+     * whether a contact is on iMessage or RCS; receiving is unaffected.
      */
     public boolean isSendEnabled() {
+        return isIMessageSendEnabled() || isRcsSendEnabled();
+    }
+
+    /** "Send with iMessage". */
+    public boolean isIMessageSendEnabled() {
         return sp.getBoolean(K_SEND, true);
     }
 
-    public void setSendEnabled(boolean on) {
+    public void setIMessageSendEnabled(boolean on) {
         sp.edit().putBoolean(K_SEND, on).apply();
+    }
+
+    /**
+     * "Send with RCS". Before the two were split, one switch ("send_imessage") covered both, so an
+     * unset value follows it.
+     */
+    public boolean isRcsSendEnabled() {
+        return sp.contains(K_SEND_RCS) ? sp.getBoolean(K_SEND_RCS, true) : sp.getBoolean(K_SEND, true);
+    }
+
+    public void setRcsSendEnabled(boolean on) {
+        sp.edit().putBoolean(K_SEND_RCS, on).apply();
     }
 
     /**
@@ -339,7 +365,10 @@ public final class WaveIMessageConfig {
     }
 
     private void clearServerStateOnly() {
+        capCache.clear();
+        capRcsCache.clear();
         capsSp.edit().clear().commit();
+        capsRcsSp.edit().clear().commit();
         guidsSp.edit().clear().commit();
         dedupeSp.edit().clear().commit();
         synchronized (dedupeLock) {
@@ -417,11 +446,117 @@ public final class WaveIMessageConfig {
 
     // -----------------------------------------------------------------------------------------
     // Capability cache
+    //
+    // FEAT(rcs): a contact's iMessage and RCS reachability are kept apart, since a contact can be
+    // on both. getCapability() turns them into the route a send takes now, with "Send with
+    // iMessage" and "Send with RCS": iMessage first, RCS when iMessage can't take it, else SMS/MMS.
 
+    /** What the host knows about the live connections, to prefer RCS while iMessage's is down. */
+    public interface Availability {
+        boolean isIMessageUp();
+
+        boolean isRcsUp();
+    }
+
+    private static volatile Availability sAvailability;
+
+    public static void setAvailability(Availability a) {
+        sAvailability = a;
+    }
+
+    static final int ROUTE_NONE = 0;
+    static final int ROUTE_IMESSAGE = 1;
+    static final int ROUTE_IMESSAGE_TRY = 2;
+    static final int ROUTE_RCS = 3;
+    static final int ROUTE_RCS_TRY = 4;
+
+    /** Whether sends may use iMessage ({@code rcs} false) or RCS now: its switch is on and it is set up. */
+    public boolean isServiceSendEnabled(boolean rcs) {
+        if (!rcs) return isIMessageSendEnabled() && isIMessageActive();
+        return isRcsSendEnabled() && isRcsActive() && (isRcsServer() || WaveRcsAcsClient.isConfigured(ctx));
+    }
+
+    /** Whether a send to {@code target} could still be tried over RCS (not known to be off RCS). */
+    public boolean canTryRcs(String target) {
+        return !TextUtils.isEmpty(target) && !target.startsWith("mailto:") && isServiceSendEnabled(true)
+                && getRcsCapability(target) != CAP_UNREGISTERED;
+    }
+
+    private int route(String target) {
+        if (TextUtils.isEmpty(target)) return ROUTE_NONE;
+        boolean imOn = isServiceSendEnabled(false);
+        boolean rcsOn = !target.startsWith("mailto:") && isServiceSendEnabled(true);
+        int im = imOn ? getIMessageCapability(target) : CAP_UNREGISTERED;
+        int rcs = rcsOn ? getRcsCapability(target) : CAP_UNREGISTERED;
+        Availability a = sAvailability;
+        boolean imDownRcsUp = a != null && !a.isIMessageUp() && a.isRcsUp();
+        return decideRoute(im, rcs, imDownRcsUp);
+    }
+
+    /**
+     * The route for a contact whose iMessage capability is {@code im} and RCS capability {@code rcs}
+     * (CAP_UNREGISTERED for a service whose send switch is off): iMessage when the contact has it,
+     * unless iMessage is down while RCS is up; then RCS; then a try of whichever isn't ruled out
+     * (iMessage first); else SMS/MMS. Pure, for tests.
+     */
+    static int decideRoute(int im, int rcs, boolean imDownRcsUp) {
+        if (im == CAP_REGISTERED) {
+            return (rcs == CAP_RCS && imDownRcsUp) ? ROUTE_RCS : ROUTE_IMESSAGE;
+        }
+        if (rcs == CAP_RCS) return ROUTE_RCS;
+        if (im == CAP_UNKNOWN) {
+            return (rcs == CAP_UNKNOWN && imDownRcsUp) ? ROUTE_RCS_TRY : ROUTE_IMESSAGE_TRY;
+        }
+        if (rcs == CAP_UNKNOWN) return ROUTE_RCS_TRY;
+        return ROUTE_NONE;
+    }
+
+    /**
+     * The route a send to {@code normalizedTarget} takes now: CAP_REGISTERED (iMessage), CAP_RCS,
+     * CAP_UNKNOWN (not known yet: try the bridge, see {@link #routesOverRcs}) or CAP_UNREGISTERED
+     * (SMS/MMS).
+     */
     public int getCapability(String normalizedTarget) {
+        switch (route(normalizedTarget)) {
+            case ROUTE_IMESSAGE:
+                return CAP_REGISTERED;
+            case ROUTE_RCS:
+                return CAP_RCS;
+            case ROUTE_NONE:
+                return CAP_UNREGISTERED;
+            default:
+                return CAP_UNKNOWN;
+        }
+    }
+
+    /** True when a send to {@code normalizedTarget} goes (or is tried) over RCS rather than iMessage. */
+    public boolean routesOverRcs(String normalizedTarget) {
+        int r = route(normalizedTarget);
+        return r == ROUTE_RCS || r == ROUTE_RCS_TRY;
+    }
+
+    /** Whether the contact is on iMessage: CAP_UNKNOWN, CAP_REGISTERED or CAP_UNREGISTERED. */
+    public int getIMessageCapability(String normalizedTarget) {
+        int v = readCap(capCache, capsSp, normalizedTarget);
+        return v == CAP_RCS ? CAP_UNKNOWN : v; // a value from before the split: RCS, iMessage unknown
+    }
+
+    /** Whether the contact is on RCS: CAP_UNKNOWN, CAP_RCS or CAP_UNREGISTERED. */
+    public int getRcsCapability(String normalizedTarget) {
+        int v = readCap(capRcsCache, capsRcsSp, normalizedTarget);
+        if (v == CAP_UNKNOWN && readCap(capCache, capsSp, normalizedTarget) == CAP_RCS) return CAP_RCS;
+        return v == CAP_RCS || v == CAP_UNREGISTERED ? v : CAP_UNKNOWN;
+    }
+
+    public static boolean isRcsId(String id) {
+        return id != null && id.startsWith("rcs:");
+    }
+
+    private static int readCap(java.util.concurrent.ConcurrentHashMap<String, Long> cache, SharedPreferences store,
+                               String normalizedTarget) {
         if (TextUtils.isEmpty(normalizedTarget)) return CAP_UNKNOWN;
         String key = normalizedTarget.toLowerCase(Locale.ROOT);
-        Long packed = capCache.get(key);
+        Long packed = cache.get(key);
         if (packed != null) {
             long p = packed;
             if (p == 0L) return CAP_UNKNOWN;
@@ -429,14 +564,14 @@ public final class WaveIMessageConfig {
             long ts = p >>> 2;
             long now = System.currentTimeMillis();
             if (now >= ts && (now - ts) > CAP_TTL_MS) {
-                capCache.remove(key);
+                cache.remove(key);
                 return CAP_UNKNOWN;
             }
             return val;
         }
-        String raw = capsSp.getString(key, null);
+        String raw = store.getString(key, null);
         if (raw == null) {
-            capCache.put(key, 0L);
+            cache.put(key, 0L);
             return CAP_UNKNOWN;
         }
         int colon = raw.indexOf(':');
@@ -447,31 +582,76 @@ public final class WaveIMessageConfig {
             long now = System.currentTimeMillis();
             // Handle 1970 clock safely: only expire if now >= ts and elapsed > TTL.
             if (now >= ts && (now - ts) > CAP_TTL_MS) {
-                capCache.put(key, 0L);
+                cache.put(key, 0L);
                 return CAP_UNKNOWN;
             }
-            capCache.put(key, (ts << 2) | (val & 0x3L));
+            cache.put(key, (ts << 2) | (val & 0x3L));
             return val;
         } catch (NumberFormatException e) {
             return CAP_UNKNOWN;
         }
     }
 
-    public void setCapability(String normalizedTarget, boolean registered) {
-        setCapabilityValue(normalizedTarget, registered ? CAP_REGISTERED : CAP_UNREGISTERED);
-    }
-
-    public void setCapabilityValue(String normalizedTarget, int val) {
+    private static void writeCap(java.util.concurrent.ConcurrentHashMap<String, Long> cache, SharedPreferences store,
+                                 String normalizedTarget, int val) {
         if (TextUtils.isEmpty(normalizedTarget)) return;
         String key = normalizedTarget.toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
-        capCache.put(key, (now << 2) | (val & 0x3L));
-        capsSp.edit().putString(key, val + ":" + now).apply();
+        cache.put(key, (now << 2) | (val & 0x3L));
+        store.edit().putString(key, val + ":" + now).apply();
+    }
+
+    /** Records whether the contact is on iMessage. */
+    public void setCapability(String normalizedTarget, boolean registered) {
+        setIMessageCapability(normalizedTarget, registered ? CAP_REGISTERED : CAP_UNREGISTERED);
+    }
+
+    /** CAP_RCS records the contact as on RCS; CAP_REGISTERED/CAP_UNREGISTERED, on iMessage or not. */
+    public void setCapabilityValue(String normalizedTarget, int val) {
+        if (val == CAP_RCS) {
+            setRcsCapability(normalizedTarget, true);
+        } else {
+            setIMessageCapability(normalizedTarget, val);
+        }
+    }
+
+    private void setIMessageCapability(String normalizedTarget, int val) {
+        // Keep an RCS value from before the split before overwriting it with iMessage's.
+        if (readCap(capCache, capsSp, normalizedTarget) == CAP_RCS
+                && readCap(capRcsCache, capsRcsSp, normalizedTarget) == CAP_UNKNOWN) {
+            writeCap(capRcsCache, capsRcsSp, normalizedTarget, CAP_RCS);
+        }
+        writeCap(capCache, capsSp, normalizedTarget, val);
+    }
+
+    /** Records whether the contact is on RCS. */
+    public void setRcsCapability(String normalizedTarget, boolean onRcs) {
+        writeCap(capRcsCache, capsRcsSp, normalizedTarget, onRcs ? CAP_RCS : CAP_UNREGISTERED);
+    }
+
+    /** A message with id (or send GUID) {@code id} went to or came from the contact: mark that service. */
+    public void markReachable(String normalizedTarget, String id) {
+        if (isRcsId(id)) {
+            setRcsCapability(normalizedTarget, true);
+        } else {
+            setCapability(normalizedTarget, true);
+        }
+    }
+
+    /** A send over iMessage ({@code viaRcs} false) or RCS said the contact isn't on it. */
+    public void markNotRegistered(String normalizedTarget, boolean viaRcs) {
+        if (viaRcs) {
+            setRcsCapability(normalizedTarget, false);
+        } else {
+            setCapability(normalizedTarget, false);
+        }
     }
 
     public void clearCapabilities() {
         capCache.clear();
+        capRcsCache.clear();
         capsSp.edit().clear().apply();
+        capsRcsSp.edit().clear().apply();
     }
 
     // -----------------------------------------------------------------------------------------

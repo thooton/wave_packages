@@ -59,6 +59,22 @@ public final class Body {
     public static final int KIND_RCS_STATUS_REQ = 0x18;
     /** Server to phone: per-provider reachability for CHECK_TARGETS (iMessage vs RCS vs SMS). */
     public static final int KIND_TARGET_CAPS = 0x19;
+    /**
+     * Server to phone: what the server understands beyond the base protocol ({@code features},
+     * FEATURE_* bits). Sent on every connect; a server that predates it never sends one.
+     */
+    public static final int KIND_SERVER_FEATURES = 0x1A;
+    /**
+     * Phone to server: CHECK_TARGETS asking only the services in {@code services} (SERVICE_* bits).
+     * Sent only where FEATURE_CHECK_SERVICES was advertised; plain CHECK_TARGETS otherwise.
+     */
+    public static final int KIND_CHECK_TARGETS_FOR = 0x1B;
+
+    public static final int SERVICE_IMESSAGE = 0x01;
+    public static final int SERVICE_RCS = 0x02;
+
+    /** Understands CHECK_TARGETS_FOR. */
+    public static final int FEATURE_CHECK_SERVICES = 0x01;
 
     public static final int SETUP_READY = 0;
     public static final int SETUP_NEED_SIM = 1;
@@ -142,6 +158,10 @@ public final class Body {
     public List<String> registered = Collections.emptyList();
     public List<String> rcsRegistered = Collections.emptyList();
     public List<String> unregistered = Collections.emptyList();
+    /** SERVER_FEATURES: FEATURE_* bits. */
+    public int features;
+    /** CHECK_TARGETS_FOR: SERVICE_* bits. */
+    public int services;
     public long authExpiresAtMs;
     public long nextReregAtMs;
     public long renewAtMs;
@@ -398,6 +418,29 @@ public final class Body {
         return b;
     }
 
+    public static Body serverFeatures(int features) {
+        Body b = new Body(KIND_SERVER_FEATURES);
+        b.features = features;
+        return b;
+    }
+
+    public static Body checkTargetsFor(String reqId, List<String> targets, int services) {
+        Body b = new Body(KIND_CHECK_TARGETS_FOR);
+        b.reqId = reqId;
+        b.targets = copy(targets);
+        b.services = services & 0xFF;
+        return b;
+    }
+
+    /**
+     * A target check for {@code services} to a side that advertised {@code features}:
+     * CHECK_TARGETS_FOR where it understands it, plain CHECK_TARGETS (every service) otherwise.
+     */
+    public static Body targetCheck(String reqId, List<String> targets, int services, int features) {
+        if ((features & FEATURE_CHECK_SERVICES) != 0) return checkTargetsFor(reqId, targets, services);
+        return checkTargets(reqId, targets);
+    }
+
     public byte[] encode() throws IOException {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         DataOutputStream dos = new DataOutputStream(baos);
@@ -558,6 +601,14 @@ public final class Body {
                 writeStrList(dos, registered);
                 writeStrList(dos, rcsRegistered);
                 writeStrList(dos, unregistered);
+                break;
+            case KIND_SERVER_FEATURES:
+                dos.writeInt(features);
+                break;
+            case KIND_CHECK_TARGETS_FOR:
+                writeStr(dos, reqId);
+                writeStrList(dos, targets);
+                dos.writeByte(services);
                 break;
             default:
                 throw new IOException("Unknown body kind: " + kind);
@@ -759,6 +810,15 @@ public final class Body {
                 body = targetCaps(reqId, imsg, rcs, readStrList(dis));
                 break;
             }
+            case KIND_SERVER_FEATURES:
+                body = serverFeatures(dis.readInt());
+                break;
+            case KIND_CHECK_TARGETS_FOR: {
+                String reqId = readStr(dis);
+                List<String> targets = readStrList(dis);
+                body = checkTargetsFor(reqId, targets, dis.readUnsignedByte());
+                break;
+            }
             default:
                 throw new IOException("Unknown body kind: 0x" + Integer.toHexString(kind));
         }
@@ -916,6 +976,10 @@ public final class Body {
             case KIND_TARGET_CAPS:
                 return "TARGET_CAPS(reqId=" + reqId + ", imsg=" + registered.size() + ", rcs=" + rcsRegistered.size()
                         + ", unreg=" + unregistered.size() + ")";
+            case KIND_SERVER_FEATURES:
+                return "SERVER_FEATURES(0x" + Integer.toHexString(features) + ")";
+            case KIND_CHECK_TARGETS_FOR:
+                return "CHECK_TARGETS_FOR(reqId=" + reqId + ", count=" + targets.size() + ", services=" + services + ")";
             default:
                 return "BODY(kind=" + kind + ")";
         }

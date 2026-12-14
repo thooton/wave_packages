@@ -54,6 +54,26 @@ This supplements the stock Messages behavior and the features listed in [README.
 - A media attachment selected for iMessage stays iMessage-only, including after saving a draft, changing recipients, a connection loss or restarting Messages. If it cannot be sent via iMessage, the composer keeps it or the conversation shows a failed send. Neither automatic retry nor retrying the failed message sends it by carrier. Delete the attachment or start a new MMS to choose the carrier instead.
 - Ordinary carrier attachments still use the stock carrier size limit, resizing and send flow. Text-only fallback is unchanged.
 
+## Modern messaging status
+
+- Settings and the connection notification summarize both services as `iMessage: <state>; RCS: <state>`, separated by a semicolon. Each state is one of `Not configured` (never set up), `Disabled` (set up, turned off), `Offline` (set up, not connected), `Connected` or `Error`. Error details, numbers and renewal times are on the Modern messaging screen and in its details views, not in the summary.
+- The bridge server's keepalive interval appears under Server connection (`Connected (keepalive 4m)`, or `Connected (optimizing keepalive...)` while it is being tuned).
+- Set up RCS reads `Initiate Google Jibe RCS registration for your current phone number`.
+
+## Sending with iMessage and RCS
+
+- Send with iMessage and Send with RCS are separate switches; turning one off stops sending over that service only, and incoming messages from both still arrive. With both off every message goes by SMS/MMS. Before the switches were split, a single switch covered both, so an RCS setting that was never changed follows it.
+- A contact on both services gets iMessage. RCS is used when the contact isn't on iMessage, when Send with iMessage is off, when an iMessage send is turned down because the contact isn't on iMessage, or when iMessage isn't connected or fails while the contact is known on RCS. A contact not yet known on either is tried over iMessage first, then RCS, then SMS/MMS (Send as SMS); once known, the next message goes straight to the service that takes it.
+- What the phone knows about a contact's iMessage and RCS is kept separately, so learning one never changes the other. An RCS message from a contact marks them as on RCS; any other bridge message, as on iMessage.
+- Groups keep their own service: a group that is on RCS sends only while Send with RCS is on, an iMessage group only while Send with iMessage is on; otherwise it goes by MMS.
+- Looking up whether a contact is on iMessage or RCS asks only the services a send could use (switch on and set up), each where it runs: the bridge server for a service in Server mode, the on-device core for one in Direct mode. With Send with iMessage off, contacts' numbers aren't sent to Apple. A bridge server too old to say it supports this (it sends `SERVER_FEATURES` on connect) gets the old lookup, which asks every service it has; sending is unaffected.
+- Message details show the service a message went by, as `Service: iMessage`, `RCS`, `SMS` or `MMS` under its type. A message still in the outbox, or one that failed, shows none.
+
+## RCS setup
+
+- The privacy notice and progress screens follow `sonim-rcs/mockups/rcs_privacy_notice.html` and `rcs_setup_progress.html`: no app bar, a centered icon and heading, Cancel and Continue in a bottom button bar on the notice, and the six setup steps as a list with a tick for each done step and a turning icon for the current one.
+- Back while setup runs asks whether to stop it. Stopping, or a failure, marks the current step as stopped and shows Uninstall Google Play Services as running while Google Play Services is removed; the result then says whether removal succeeded and offers Try again.
+
 ## MMS group replies
 
 - When someone replies to one message of an MMS group from a phone that sends the reply as a header slide ("Replied to a message:", "Alex replied to a message:", `Replied to “The message”`) followed by the reply, the conversation shows the reply text directly in the bubble, without opening the slideshow.

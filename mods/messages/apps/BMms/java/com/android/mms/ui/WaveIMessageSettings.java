@@ -1,5 +1,6 @@
 package com.android.mms.ui;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
@@ -22,9 +23,13 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.Animation;
+import android.view.animation.LinearInterpolator;
+import android.view.animation.RotateAnimation;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
@@ -242,7 +247,7 @@ public final class WaveIMessageSettings {
             rcsActionPref.setSummary("Renew token over HTTPS (no Play Services)");
         } else {
             rcsActionPref.setTitle("Set up RCS");
-            rcsActionPref.setSummary("One-time background setup, then HTTPS only");
+            rcsActionPref.setSummary("Initiate Google Jibe RCS registration for your current phone number");
         }
         rcsCat.addPreference(rcsActionPref);
 
@@ -317,11 +322,18 @@ public final class WaveIMessageSettings {
         msgCat.setTitle("Messaging");
         screen.addPreference(msgCat);
 
-        final SwitchPreference sendPref = new SwitchPreference(a);
-        sendPref.setPersistent(false);
-        sendPref.setTitle("Send with iMessage & RCS");
-        sendPref.setChecked(cfg.isSendEnabled());
-        msgCat.addPreference(sendPref);
+        // A contact on both gets iMessage; RCS when iMessage can't take it; SMS/MMS last.
+        final SwitchPreference sendImPref = new SwitchPreference(a);
+        sendImPref.setPersistent(false);
+        sendImPref.setTitle("Send with iMessage");
+        sendImPref.setChecked(cfg.isIMessageSendEnabled());
+        msgCat.addPreference(sendImPref);
+
+        final SwitchPreference sendRcsPref = new SwitchPreference(a);
+        sendRcsPref.setPersistent(false);
+        sendRcsPref.setTitle("Send with RCS");
+        sendRcsPref.setChecked(cfg.isRcsSendEnabled());
+        msgCat.addPreference(sendRcsPref);
 
         final SwitchPreference smsFallback = new SwitchPreference(a);
         smsFallback.setPersistent(false);
@@ -376,13 +388,18 @@ public final class WaveIMessageSettings {
                 if (renewalPref != null) renewalPref.setSummary(host.formatRenewalSummary());
                 rcsStatusPref.setSummary(host.formatRcsStatusSummary());
 
-                boolean send = cfg.isSendEnabled();
+                boolean sendIm = cfg.isIMessageSendEnabled();
+                boolean sendRcs = cfg.isRcsSendEnabled();
                 reconnectPref.setEnabled(on);
-                sendPref.setEnabled(on);
-                sendPref.setSummary(send
-                        ? "Use iMessage or RCS when the contact supports it"
-                        : "Off: replies go as SMS (incoming still arrive)");
-                smsFallback.setEnabled(on && send);
+                sendImPref.setEnabled(on);
+                sendImPref.setSummary(sendIm
+                        ? "Use iMessage when the contact has it"
+                        : "Off: no iMessage sends (incoming still arrive)");
+                sendRcsPref.setEnabled(on);
+                sendRcsPref.setSummary(sendRcs
+                        ? (sendIm ? "Use RCS when iMessage isn't available" : "Use RCS when the contact has it")
+                        : "Off: no RCS sends (incoming still arrive)");
+                smsFallback.setEnabled(on && (sendIm || sendRcs));
             }
         };
 
@@ -582,10 +599,20 @@ public final class WaveIMessageSettings {
             });
         }
 
-        sendPref.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+        sendImPref.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
             @Override
             public boolean onPreferenceChange(Preference p, Object val) {
-                cfg.setSendEnabled(Boolean.TRUE.equals(val));
+                cfg.setIMessageSendEnabled(Boolean.TRUE.equals(val));
+                WaveIMessageUi.refreshActiveComposeHint();
+                main.post(update);
+                return true;
+            }
+        });
+
+        sendRcsPref.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+            @Override
+            public boolean onPreferenceChange(Preference p, Object val) {
+                cfg.setRcsSendEnabled(Boolean.TRUE.equals(val));
                 WaveIMessageUi.refreshActiveComposeHint();
                 main.post(update);
                 return true;
@@ -1173,10 +1200,50 @@ public final class WaveIMessageSettings {
     // =========================================================================================
 
     private static final class RcsWizardController extends BaseWizardUi implements BackHandler {
+        // Android 8.1 Material on the 240x320 screen, as in sonim-rcs/mockups/rcs_privacy_notice.html
+        // and rcs_setup_progress.html: no app bar, centered page, borderless buttons in a bottom bar.
+        private static final int ACCENT = 0xFF0288D1;
+        private static final int TEXT_PRIMARY = 0xFF212121;
+        private static final int TEXT_BODY = 0xFF424242;
+        private static final int TEXT_SECONDARY = 0xFF757575;
+        private static final int TEXT_DISABLED = 0xFF9E9E9E;
+        private static final int DIVIDER = 0xFFE0E0E0;
+
+        private static final String[] PRIVACY_NOTICE = {
+                "To complete RCS registration, sandboxed Google Play Services will be temporarily installed"
+                        + " and removed upon setup completion.",
+                "During setup, the service will be granted access to the device's phone number, carrier,"
+                        + " SIM/device identifiers, phone model, and Android version (used for RCS attestation"
+                        + " token generation). It will also be granted temporary access to send and receive"
+                        + " verification codes from Google.",
+                "Access is strictly limited to the identifiers listed above, the service will have no access"
+                        + " to user content including messages, contacts, media, or hardware sensors.",
+                "After setup, Google Play Services will be uninstalled and future RCS re-registration will be"
+                        + " handled directly over HTTPS.",
+        };
+
+        /** One row per WaveRcsProvisioner step (1..TOTAL_STEPS). */
+        private static final String[] STEP_LABELS = {
+                "Check device and SIM",
+                "Install Google Play Services",
+                "Register with Google Jibe",
+                "Verify HTTPS renewal",
+                "Uninstall Google Play Services",
+                "Connect to RCS",
+        };
+        private static final int CLEANUP_ROW = 4; // "Uninstall Google Play Services"
+        private static final int ROW_PENDING = 0;
+        private static final int ROW_ACTIVE = 1;
+        private static final int ROW_DONE = 2;
+        private static final int ROW_STOPPED = 3;
+
         private final WaveIMessageHost host;
         private int step = 1; // 1=privacy notice, 2=provisioning, 3=done/error
         private WaveRcsProvisioner activeProvisioner;
         private boolean busy = false;
+        private boolean cancelRequested = false;
+        private boolean cleaningUp = false;
+        private final int[] rows = new int[STEP_LABELS.length];
 
         RcsWizardController(PreferenceActivity activity, WaveIMessageHost host) {
             super(activity);
@@ -1185,62 +1252,62 @@ public final class WaveIMessageSettings {
 
         void start() {
             activity.setTitle(RCS_WIZARD_TITLE);
+            ActionBar ab = activity.getActionBar();
+            if (ab != null) ab.hide();
             showPrivacyNotice();
         }
 
         @Override
         public boolean handleBack() {
             if (busy) {
-                Toast.makeText(activity, "Finishing cleanup — press Cancel to stop.", Toast.LENGTH_SHORT).show();
+                confirmStop();
                 return true;
             }
             openModernMessagingAndFinish();
             return true;
         }
 
+        // ---- Privacy notice ------------------------------------------------------------------
+
         private void showPrivacyNotice() {
             step = 1;
-            LinearLayout root = createPageLayout("Step 1 of 3", "Privacy notice");
-            TextView intro = addBody(root, "Google Play Services will be installed briefly in the background to register your number for RCS.");
-            intro.setFocusable(true);
-
-            addInfoCard(root,
-                    "What it can access",
-                    "\u2022 Carrier SIM & number check\n"
-                            + "\u2022 Only the new verification SMS\n"
-                            + "\u2022 Device attestation & network",
-                    0xFFFFF8E6, 0xFF8A5300);
-
-            addInfoCard(root,
-                    "What it cannot access",
-                    "\u2022 No existing SMS or MMS history\n"
-                            + "\u2022 No contacts, call log, or files\n"
-                            + "\u2022 No location, camera, or mic\n"
-                            + "\u2022 No system/privileged access",
-                    0xFFEAF6EE, 0xFF1E6F36);
-
-            addBody(root, "Google Play Services is removed automatically once setup finishes. All future renewals use HTTPS only.");
-
-            addPrimaryButton(root, "Continue", new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    startProvisioning();
-                }
-            });
-            addSecondaryButton(root, "Cancel", new View.OnClickListener() {
+            cancelRequested = false;
+            cleaningUp = false;
+            LinearLayout col = column(16, 16, 16, 12);
+            addIcon(col, WaveSvgIcon.WARNING, 40, 6);
+            addHeading(col, "Privacy notice", 10);
+            for (int i = 0; i < PRIVACY_NOTICE.length; i++) {
+                addParagraph(col, PRIVACY_NOTICE[i], TEXT_BODY, i < PRIVACY_NOTICE.length - 1 ? 12 : 0);
+            }
+            LinearLayout bar = buttonBar();
+            addBarButton(bar, "Cancel", new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     openModernMessagingAndFinish();
                 }
             });
-            setPage(root, intro);
+            addBarSpacer(bar);
+            addBarButton(bar, "Continue", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startProvisioning();
+                }
+            });
+            // The notice takes focus first, so the D-pad scrolls it before reaching the buttons.
+            ScrollView sv = setScreen(col, bar);
+            sv.setFocusable(true);
+            requestFocusLater(sv);
         }
+
+        // ---- Progress ------------------------------------------------------------------------
 
         private void startProvisioning() {
             step = 2;
             busy = true;
-            renderProgress(1, WaveRcsProvisioner.TOTAL_STEPS, "Starting RCS setup",
-                    "Preparing background registration (no Google UI)...");
+            cancelRequested = false;
+            cleaningUp = false;
+            setActiveRow(1);
+            renderProgress();
 
             final WaveRcsProvisioner prov = new WaveRcsProvisioner(activity, host);
             activeProvisioner = prov;
@@ -1252,7 +1319,12 @@ public final class WaveIMessageSettings {
                         @Override
                         public void run() {
                             if (isGone() || step != 2) return;
-                            renderProgress(curStep, totalSteps, title, detail);
+                            if (WaveRcsProvisioner.CLEANUP_TITLE.equals(title)) {
+                                enterCleanup();
+                            } else if (!cleaningUp) {
+                                setActiveRow(curStep);
+                            }
+                            renderProgress();
                         }
                     });
                 }
@@ -1264,110 +1336,342 @@ public final class WaveIMessageSettings {
                         public void run() {
                             busy = false;
                             activeProvisioner = null;
-                            if (isGone()) return;
-                            showResult(result);
+                            if (isGone() || step != 2) return;
+                            if (result == null || !result.ok) {
+                                showResult(result);
+                                return;
+                            }
+                            // Show every step ticked off for a moment before the result.
+                            for (int i = 0; i < rows.length; i++) rows[i] = ROW_DONE;
+                            renderProgress();
+                            main.postDelayed(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (!isGone() && step == 2) showResult(result);
+                                }
+                            }, 900L);
                         }
                     });
                 }
             });
         }
 
-        private void renderProgress(int curStep, int totalSteps, String heading, String detail) {
-            LinearLayout root = createPageLayout("Step 2 of 3 \u00b7 " + curStep + "/" + totalSteps, heading);
-            addBody(root, detail);
-            addSpinner(root);
-            addBody(root, "Runs in the background. Google Play Services will be uninstalled automatically when done.");
-            addSecondaryButton(root, "Cancel", new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    WaveRcsProvisioner p = activeProvisioner;
-                    if (p != null) {
-                        p.cancel();
-                        renderProgress(5, WaveRcsProvisioner.TOTAL_STEPS, "Cancelling",
-                                "Removing temporary Google apps and restoring Messages...");
-                    }
-                }
-            });
-            setPage(root, null);
+        /** Back while setup runs: offer to stop it (the provisioner then removes what it installed). */
+        private void confirmStop() {
+            if (cancelRequested || cleaningUp || activeProvisioner == null) {
+                Toast.makeText(activity, "Removing Google Play Services, please wait...", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            new AlertDialog.Builder(activity)
+                    .setTitle("Stop RCS setup?")
+                    .setMessage("Setup will stop and Google Play Services will be removed.")
+                    .setNegativeButton("Keep going", null)
+                    .setPositiveButton("Stop", new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface d, int w) {
+                            WaveRcsProvisioner p = activeProvisioner;
+                            if (p == null || isGone() || step != 2) return;
+                            cancelRequested = true;
+                            p.cancel();
+                            enterCleanup();
+                            renderProgress();
+                        }
+                    })
+                    .show();
         }
+
+        private void setActiveRow(int curStep) {
+            for (int i = 0; i < rows.length; i++) {
+                rows[i] = i < curStep - 1 ? ROW_DONE : (i == curStep - 1 ? ROW_ACTIVE : ROW_PENDING);
+            }
+        }
+
+        /** Setup failed or was stopped: steps done stay ticked, the one running stops, removal runs. */
+        private void enterCleanup() {
+            if (cleaningUp) return;
+            cleaningUp = true;
+            for (int i = 0; i < rows.length; i++) {
+                if (rows[i] == ROW_ACTIVE) rows[i] = ROW_STOPPED;
+            }
+            rows[CLEANUP_ROW] = ROW_ACTIVE;
+        }
+
+        private void renderProgress() {
+            LinearLayout col = column(12, 14, 12, 0);
+            addIcon(col, WaveSvgIcon.CHAT, 36, 4);
+            addHeading(col, "Setting up RCS", 0);
+            addParagraph(col, "Please don't turn off your device!", TEXT_SECONDARY, 12);
+
+            LinearLayout list = new LinearLayout(activity);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(dp(4), 0, dp(4), 0);
+            for (int i = 0; i < STEP_LABELS.length; i++) {
+                list.addView(stepRow(STEP_LABELS[i], rows[i]), new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, dp(28)));
+            }
+            col.addView(list, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            setScreen(col, null);
+        }
+
+        private View stepRow(String label, int state) {
+            LinearLayout row = new LinearLayout(activity);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+
+            FrameLayout mark = new FrameLayout(activity);
+            if (state == ROW_PENDING) {
+                View dot = new View(activity);
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL);
+                d.setColor(TEXT_DISABLED);
+                dot.setBackground(d);
+                mark.addView(dot, new FrameLayout.LayoutParams(dp(5), dp(5), Gravity.CENTER));
+            } else {
+                String path = state == ROW_DONE ? WaveSvgIcon.CHECK
+                        : (state == ROW_ACTIVE ? WaveSvgIcon.SYNC : WaveSvgIcon.CLOSE);
+                ImageView icon = new ImageView(activity);
+                icon.setImageDrawable(new WaveSvgIcon(path, state == ROW_STOPPED ? TEXT_DISABLED : ACCENT, dp(20)));
+                mark.addView(icon, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+                if (state == ROW_ACTIVE) {
+                    RotateAnimation spin = new RotateAnimation(0f, -360f,
+                            Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f);
+                    spin.setDuration(1200L);
+                    spin.setRepeatCount(Animation.INFINITE);
+                    spin.setInterpolator(new LinearInterpolator());
+                    icon.startAnimation(spin);
+                }
+            }
+            row.addView(mark, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+            TextView tv = new TextView(activity);
+            tv.setText(label);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setTextColor(state == ROW_ACTIVE ? TEXT_PRIMARY
+                    : (state == ROW_DONE ? TEXT_BODY : TEXT_DISABLED));
+            if (state == ROW_ACTIVE) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = dp(10);
+            row.addView(tv, lp);
+            return row;
+        }
+
+        // ---- Result --------------------------------------------------------------------------
 
         private void showResult(WaveRcsProvisioner.Result r) {
             step = 3;
+            LinearLayout col = column(16, 16, 16, 12);
+            LinearLayout bar = buttonBar();
+            View focus;
             if (r != null && r.ok) {
-                LinearLayout root = createPageLayout("All set", "RCS is ready");
-                if (!TextUtils.isEmpty(r.msisdn)) {
-                    addSuccess(root, r.msisdn);
-                }
-                StringBuilder summary = new StringBuilder();
-                summary.append("\u2713 Number registered for RCS\n");
-                summary.append(r.httpsVerified
-                        ? "\u2713 HTTPS auto-renewal verified\n"
-                        : "\u2713 HTTPS auto-renewal enabled\n");
-                summary.append(r.googleRemoved
-                        ? "\u2713 Google Play Services removed"
-                        : "\u2022 Cleanup finished");
-                addInfoCard(root, "Privacy & status", summary.toString(), 0xFFEAF6EE, 0xFF1E6F36);
+                addIcon(col, WaveSvgIcon.CHECK_CIRCLE, 40, 6);
+                addHeading(col, "RCS is ready", 10);
+                if (!TextUtils.isEmpty(r.msisdn)) addParagraph(col, r.msisdn, TEXT_PRIMARY, 12);
 
-                boolean directActive = host.config().isRcsDirect();
-                if (directActive) {
-                    addBody(root, r.serverConnected
-                            ? "RCS is connected directly on your phone (no bridge server needed). Messages to RCS contacts will go over RCS."
-                            : "RCS is set to Direct mode on your phone and will connect automatically when online.");
-                    Button done = addPrimaryButton(root, "Done", new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            openModernMessagingAndFinish();
-                        }
-                    });
-                    setPage(root, done);
-                } else if (!host.config().isServerPaired()) {
-                    addBody(root, "Pair your bridge server next (or switch RCS mode to Direct) to start sending and receiving RCS.");
-                    Button pairBtn = addPrimaryButton(root, "Pair server", new View.OnClickListener() {
+                WaveIMessageConfig cfg = host.config();
+                boolean needsPairing = !cfg.isRcsDirect() && !cfg.isServerPaired();
+                String connection;
+                if (cfg.isRcsDirect()) {
+                    connection = r.serverConnected
+                            ? "RCS is connected directly on your phone. Messages to RCS contacts will go over RCS."
+                            : "RCS will connect directly on your phone as soon as it is online.";
+                } else if (needsPairing) {
+                    connection = "Pair your bridge server next (or switch RCS mode to Direct) to start sending"
+                            + " and receiving RCS.";
+                } else {
+                    connection = r.serverConnected
+                            ? "RCS is connected on your server. Messages to RCS contacts will go over RCS."
+                            : "Credentials were sent to your server. RCS will connect as soon as the server is"
+                                    + " online.";
+                }
+                addParagraph(col, connection, TEXT_BODY, 12);
+                addParagraph(col, (r.googleRemoved ? "Google Play Services was uninstalled. " : "")
+                        + (r.httpsVerified ? "HTTPS renewal is verified." : "HTTPS renewal is on."), TEXT_BODY, 0);
+
+                if (needsPairing) {
+                    focus = addBarButton(bar, "Pair server", new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {
                             launchSubScreen(activity, MSG_TYPE_WIZARD, true);
                         }
                     });
-                    addSecondaryButton(root, "Done", new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            openModernMessagingAndFinish();
-                        }
-                    });
-                    setPage(root, pairBtn);
+                    addBarSpacer(bar);
+                    addBarButton(bar, "Done", finishListener());
                 } else {
-                    addBody(root, r.serverConnected
-                            ? "RCS is connected on your server. Messages to RCS contacts will go over RCS."
-                            : "Credentials sent to your server. RCS will connect as soon as the server is online.");
-                    Button done = addPrimaryButton(root, "Done", new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            openModernMessagingAndFinish();
-                        }
-                    });
-                    setPage(root, done);
+                    addBarSpacer(bar);
+                    focus = addBarButton(bar, "Done", finishListener());
                 }
             } else {
-                LinearLayout root = createPageLayout("RCS setup", "Setup failed");
-                String msg = (r != null && !TextUtils.isEmpty(r.error)) ? r.error : "Could not complete RCS setup.";
-                addError(root, msg);
-                if (r != null && r.googleRemoved) {
-                    addBody(root, "Temporary Google Play Services apps were removed cleanly.");
+                boolean stopped = cancelRequested;
+                addIcon(col, WaveSvgIcon.WARNING, 40, 6);
+                addHeading(col, stopped ? "Setup stopped" : "Setup failed", 10);
+                if (!stopped) {
+                    String msg = (r != null && !TextUtils.isEmpty(r.error)) ? r.error : "Could not complete RCS setup.";
+                    addParagraph(col, msg, TEXT_BODY, 12);
                 }
-                Button retry = addPrimaryButton(root, "Try again", new View.OnClickListener() {
+                addParagraph(col, r != null && r.googleRemoved
+                        ? "Google Play Services was uninstalled and Messages was restored."
+                        : "Google Play Services could not be fully removed.", TEXT_BODY, 0);
+                addBarButton(bar, "Close", finishListener());
+                addBarSpacer(bar);
+                focus = addBarButton(bar, "Try again", new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         showPrivacyNotice();
                     }
                 });
-                addSecondaryButton(root, "Close", new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        openModernMessagingAndFinish();
-                    }
-                });
-                setPage(root, retry);
             }
+            setScreen(col, bar);
+            requestFocusLater(focus);
+        }
+
+        private View.OnClickListener finishListener() {
+            return new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    openModernMessagingAndFinish();
+                }
+            };
+        }
+
+        // ---- Mockup-style building blocks ----------------------------------------------------
+
+        private LinearLayout column(int left, int top, int right, int bottom) {
+            LinearLayout col = new LinearLayout(activity);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            col.setPadding(dp(left), dp(top), dp(right), dp(bottom));
+            return col;
+        }
+
+        private void addIcon(LinearLayout parent, String path, int sizeDp, int bottomDp) {
+            ImageView iv = new ImageView(activity);
+            iv.setImageDrawable(new WaveSvgIcon(path, ACCENT, dp(sizeDp)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp));
+            lp.gravity = Gravity.CENTER_HORIZONTAL;
+            lp.bottomMargin = dp(bottomDp);
+            parent.addView(iv, lp);
+        }
+
+        private void addHeading(LinearLayout parent, String text, int bottomDp) {
+            TextView tv = new TextView(activity);
+            tv.setText(text);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+            tv.setTextColor(TEXT_PRIMARY);
+            tv.setGravity(Gravity.CENTER_HORIZONTAL);
+            setLineHeight(tv, 26);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(bottomDp);
+            parent.addView(tv, lp);
+        }
+
+        private void addParagraph(LinearLayout parent, String text, int color, int bottomDp) {
+            TextView tv = new TextView(activity);
+            tv.setText(text);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            tv.setTextColor(color);
+            tv.setGravity(Gravity.CENTER_HORIZONTAL);
+            setLineHeight(tv, 18);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(bottomDp);
+            parent.addView(tv, lp);
+        }
+
+        /** TextView.setLineHeight is API 28: add the difference as line spacing instead. */
+        private void setLineHeight(TextView tv, int lineDp) {
+            int natural = tv.getPaint().getFontMetricsInt(null);
+            tv.setLineSpacing(Math.max(0, dp(lineDp) - natural), 1f);
+        }
+
+        private LinearLayout buttonBar() {
+            LinearLayout bar = new LinearLayout(activity);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            bar.setPadding(dp(4), 0, dp(4), 0);
+            return bar;
+        }
+
+        private void addBarSpacer(LinearLayout bar) {
+            bar.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+
+        /** Borderless Material button: accent caps text, grey highlight when focused or pressed. */
+        private Button addBarButton(LinearLayout bar, String label, View.OnClickListener onClick) {
+            Button b = new Button(activity);
+            b.setText(label);
+            b.setAllCaps(true);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+            b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            b.setLetterSpacing(0.036f);
+            b.setTextColor(ACCENT);
+            b.setGravity(Gravity.CENTER);
+            b.setMinWidth(dp(64));
+            b.setMinimumWidth(dp(64));
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setPadding(dp(8), 0, dp(8), 0);
+            b.setStateListAnimator(null);
+            b.setFocusable(true);
+            b.setOnClickListener(onClick);
+
+            GradientDrawable hl = new GradientDrawable();
+            hl.setColor(0x1F000000);
+            hl.setCornerRadius(dp(2));
+            StateListDrawable bg = new StateListDrawable();
+            bg.addState(new int[]{android.R.attr.state_focused}, hl);
+            bg.addState(new int[]{android.R.attr.state_pressed}, hl);
+            bg.addState(new int[]{}, new GradientDrawable());
+            b.setBackground(bg);
+
+            bar.addView(b, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+            return b;
+        }
+
+        /** A white page: {@code content} scrolls above an optional 48dp button bar. */
+        private ScrollView setScreen(LinearLayout content, LinearLayout bar) {
+            FrameLayout container = new FrameLayout(activity);
+            container.setBackgroundColor(Color.WHITE);
+
+            // PreferenceActivity extends ListActivity, which requires a view with id android.R.id.list.
+            ListView hiddenList = new ListView(activity);
+            hiddenList.setId(android.R.id.list);
+            hiddenList.setVisibility(View.GONE);
+            hiddenList.setFocusable(false);
+            container.addView(hiddenList, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            LinearLayout page = new LinearLayout(activity);
+            page.setOrientation(LinearLayout.VERTICAL);
+            ScrollView sv = new ScrollView(activity);
+            sv.setFillViewport(true);
+            sv.addView(content, new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            page.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            if (bar != null) {
+                View divider = new View(activity);
+                divider.setBackgroundColor(DIVIDER);
+                page.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+                page.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
+            }
+            container.addView(page, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            activity.setContentView(container);
+            return sv;
+        }
+
+        private void requestFocusLater(final View v) {
+            if (v == null) return;
+            v.post(new Runnable() {
+                @Override
+                public void run() {
+                    v.requestFocus();
+                }
+            });
         }
     }
 

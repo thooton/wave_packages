@@ -45,6 +45,8 @@ import javax.net.ssl.HttpsURLConnection;
 public final class WaveRcsProvisioner {
     private static final String TAG = "WaveRcsProv";
     public static final int TOTAL_STEPS = 6;
+    /** Step 5 is reported with this title when setup failed or was cancelled and is being undone. */
+    public static final String CLEANUP_TITLE = "Cleaning up";
 
     private static final String[] BOOTSTRAP_DIRS = new String[]{
             "/data/adb/rcs_bootstrap",
@@ -321,7 +323,7 @@ public final class WaveRcsProvisioner {
             failReason = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
         } finally {
             if (touchedSystem) {
-                emit(cb, 5, "Cleaning up",
+                emit(cb, 5, CLEANUP_TITLE,
                         "Removing temporary Google apps and restoring Messages...");
                 cleanupTemporaryPackages();
             } else {

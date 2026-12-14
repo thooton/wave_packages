@@ -80,6 +80,10 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     private Service activeService;
     private PushClient client;
     private WaveLocalCore localCore;
+    /** SERVER_FEATURES bits from the bridge server's current connection (0 until it sends them). */
+    private volatile int serverFeatures = 0;
+    /** SERVER_FEATURES bits from the running on-device core (0 until it sends them). */
+    private volatile int localFeatures = 0;
     private boolean netCallbackRegistered;
     private boolean alarmReceiverRegistered;
     private boolean dataSmsReceiverRegistered;
@@ -153,6 +157,17 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     private WaveIMessageHost(Context c) {
         this.ctx = c.getApplicationContext();
         this.config = new WaveIMessageConfig(this.ctx);
+        WaveIMessageConfig.setAvailability(new WaveIMessageConfig.Availability() {
+            @Override
+            public boolean isIMessageUp() {
+                return WaveIMessageHost.this.isIMessageUp();
+            }
+
+            @Override
+            public boolean isRcsUp() {
+                return WaveIMessageHost.this.isRcsUp();
+            }
+        });
         HandlerThread t = new HandlerThread("wave-imsg-host");
         t.start();
         this.handler = new Handler(t.getLooper());
@@ -192,8 +207,9 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     }
 
     /**
-     * Like {@link #connected()}, but null while "Send with iMessage" is off, so every send path
-     * leaves the message to stock SMS/MMS.
+     * Like {@link #connected()}, but null while both "Send with iMessage" and "Send with RCS" are
+     * off, so every send path leaves the message to stock SMS/MMS. With one of them on, the
+     * per-contact route (WaveIMessageConfig.getCapability) leaves out the service that is off.
      */
     public static WaveIMessageHost sending() {
         WaveIMessageHost h = connected();
@@ -504,6 +520,7 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
                     localCore = lc;
                 }
                 ensureScreenReceiverRegistered();
+                localFeatures = 0;
                 boolean started = lc.start(
                         wantApple,
                         wantRcs,
@@ -599,7 +616,7 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
                 sChannelCreated = true;
             }
             synchronized (this) {
-                lastNotifText = formatStatusSummary();
+                lastNotifText = formatModernMessagingSummary();
             }
             s.startForeground(NOTIF_ID, buildForegroundNotification());
         } catch (Throwable t) {
@@ -615,8 +632,8 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
         if (s == null || !config.isEnabled() || !config.isConnectionNotificationShown()) return;
         // Status, interval and network changes all land here, often with the same text (a
         // reconnect goes Connecting, Connected): posting it again costs a binder call and a
-        // SystemUI update for nothing.
-        String text = formatStatusSummary();
+        // SystemUI update for nothing. Compare the text the notification shows.
+        String text = formatModernMessagingSummary();
         synchronized (this) {
             if (text.equals(lastNotifText)) return;
             lastNotifText = text;
@@ -927,11 +944,19 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
      * on-device {@link WaveLocalCore} (Direct mode) or the bridge {@link PushClient} (Server mode).
      */
     private boolean shouldRouteTargetsLocal(List<String> normalizedTargets) {
+        return shouldRouteTargetsLocal(normalizedTargets, null);
+    }
+
+    /** As above; a sender GUID starting "rcs:" says the send is over RCS (the core routes by it too). */
+    private boolean shouldRouteTargetsLocal(List<String> normalizedTargets, String senderGuid) {
         boolean hasLocal = config.needsLocalCore() && localCore != null && localCore.isRunning();
         boolean hasServer = config.needsServerConnection() && client != null && client.isConnected();
         if (hasLocal && !hasServer) return true;
         if (!hasLocal) return false;
-        // Hybrid mode: both Direct and Server backends are active; route by target capability.
+        // Hybrid mode: both Direct and Server backends are active; route by service.
+        if (senderGuid != null) {
+            return WaveIMessageConfig.isRcsId(senderGuid) ? config.isRcsDirect() : config.isIMessageDirect();
+        }
         if (normalizedTargets != null && !normalizedTargets.isEmpty()) {
             boolean anyRcs = false;
             boolean anyIm = false;
@@ -967,7 +992,7 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     /** Sends text and already-uploaded attachments to {@code normalizedTargets}. */
     public String sendMessage(List<String> normalizedTargets, String text, String senderGuid,
                               List<Body.OutAttachment> attachments) throws Exception {
-        if (shouldRouteTargetsLocal(normalizedTargets)) {
+        if (shouldRouteTargetsLocal(normalizedTargets, senderGuid)) {
             String id = java.util.UUID.randomUUID().toString();
             return sendLocal(Body.sendMessage(id, normalizedTargets, text, senderGuid, attachments));
         }
@@ -979,7 +1004,7 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     /** Adds or removes a tapback on {@code targetId} in the conversation with {@code normalizedTargets}. */
     public String sendReaction(List<String> normalizedTargets, String senderGuid, String targetId, int reaction,
                                String emoji, boolean enable, String targetText) throws Exception {
-        if (shouldRouteTargetsLocal(normalizedTargets)) {
+        if (shouldRouteTargetsLocal(normalizedTargets, senderGuid)) {
             String id = java.util.UUID.randomUUID().toString();
             return sendLocal(Body.sendReaction(id, normalizedTargets, senderGuid, targetId, reaction, emoji, enable, targetText));
         }
@@ -1109,18 +1134,24 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     }
 
     /**
-     * Asks the server (async, debounced) whether the given normalized targets are registered on iMessage.
+     * Asks (async, debounced) whether the given normalized targets are on iMessage and/or RCS.
      * Results update the capability cache and trigger ComposeMessageActivity hint refresh.
+     *
+     * <p>Only the services a send could use are asked, each where it runs: the bridge server for
+     * those in Server mode, the on-device core for those in Direct mode. A side that advertised
+     * FEATURE_CHECK_SERVICES gets CHECK_TARGETS_FOR with just those services, so with "Send with
+     * iMessage" off nobody's number goes to Apple; an older server only knows CHECK_TARGETS, which
+     * asks every service it has.
      */
     public void requestTargetCheckAsync(List<String> normalizedTargets) {
         final PushClient c = client;
         final WaveLocalCore lc = localCore;
         boolean serverReady = c != null && c.isConnected();
         boolean localReady = lc != null && lc.isRunning();
-        if ((!serverReady && !localReady) || normalizedTargets == null || normalizedTargets.isEmpty()
-                || !config.isSendEnabled()) {
-            return;
-        }
+        final int serverServices = checkServices(true);
+        final int localServices = checkServices(false);
+        if (!(serverReady && serverServices != 0) && !(localReady && localServices != 0)) return;
+        if (normalizedTargets == null || normalizedTargets.isEmpty()) return;
         final List<String> toCheck = new ArrayList<String>();
         long now = SystemClock.elapsedRealtime();
         synchronized (pendingTargetChecks) {
@@ -1140,16 +1171,18 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
             public void run() {
                 try {
                     PushClient cur = client;
-                    if (cur != null && cur.isConnected()) {
-                        cur.checkTargets(toCheck);
+                    if (serverServices != 0 && cur != null && cur.isConnected()) {
+                        cur.sendBody(Body.targetCheck("q-" + java.util.UUID.randomUUID(), toCheck,
+                                serverServices, serverFeatures));
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "checkTargets (server) failed", t);
                 }
                 try {
                     WaveLocalCore curLocal = localCore;
-                    if (curLocal != null && curLocal.isRunning()) {
-                        curLocal.sendBody(Body.checkTargets(java.util.UUID.randomUUID().toString(), toCheck));
+                    if (localServices != 0 && curLocal != null && curLocal.isRunning()) {
+                        curLocal.sendBody(Body.targetCheck(java.util.UUID.randomUUID().toString(), toCheck,
+                                localServices, localFeatures));
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "checkTargets (local) failed", t);
@@ -1158,11 +1191,31 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
         });
     }
 
+    /**
+     * The SERVICE_* bits a target check should ask the bridge server ({@code server}) or the
+     * on-device core about: the services that run there and that a send may use now.
+     */
+    int checkServices(boolean server) {
+        int services = 0;
+        if ((server ? config.isIMessageServer() : config.isIMessageDirect()) && config.isServiceSendEnabled(false)) {
+            services |= Body.SERVICE_IMESSAGE;
+        }
+        if ((server ? config.isRcsServer() : config.isRcsDirect()) && config.isServiceSendEnabled(true)) {
+            services |= Body.SERVICE_RCS;
+        }
+        return services;
+    }
+
     // -----------------------------------------------------------------------------------------
     // WaveLocalCore.Callback (native on-device imsg-core -> Host)
 
     @Override
     public void onLocalBody(Body body) {
+        if (body != null && body.kind == Body.KIND_SERVER_FEATURES) {
+            localFeatures = body.features;
+            Log.i(TAG, "local core " + body);
+            return;
+        }
         onBody(0L, body);
     }
 
@@ -1251,6 +1304,8 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
     @Override
     public void onDisconnected(String reason) {
         Log.i(TAG, "disconnected: " + reason);
+        // The next connection may be to another server build; it says again what it supports.
+        serverFeatures = 0;
         updateForegroundNotification();
         writeStatusFile();
         WaveIMessageUi.refreshActiveComposeHint();
@@ -1316,6 +1371,9 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
                 break;
             case Body.KIND_TARGET_CAPS:
                 handleTargetCaps(body);
+                break;
+            case Body.KIND_SERVER_FEATURES:
+                serverFeatures = body.features;
                 break;
             default:
                 break;
@@ -1606,38 +1664,68 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
         }
     }
 
+    /** Apple's answer: who is on iMessage. RCS reachability is kept apart (see WaveIMessageConfig). */
     private void handleTargetStatus(Body body) {
         for (String r : body.registered) {
-            // Do not downgrade an RCS-only target if already marked RCS by TargetCaps.
-            if (config.getCapability(r) != WaveIMessageConfig.CAP_RCS) {
-                config.setCapability(r, true);
-            }
+            config.setCapability(r, true);
         }
         for (String u : body.unregistered) {
-            if (config.getCapability(u) != WaveIMessageConfig.CAP_RCS) {
-                config.setCapability(u, false);
-            }
+            config.setCapability(u, false);
         }
         WaveIMessageUi.refreshActiveComposeHint();
     }
 
+    /**
+     * The RCS answer (the core sends it with an empty iMessage list): its unregistered targets are
+     * not on RCS, which says nothing about iMessage. Which one a send uses is decided per send.
+     */
     private void handleTargetCaps(Body body) {
         for (String im : body.registered) {
-            config.setCapabilityValue(im, WaveIMessageConfig.CAP_REGISTERED);
+            config.setCapability(im, true);
         }
         for (String rcs : body.rcsRegistered) {
-            // iMessage takes priority when a contact supports both.
-            if (config.getCapability(rcs) != WaveIMessageConfig.CAP_REGISTERED) {
-                config.setCapabilityValue(rcs, WaveIMessageConfig.CAP_RCS);
-            }
+            config.setRcsCapability(rcs, true);
         }
         for (String u : body.unregistered) {
-            int cur = config.getCapability(u);
-            if (cur != WaveIMessageConfig.CAP_REGISTERED && cur != WaveIMessageConfig.CAP_RCS) {
-                config.setCapabilityValue(u, WaveIMessageConfig.CAP_UNREGISTERED);
-            }
+            if (!containsIgnoreCase(body.rcsRegistered, u)) config.setRcsCapability(u, false);
         }
         WaveIMessageUi.refreshActiveComposeHint();
+    }
+
+    private static boolean containsIgnoreCase(List<String> list, String item) {
+        for (String s : list) {
+            if (s != null && s.equalsIgnoreCase(item)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether iMessage can take a send now: its transport (bridge server or on-device core) is
+     * connected and, once Apple's state is known, Apple is connected too.
+     */
+    public boolean isIMessageUp() {
+        if (config.isIMessageDirect()) {
+            if (!isLocalCoreRunning()) return false;
+        } else if (config.isIMessageServer()) {
+            PushClient c = client;
+            if (c == null || !c.isConnected()) return false;
+        } else {
+            return false;
+        }
+        return !hasRegInfo || providerConnected;
+    }
+
+    /** Whether RCS can take a send now: its transport is connected and RCS hasn't said it's down. */
+    public boolean isRcsUp() {
+        if (config.isRcsDirect()) {
+            if (!isLocalCoreRunning()) return false;
+        } else if (config.isRcsServer()) {
+            PushClient c = client;
+            if (c == null || !c.isConnected()) return false;
+        } else {
+            return false;
+        }
+        return !hasRcsStatus || rcsConnected;
     }
 
     private void handleRcsStatus(Body body) {
@@ -1721,46 +1809,58 @@ public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCor
         return "Not set up" + modeTag;
     }
 
-    /** Compact one-line summary for Settings -> Modern messaging. */
-    public String formatModernMessagingSummary() {
-        int imMode = config.getIMessageMode();
-        int rcsMode = config.getRcsMode();
-        boolean rcsLocal = WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx);
-        if (imMode == WaveIMessageConfig.MODE_OFF && rcsMode == WaveIMessageConfig.MODE_OFF && !rcsLocal) {
-            return "Set up iMessage & RCS";
-        }
-        String imPart;
-        if (imMode == WaveIMessageConfig.MODE_OFF) {
-            imPart = "Off";
-        } else if (imMode == WaveIMessageConfig.MODE_DIRECT) {
-            if (!WaveLocalCore.isAvailable()) imPart = "Unavailable";
-            else if (providerConnected || !config.getHandles().isEmpty()) imPart = "Direct";
-            else imPart = isLocalCoreRunning() ? "Direct (setup)" : "Direct";
-        } else if (!config.isServerPaired()) {
-            imPart = "Pair server";
-        } else if (status == PushClient.Status.CONNECTED) {
-            imPart = providerConnected ? "On" : (config.getHandles().isEmpty() ? "Ready" : "On");
-        } else if (status == PushClient.Status.CONNECTING) {
-            imPart = "Connecting";
-        } else {
-            imPart = "Offline";
-        }
+    static final String STATE_NOT_CONFIGURED = "Not configured";
+    static final String STATE_DISABLED = "Disabled";
+    static final String STATE_OFFLINE = "Offline";
+    static final String STATE_CONNECTED = "Connected";
+    static final String STATE_ERROR = "Error";
 
-        String rcsPart;
-        if (rcsMode == WaveIMessageConfig.MODE_OFF) {
-            rcsPart = "Off";
-        } else if (rcsConnected) {
-            rcsPart = rcsMode == WaveIMessageConfig.MODE_DIRECT ? "Direct" : "On";
-        } else if (rcsLocal) {
-            if (rcsMode == WaveIMessageConfig.MODE_DIRECT) {
-                rcsPart = isLocalCoreRunning() ? "Direct..." : "Ready";
-            } else {
-                rcsPart = (status == PushClient.Status.CONNECTED) ? "Connecting" : "Ready";
-            }
+    /**
+     * Compact one-line summary for Settings -> Modern messaging and the connection notification:
+     * {@code iMessage: <state>; RCS: <state>}, each Not configured, Disabled (set up, turned off),
+     * Offline (set up, not connected), Connected or Error. Details (keepalive, numbers, errors)
+     * are on the Modern messaging screen and its details views.
+     */
+    public String formatModernMessagingSummary() {
+        return "iMessage: " + formatIMessageState() + "; RCS: " + formatRcsState();
+    }
+
+    /** iMessage's state, as in {@link #formatModernMessagingSummary()}. */
+    public String formatIMessageState() {
+        int mode = config.getIMessageMode();
+        boolean configured = !config.getHandles().isEmpty() || providerConnected;
+        if (mode == WaveIMessageConfig.MODE_OFF) return configured ? STATE_DISABLED : STATE_NOT_CONFIGURED;
+        if (mode == WaveIMessageConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) return STATE_ERROR;
+        if (setupState == Body.SETUP_FAILED || regState == Body.REG_STATE_FAILED) return STATE_ERROR;
+        boolean transportUp;
+        if (mode == WaveIMessageConfig.MODE_DIRECT) {
+            transportUp = isLocalCoreRunning();
         } else {
-            rcsPart = "Not set up";
+            if (config.isServerPaired()
+                    && (status == PushClient.Status.AUTH_FAILED || status == PushClient.Status.ERROR)) {
+                return STATE_ERROR;
+            }
+            transportUp = config.isServerPaired() && status == PushClient.Status.CONNECTED;
         }
-        return "iMessage: " + imPart + " \u00b7 RCS: " + rcsPart;
+        if (!configured) return STATE_NOT_CONFIGURED;
+        if (!transportUp || (hasRegInfo && !providerConnected)) return STATE_OFFLINE;
+        return STATE_CONNECTED;
+    }
+
+    /** RCS's state, as in {@link #formatModernMessagingSummary()}. */
+    public String formatRcsState() {
+        int mode = config.getRcsMode();
+        boolean configured = WaveRcsAcsClient.isConfigured(ctx) || rcsConnected;
+        if (mode == WaveIMessageConfig.MODE_OFF) return configured ? STATE_DISABLED : STATE_NOT_CONFIGURED;
+        if (rcsConnected) return STATE_CONNECTED;
+        if (mode == WaveIMessageConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) return STATE_ERROR;
+        if (hasRcsStatus && rcsState == Body.REG_STATE_FAILED) return STATE_ERROR;
+        if (!configured) return STATE_NOT_CONFIGURED;
+        if (mode == WaveIMessageConfig.MODE_SERVER && config.isServerPaired()
+                && (status == PushClient.Status.AUTH_FAILED || status == PushClient.Status.ERROR)) {
+            return STATE_ERROR;
+        }
+        return STATE_OFFLINE;
     }
 
     public void refreshRcsStatus() {

@@ -99,7 +99,7 @@ public final class WaveIMessageSend {
 
             int cap = cfg.getCapability(target);
             if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
-                return false; // Known non-iMessage contact -> stock SMS immediately
+                return false; // Neither iMessage nor RCS can take it -> stock SMS immediately
             }
 
             // Stock Messages sends rows left in Outbox again when it restarts. If an earlier
@@ -119,63 +119,132 @@ public final class WaveIMessageSend {
                 reportSent(c, uri, subId, -1 /* Activity.RESULT_OK */);
                 return true;
             }
+            final String sentGuid = cfg.getSenderGuid(
+                    WaveIMessageConfig.conversationKeyForTargets(Collections.singletonList(target)));
             final String clientMsgId;
+            final boolean viaRcs;
             if (adopted != null && adopted.result == null) {
                 clientMsgId = adopted.id;
+                viaRcs = cfg.routesOverRcs(target);
                 moveSms(c, uri, 4 /* OUTBOX */, 0);
             } else {
                 moveSms(c, uri, 4 /* OUTBOX */, 0);
-                String convKey = WaveIMessageConfig.conversationKeyForTargets(Collections.singletonList(target));
-                String sendGuid = cfg.getSenderGuid(convKey);
-                if (sendGuid == null && cap == WaveIMessageConfig.CAP_RCS) {
-                    sendGuid = "rcs:1to1";
-                }
+                String sendGuid = sendGuidFor(cfg, Collections.singletonList(target), sentGuid);
+                viaRcs = WaveIMessageConfig.isRcsId(sendGuid);
                 clientMsgId = host.sendText(target, text, sendGuid);
                 cfg.putPendingSend(clientMsgId, "sms", SESSION, uri);
-                Log.i(TAG, "sms " + uri + " -> bridge " + clientMsgId + " to " + target + " guid=" + sendGuid);
+                Log.i(TAG, "sms " + uri + " -> " + (viaRcs ? "rcs " : "imessage ") + clientMsgId + " to " + target
+                        + " guid=" + sendGuid);
             }
-            final String sentText = text;
-            final String sentGuid = cfg.getSenderGuid(
-                    WaveIMessageConfig.conversationKeyForTargets(Collections.singletonList(target)));
-
-            host.expectSendResult(clientMsgId, new WaveIMessageHost.SendCallback() {
-                @Override
-                public void onResult(WaveIMessageHost.SendOutcome r) {
-                    keepIfServerHasIt(cfg, clientMsgId, uri, r);
-                    if (r.ok) {
-                        int capVal = (r.appleMsgId != null && r.appleMsgId.startsWith("rcs:"))
-                                ? WaveIMessageConfig.CAP_RCS : WaveIMessageConfig.CAP_REGISTERED;
-                        cfg.setCapabilityValue(target, capVal);
-                        cfg.recordSentAppleMsgId(r.appleMsgId, uri);
-                        recordSent(c, r.appleMsgId, uri, sentText, Collections.singletonList(target), sentGuid);
-                        WaveIMessageUi.refreshActiveComposeHint();
-                        reportSent(c, uri, subId, -1 /* Activity.RESULT_OK */);
-                    } else {
-                        if (r.isNotRegisteredError()) {
-                            cfg.setCapability(target, false);
-                            WaveIMessageUi.refreshActiveComposeHint();
-                        }
-                        if (cfg.isSmsFallbackEnabled() && r.mayFallBack()) {
-                            Log.w(TAG, "imessage failed (" + r + "), falling back to SMS for " + uri);
-                            host.onLateResult(clientMsgId, new WaveIMessageHost.SendCallback() {
-                                @Override
-                                public void onResult(WaveIMessageHost.SendOutcome late) {
-                                    if (late.ok) lateSuccess(c, uri, late, sentText, target, sentGuid);
-                                }
-                            });
-                            fallbackSms(sender, c, uri, subId);
-                        } else {
-                            Log.w(TAG, "imessage failed (" + r + "), SMS fallback disabled for " + uri);
-                            reportSent(c, uri, subId, 1 /* RESULT_ERROR_GENERIC_FAILURE */);
-                        }
-                    }
-                }
-            }, SEND_TIMEOUT_MS);
+            awaitSms(sender, c, host, cfg, uri, target, text, sentGuid, subId, clientMsgId, viaRcs);
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "interceptSms", t);
             return false;
         }
+    }
+
+    /**
+     * Settles a 1:1 text given to the bridge. FEAT(rcs): an iMessage send the contact can't take
+     * (not on iMessage, or iMessage not connected while the contact is known on RCS) is tried once
+     * over RCS before the SMS fallback.
+     */
+    private static void awaitSms(final SmsSingleRecipientSender sender, final Context c,
+                                 final WaveIMessageHost host, final WaveIMessageConfig cfg, final Uri uri,
+                                 final String target, final String text, final String sentGuid, final int subId,
+                                 final String clientMsgId, final boolean viaRcs) {
+        host.expectSendResult(clientMsgId, new WaveIMessageHost.SendCallback() {
+            @Override
+            public void onResult(WaveIMessageHost.SendOutcome r) {
+                keepIfServerHasIt(cfg, clientMsgId, uri, r);
+                if (r.ok) {
+                    markSent(cfg, target, r, viaRcs);
+                    cfg.recordSentAppleMsgId(r.appleMsgId, uri);
+                    recordSent(c, r.appleMsgId, uri, text, Collections.singletonList(target), sentGuid);
+                    WaveIMessageUi.refreshActiveComposeHint();
+                    reportSent(c, uri, subId, -1 /* Activity.RESULT_OK */);
+                    return;
+                }
+                boolean notRegistered = r.isNotRegisteredError();
+                if (notRegistered) {
+                    cfg.markNotRegistered(target, viaRcs);
+                    WaveIMessageUi.refreshActiveComposeHint();
+                }
+                if (!viaRcs && shouldTryRcs(cfg, target, r)) {
+                    android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                String rcsGuid = WaveIMessageConfig.isRcsId(sentGuid) ? sentGuid : "rcs:1to1";
+                                String rcsId = host.sendText(target, text, rcsGuid);
+                                cfg.putPendingSend(rcsId, "sms", SESSION, uri);
+                                Log.i(TAG, "sms " + uri + ": iMessage failed, trying rcs " + rcsId);
+                                awaitSms(sender, c, host, cfg, uri, target, text, sentGuid, subId, rcsId, true);
+                            } catch (Throwable t) {
+                                Log.w(TAG, "rcs retry for " + uri + " failed to start", t);
+                                fallBackOrFail(sender, c, host, cfg, uri, target, text, sentGuid, subId,
+                                        clientMsgId, new WaveIMessageHost.SendOutcome(false, null, String.valueOf(t)));
+                            }
+                        }
+                    });
+                    return;
+                }
+                fallBackOrFail(sender, c, host, cfg, uri, target, text, sentGuid, subId, clientMsgId, r);
+            }
+        }, SEND_TIMEOUT_MS);
+    }
+
+    private static void fallBackOrFail(SmsSingleRecipientSender sender, final Context c, WaveIMessageHost host,
+                                       WaveIMessageConfig cfg, final Uri uri, final String target, final String text,
+                                       final String sentGuid, int subId, String clientMsgId,
+                                       WaveIMessageHost.SendOutcome r) {
+        if (cfg.isSmsFallbackEnabled() && r.mayFallBack()) {
+            Log.w(TAG, "bridge send failed (" + r + "), falling back to SMS for " + uri);
+            host.onLateResult(clientMsgId, new WaveIMessageHost.SendCallback() {
+                @Override
+                public void onResult(WaveIMessageHost.SendOutcome late) {
+                    if (late.ok) lateSuccess(c, uri, late, text, target, sentGuid);
+                }
+            });
+            fallbackSms(sender, c, uri, subId);
+        } else {
+            Log.w(TAG, "bridge send failed (" + r + "), SMS fallback disabled for " + uri);
+            reportSent(c, uri, subId, 1 /* RESULT_ERROR_GENERIC_FAILURE */);
+        }
+    }
+
+    /**
+     * After an iMessage send failed: RCS is worth a try when the contact isn't on iMessage (and
+     * not known to be off RCS), or iMessage couldn't take it and the contact is known on RCS.
+     */
+    private static boolean shouldTryRcs(WaveIMessageConfig cfg, String target, WaveIMessageHost.SendOutcome r) {
+        if (!cfg.canTryRcs(target)) return false;
+        if (r.isNotRegisteredError()) return true;
+        return r.mayFallBack() && cfg.getRcsCapability(target) == WaveIMessageConfig.CAP_RCS;
+    }
+
+    /** A send went out: the contact is on the service it went over. */
+    static void markSent(WaveIMessageConfig cfg, String target, WaveIMessageHost.SendOutcome r, boolean viaRcs) {
+        if (viaRcs || WaveIMessageConfig.isRcsId(r.appleMsgId)) {
+            cfg.setRcsCapability(target, true);
+        } else {
+            cfg.setCapability(target, true);
+        }
+    }
+
+    /**
+     * The sender GUID a send to {@code targets} uses: it picks the service (the bridge sends an
+     * "rcs:" GUID over RCS, anything else over iMessage). A 1:1 chat follows the contact's route
+     * (iMessage first, then RCS); a group keeps its own GUID.
+     */
+    static String sendGuidFor(WaveIMessageConfig cfg, List<String> targets, String stored) {
+        if (targets.size() == 1) {
+            boolean rcs = cfg.routesOverRcs(targets.get(0));
+            if (rcs) return WaveIMessageConfig.isRcsId(stored) ? stored : "rcs:1to1";
+            return WaveIMessageConfig.isRcsId(stored) ? null : stored;
+        }
+        if (stored == null && allRcsOrMixedRcs(cfg, targets)) return "rcs:1to1";
+        return stored;
     }
 
     /**
@@ -201,7 +270,7 @@ public final class WaveIMessageSend {
             return;
         }
         WaveIMessageHost host = WaveIMessageHost.get(c);
-        host.config().setCapability(target, true);
+        markSent(host.config(), target, r, false);
         host.config().recordSentAppleMsgId(r.appleMsgId, uri);
         recordSent(c, r.appleMsgId, uri, text, Collections.singletonList(target), guid);
         moveSms(c, uri, 2 /* SENT */, 0);
@@ -312,7 +381,7 @@ public final class WaveIMessageSend {
         String target = WaveIMessageConfig.toIMessageTarget(c, address);
         List<String> targets = target == null ? Collections.<String>emptyList() : Collections.singletonList(target);
         String guid = cfg.getSenderGuid(WaveIMessageConfig.conversationKeyForTargets(targets));
-        if (target != null) cfg.setCapability(target, true);
+        if (target != null) markSent(cfg, target, r, false);
         cfg.recordSentAppleMsgId(r.appleMsgId, uri);
         recordSent(c, r.appleMsgId, uri, text, targets, guid);
         moveSms(c, uri, 2 /* SENT */, 0);
@@ -483,20 +552,26 @@ public final class WaveIMessageSend {
                         continue;
                     }
                     String clientId = earlier != null && earlier.result == null ? earlier.id : null;
+                    boolean viaRcs;
                     if (clientId == null) {
-                        clientId = host.sendText(target, text, guid);
+                        // Picked per send: one iMessage turned down is tried over RCS on the next pass.
+                        String sendGuid = sendGuidFor(cfg, Collections.singletonList(target), guid);
+                        viaRcs = WaveIMessageConfig.isRcsId(sendGuid);
+                        clientId = host.sendText(target, text, sendGuid);
                         cfg.putPendingSend(clientId, "sms", SESSION, uri);
-                        Log.i(TAG, "queued sms " + uri + " -> imessage " + clientId);
+                        Log.i(TAG, "queued sms " + uri + " -> " + (viaRcs ? "rcs " : "imessage ") + clientId);
+                    } else {
+                        viaRcs = cfg.routesOverRcs(target);
                     }
                     WaveIMessageHost.SendOutcome r = host.awaitSendResult(clientId, SEND_TIMEOUT_MS);
                     keepIfServerHasIt(cfg, clientId, uri, r);
                     if (r.ok) {
-                        cfg.setCapability(target, true);
+                        markSent(cfg, target, r, viaRcs);
                         cfg.recordSentAppleMsgId(r.appleMsgId, uri);
                         recordSent(c, r.appleMsgId, uri, text, Collections.singletonList(target), guid);
                         moveSms(c, uri, 2 /* SENT */, 0);
                     } else if (r.mayFallBack()) {
-                        if (r.isNotRegisteredError()) cfg.setCapability(target, false);
+                        if (r.isNotRegisteredError()) cfg.markNotRegistered(target, viaRcs);
                         moveSms(c, uri, 6 /* QUEUED */, 0);
                         final Uri qUri = uri;
                         final String qText = text;
@@ -625,10 +700,8 @@ public final class WaveIMessageSend {
             String text = extractText(c, req);
             if (targets == null || targets.isEmpty()) return null;
             String convKey = WaveIMessageConfig.conversationKeyForTargets(targets);
-            String guid = cfg.getSenderGuid(convKey);
-            if (guid == null && allRcsOrMixedRcs(cfg, targets)) {
-                guid = "rcs:1to1";
-            }
+            String guid = sendGuidFor(cfg, targets, cfg.getSenderGuid(convKey));
+            final boolean viaRcs = WaveIMessageConfig.isRcsId(guid);
 
             // Stock MMS retries a message whose sender died; the earlier send may have gone out.
             WaveIMessageHost.SendOutcome r = resumeEarlierSend(host, cfg, uri, only);
@@ -650,7 +723,7 @@ public final class WaveIMessageSend {
             }
             if (!r.ok) {
                 if (r.isNotRegisteredError() && targets.size() == 1) {
-                    cfg.setCapability(targets.get(0), false);
+                    cfg.markNotRegistered(targets.get(0), viaRcs);
                     WaveIMessageUi.refreshActiveComposeHint();
                 }
                 Log.w(TAG, "mms iMessage failed (" + r + ") for " + uri);
@@ -660,9 +733,7 @@ public final class WaveIMessageSend {
                 return null;
             }
 
-            int sentCapVal = (r.appleMsgId != null && r.appleMsgId.startsWith("rcs:"))
-                    ? WaveIMessageConfig.CAP_RCS : WaveIMessageConfig.CAP_REGISTERED;
-            for (String t : targets) cfg.setCapabilityValue(t, sentCapVal);
+            for (String t : targets) markSent(cfg, t, r, viaRcs);
             Uri sent = PduPersister.getPduPersister(c).move(uri, Telephony.Mms.Sent.CONTENT_URI);
             ContentValues v = new ContentValues(1);
             v.put("resp_st", 128);
@@ -841,7 +912,9 @@ public final class WaveIMessageSend {
                     || !hasMedia || WaveIMessageConfig.isCapable(cap) || t.startsWith("mailto:"));
         }
         // Group text: route via bridge only when every recipient is known registered on iMessage or RCS
-        // (or is an email address).
+        // (or is an email address), and the group's own service (its GUID) may be used to send.
+        String groupGuid = cfg.getSenderGuid(WaveIMessageConfig.conversationKeyForTargets(targets));
+        if (groupGuid != null && !cfg.isServiceSendEnabled(WaveIMessageConfig.isRcsId(groupGuid))) return false;
         for (String t : targets) {
             int cap = cfg.getCapability(t);
             if (cap == WaveIMessageConfig.CAP_UNREGISTERED) return false;

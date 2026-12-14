@@ -3044,11 +3044,19 @@
 
     move-result-object v0
 
+    invoke-static {p0, p1, v0}, Lcom/android/mms/ui/WaveMessageDetails;->withService(Landroid/content/Context;Landroid/database/Cursor;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v0
+
     return-object v0
 
     .line 479
     :cond_3
     invoke-static {p0, p1, v1}, Lcom/android/mms/ui/MessageUtils;->getTextMessageDetails(Landroid/content/Context;Landroid/database/Cursor;Z)Ljava/lang/String;
+
+    move-result-object v0
+
+    invoke-static {p0, p1, v0}, Lcom/android/mms/ui/WaveMessageDetails;->withService(Landroid/content/Context;Landroid/database/Cursor;Ljava/lang/String;)Ljava/lang/String;
 
     move-result-object v0
 

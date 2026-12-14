@@ -120,7 +120,8 @@ public final class WaveIMessageStore {
         List<String> myHandles = cfg.getHandles();
         String senderRaw = body.sender != null ? body.sender : "";
         boolean selfSent = WaveIMessageConfig.isOwnHandle(senderRaw, myHandles);
-        Conv conv = conversation(c, cfg, senderRaw, body.participants, selfSent);
+        String via = WaveIMessageConfig.isRcsId(body.senderGuid) ? body.senderGuid : body.appleMsgId;
+        Conv conv = conversation(c, cfg, senderRaw, body.participants, selfSent, via);
         if (conv.addrs.isEmpty()) {
             Log.w(TAG, "Ignoring incoming iMessage with no usable address: " + body.appleMsgId);
             return;
@@ -279,14 +280,14 @@ public final class WaveIMessageStore {
     }
 
     private static Conv conversation(Context c, WaveIMessageConfig cfg, String senderRaw, List<String> participants,
-                                     boolean selfSent) {
+                                     boolean selfSent, String via) {
         List<String> myHandles = cfg.getHandles();
         Conv conv = new Conv();
         if (!selfSent && !TextUtils.isEmpty(senderRaw)) {
-            addParticipant(c, cfg, senderRaw, myHandles, conv.targets, conv.addrs);
+            addParticipant(c, cfg, senderRaw, myHandles, conv.targets, conv.addrs, via);
         }
         for (String p : participants) {
-            addParticipant(c, cfg, p, myHandles, conv.targets, conv.addrs);
+            addParticipant(c, cfg, p, myHandles, conv.targets, conv.addrs, via);
         }
         if (conv.addrs.isEmpty()) {
             // Edge case: message to self or missing participants; fall back to sender.
@@ -306,14 +307,16 @@ public final class WaveIMessageStore {
             String handle,
             List<String> myHandles,
             List<String> outTargets,
-            Set<String> outAddrs
+            Set<String> outAddrs,
+            String via
     ) {
         if (TextUtils.isEmpty(handle)) return;
         if (WaveIMessageConfig.isOwnHandle(handle, myHandles)) return;
 
         String target = WaveIMessageConfig.toIMessageTarget(c, handle);
         if (target != null) {
-            cfg.setCapability(target, true);
+            // An RCS message says the contact is on RCS; anything else, on iMessage.
+            cfg.markReachable(target, via);
             if (!containsIgnoreCase(outTargets, target)) {
                 outTargets.add(target);
             }
@@ -646,7 +649,8 @@ public final class WaveIMessageStore {
         List<String> myHandles = cfg.getHandles();
         boolean selfSent = WaveIMessageConfig.isOwnHandle(body.sender, myHandles);
         String who = selfSent ? "You" : displayName(c, body.sender);
-        Conv before = conversation(c, cfg, body.sender, body.participants, selfSent);
+        String via = WaveIMessageConfig.isRcsId(body.senderGuid) ? body.senderGuid : body.appleMsgId;
+        Conv before = conversation(c, cfg, body.sender, body.participants, selfSent, via);
         String notice;
         Conv after = null;
         switch (body.event) {
@@ -667,7 +671,7 @@ public final class WaveIMessageStore {
                     if (WaveIMessageConfig.isOwnHandle(p, myHandles)) stillIn = true;
                 }
                 if (stillIn) {
-                    after = conversation(c, cfg, "", body.newParticipants, true);
+                    after = conversation(c, cfg, "", body.newParticipants, true, via);
                     if (!TextUtils.isEmpty(body.senderGuid) && !after.targets.isEmpty()) {
                         cfg.setSenderGuid(WaveIMessageConfig.conversationKeyForTargets(after.targets), body.senderGuid);
                     }
