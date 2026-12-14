@@ -1,6 +1,6 @@
 # Apple (iMessage) Bridge Support
 
-Integrates the [mm-server](https://github.com/thooton/mm-server) iMessage bridge into the
+Integrates the [mm-server](https://github.com/thooton/modern-messages) iMessage bridge into the
 stock Sonim XP3800 Messages app (`BMms` / `com.android.mms`) without modifying the stock manifest,
 resources, or conversation UI.
 
