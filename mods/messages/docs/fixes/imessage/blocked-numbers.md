@@ -2,7 +2,7 @@
 
 Incoming iMessages bypass the SMS receiver's blocked-number check because the
 Wave inbox stores them directly. Before downloading media or dispatching an
-inbox event to storage, `WaveIMessageInbox` checks its sender through Android's
+inbox event to storage, `WaveMmInbox` checks its sender through Android's
 `BlockedNumberContract`. The Phone app manages that list, and Android matches
 the original number and its E.164 form. No list is uploaded or cached, and no
 permissions have changed.

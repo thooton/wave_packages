@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""End-to-end test of the phone's iMessage client code against a real imsg-server.
+"""End-to-end test of the phone's iMessage client code against a real mm-server.
 
 Builds nothing on the phone: it compiles the client's plain-Java protocol classes
-(apps/BMms/java/com/android/mms/wave/imsg) for the host JVM, starts `imsg-server run --no-apple`
+(apps/BMms/java/com/android/mms/wave/mm) for the host JVM, starts `mm-server run --no-apple`
 (the echo backend) with a throwaway localhost certificate, and drives it like the phone does:
 setup, sending text, uploading a photo and a video, receiving the echo with media, fetching
 previews and full-size files, tapbacks, inline replies, edits, unsends and group changes. Then it
 runs the real PushClient through a relay that can go silent like a dead NAT (ACK deadline,
 reconnect and resend, taking back a send the server never got).
 
-Needs ffmpeg/ffprobe (server conversions) and an imsg-server binary:
-    IMSG_SERVER=/path/to/imsg-server tools/testing/imessage_interop_test.py
-(default: ../imsg-server/target/debug/imsg-server next to this repository).
+Needs ffmpeg/ffprobe (server conversions) and an mm-server binary:
+    MM_SERVER=/path/to/mm-server tools/testing/imessage_interop_test.py
+(default: ../mm-server/target/debug/mm-server next to this repository).
 """
 import hashlib
 import os
@@ -25,8 +25,11 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-IMSG_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "imsg"
-DEFAULT_SERVER = ROOT.parents[2] / "imsg-server" / "target" / "debug" / "imsg-server"
+MM_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "mm"
+# The checkout next to this repository (it was called imsg-server before the rename).
+DEFAULT_SERVER = next((p for p in (ROOT.parents[2] / d / "target" / "debug" / "mm-server"
+                                   for d in ("mm-server", "imsg-server")) if p.exists()),
+                      ROOT.parents[2] / "mm-server" / "target" / "debug" / "mm-server")
 # Host-JVM code, kept out of tools/testing/*.java (push.sh compiles those for the phone).
 HARNESSES = [pathlib.Path(__file__).parent / "interop" / n
              for n in ("IMessageInteropTest.java", "PushClientInteropTest.java")]
@@ -61,9 +64,9 @@ def run(cmd, **kw):
 
 
 def main():
-    server = pathlib.Path(os.environ.get("IMSG_SERVER", DEFAULT_SERVER))
+    server = pathlib.Path(os.environ.get("MM_SERVER", DEFAULT_SERVER))
     if not server.exists():
-        print(f"SKIP: no imsg-server binary at {server} (set IMSG_SERVER)")
+        print(f"SKIP: no mm-server binary at {server} (set MM_SERVER)")
         return 0
     for tool in ("ffmpeg", "ffprobe", "openssl", "keytool", "javac", "java"):
         if not shutil.which(tool):
@@ -74,7 +77,7 @@ def main():
         run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes",
              "-days", "2", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
              "-keyout", str(tmp / "key.pem"), "-out", str(tmp / "cert.pem")], capture_output=True)
-        run(["keytool", "-importcert", "-noprompt", "-alias", "imsg", "-file", str(tmp / "cert.pem"),
+        run(["keytool", "-importcert", "-noprompt", "-alias", "mm", "-file", str(tmp / "cert.pem"),
              "-keystore", str(tmp / "trust.p12"), "-storetype", "PKCS12", "-storepass", "changeit"],
             capture_output=True)
         work = tmp / "work"
@@ -115,7 +118,7 @@ def main():
             classes = tmp / "classes"
             classes.mkdir()
             run(["javac", "-encoding", "UTF-8", "-nowarn", "-d", str(classes)]
-                + [str(p) for p in sorted(IMSG_DIR.glob("*.java"))] + [str(p) for p in HARNESSES])
+                + [str(p) for p in sorted(MM_DIR.glob("*.java"))] + [str(p) for p in HARNESSES])
             java = ["java", f"-Djavax.net.ssl.trustStore={tmp / 'trust.p12'}",
                     "-Djavax.net.ssl.trustStorePassword=changeit", "-cp", str(classes)]
             res = subprocess.run(java + ["IMessageInteropTest", str(port), token, str(work)])

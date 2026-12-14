@@ -16,9 +16,9 @@ import android.widget.Toast;
 import com.android.mms.model.MediaModel;
 import com.android.mms.model.MediaWithTextModel;
 import com.android.mms.model.SlideshowModel;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.WaveIMessageHost;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.WaveMmHost;
+import com.android.mms.wave.mm.MediaClient;
 import com.google.android.mms.MmsException;
 import com.google.android.mms.pdu.PduBody;
 import com.google.android.mms.pdu.PduPart;
@@ -40,19 +40,19 @@ import java.util.List;
  * Reuses one media connection via {@code keepOpen()} when saving multiple files at once.
  * Also provides local part saving to Download/ for non-iMessage MMS attachments.
  */
-public final class WaveIMessageSave {
-    private static final String TAG = "WaveIMsg";
+public final class WaveMmSave {
+    private static final String TAG = "WaveMm";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private WaveIMessageSave() {}
+    private WaveMmSave() {}
 
     /** Attachment viewer "Save all": true if it took over saving the message at {@code msgUri}. */
     public static boolean saveAll(Activity a, Uri msgUri) {
         try {
             if (msgUri == null) return false;
             Context app = a.getApplicationContext();
-            WaveIMessageDb db = WaveIMessageDb.get(app);
-            Uri msg = Uri.parse(WaveIMessageDb.key(msgUri));
+            WaveMmDb db = WaveMmDb.get(app);
+            Uri msg = Uri.parse(WaveMmDb.key(msgUri));
             if (!db.hasMedia(msg)) return false;
             List<String[]> items = new ArrayList<String[]>();
             Cursor cur = app.getContentResolver().query(Uri.parse(msg + "/part"), new String[]{"_id"}, null, null, null);
@@ -79,7 +79,7 @@ public final class WaveIMessageSave {
     public static boolean savePart(Activity a, Uri partUri) {
         try {
             if (partUri == null) return false;
-            String[] m = original(WaveIMessageDb.get(a), partUri);
+            String[] m = original(WaveMmDb.get(a), partUri);
             if (m == null) return false;
             List<String[]> items = new ArrayList<String[]>();
             items.add(m);
@@ -96,9 +96,9 @@ public final class WaveIMessageSave {
      */
     public static void downloadFiles(Activity a, Uri msgUri) {
         try {
-            List<String[]> items = WaveIMessageDb.get(a).filesFor(msgUri);
+            List<String[]> items = WaveMmDb.get(a).filesFor(msgUri);
             if (items.isEmpty()) return;
-            if (WaveIMessageHost.get(a.getApplicationContext()).mediaClient() == null) {
+            if (WaveMmHost.get(a.getApplicationContext()).mediaClient() == null) {
                 Toast.makeText(a, "iMessage isn't set up", Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -175,7 +175,7 @@ public final class WaveIMessageSave {
         }
     }
 
-    private static String[] original(WaveIMessageDb db, Uri part) {
+    private static String[] original(WaveMmDb db, Uri part) {
         if (!"content".equals(part.getScheme()) || !"mms".equals(part.getAuthority())) return null;
         return db.mediaForPart(Uri.parse("content://mms/part/" + part.getLastPathSegment()));
     }
@@ -241,7 +241,7 @@ public final class WaveIMessageSave {
     private static boolean start(Activity a, List<String[]> items) {
         if (items.isEmpty()) return false;
         Context app = a.getApplicationContext();
-        MediaClient mc = WaveIMessageHost.get(app).mediaClient();
+        MediaClient mc = WaveMmHost.get(app).mediaClient();
         if (mc == null) {
             toast(app, "iMessage isn't set up; saving the preview");
             return false;
@@ -278,7 +278,7 @@ public final class WaveIMessageSave {
                     if (reuse) mc.close();
                 }
                 report(app, saved, items.size(), "Couldn't download attachments");
-            }, "wave-imsg-save").start();
+            }, "wave-mm-save").start();
         });
         return true;
     }

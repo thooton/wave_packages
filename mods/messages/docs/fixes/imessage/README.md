@@ -1,6 +1,6 @@
 # Apple (iMessage) Bridge Support
 
-Integrates the [imsg-server](https://github.com/soupskin-b2/imsg-server) iMessage bridge into the
+Integrates the [mm-server](https://github.com/thooton/mm-server) iMessage bridge into the
 stock Sonim XP3800 Messages app (`BMms` / `com.android.mms`) without modifying the stock manifest,
 resources, or conversation UI.
 
@@ -11,7 +11,7 @@ resources, or conversation UI.
      `wave_imessage_wizard`).
    - First-time launch opens a two-step D-pad screen:
      1. **Pair**: the server name (`host` or `host:port`) and the one-time code printed by
-        `imsg-server pair`. The phone connects over TLS (system trusted CAs and host name check,
+        `mm-server pair`. The phone connects over TLS (system trusted CAs and host name check,
         no pinning), sends the code with `ROLE_PAIR`, and gets back its own client id and token
         (`PAIRED`).
      2. **Phone-number setup**, driven by the server: the phone sends its SIM's MCC+MNC
@@ -32,7 +32,7 @@ resources, or conversation UI.
      connect and whenever the renewal or relay state changes; during background SMS renewal the
      phone keeps its main status summary unchanged while the Renewal row shows `"Renewing..."`.
 
-2. **Low-power persistent TCP connection (`wave/imsg/*` + `WaveIMessageHost`)**:
+2. **Low-power persistent TCP connection (`wave/mm/*` + `WaveMmHost`)**:
    - Reuses the dormant `RcsMessageStatusService` as a sticky started service and auto-starts on
      `BOOT_COMPLETED`. BMms targets API 23, so Android 8.1's background-service limits don't apply;
      the module's `service.sh` puts `com.android.mms` on the Doze whitelist (network and alarms in
@@ -43,7 +43,7 @@ resources, or conversation UI.
    - Uses `SystemClock.elapsedRealtime()` and `AlarmManager.setExactAndAllowWhileIdle` so the CPU
      sleeps completely between dynamic keepalives (no periodic polling). Brief partial `WakeLock`s
      are held only during active `PING`/`PONG` exchanges and incoming frame persistence/ACKing.
-     Each holder has its own (`WaveIMessage:connect`, `:rx`, `:ping`, `:alarm`, `:probe-<s>`), so
+     Each holder has its own (`WaveMm:connect`, `:rx`, `:ping`, `:alarm`, `:probe-<s>`), so
      one thread finishing can't let the CPU sleep under another: before, the watchdog rescheduling
      its alarm released the one shared lock while the reader was still storing and ACKing a message,
      which could then wait for the next keepalive wakeup. The inbox takes its lock when a message is
@@ -79,8 +79,8 @@ resources, or conversation UI.
      becomes the sent iMessage. Covered by `PushClientInteropTest` (the real client through a relay
      that goes silent).
    - **A wiped state on either side doesn't lose messages** (1.6.2, needs the matching
-     imsg-server). Both sides number their messages; the main HELLO/WELCOME now carry a random
-     epoch per side's state. Before, a phone whose `imsg.state` was gone (app data cleared, an
+     mm-server). Both sides number their messages; the main HELLO/WELCOME now carry a random
+     epoch per side's state. Before, a phone whose `mm.state` was gone (app data cleared, an
      unreadable file) started again at seq 1, which the server dropped as duplicates (and the
      WELCOME ACKed away from the outbox), and a new server (new VPS, lost `state/`) started at 1
      too, which the phone dropped. Now a new epoch makes the other side start over. Covered by
@@ -97,7 +97,7 @@ resources, or conversation UI.
      for 10 min that aren't queued any more are shown failed instead of "Sending" forever. A
      send the server has but never answered keeps its record, so a late result still turns the
      failed SMS into the sent iMessage. Delivery and read receipts for messages sent before a
-     restart find their row in `WaveIMessageDb` (the id-to-row map was in memory only). A message
+     restart find their row in `WaveMmDb` (the id-to-row map was in memory only). A message
      resent by stock Messages while iMessage is still reconnecting after the restart waits for its
      earlier send too, instead of going out as SMS/MMS meanwhile.
    - **Less traffic per reconnect**: the server sends the registration status on every connect,
@@ -109,7 +109,7 @@ resources, or conversation UI.
      `TelephonyManager`, learning and persisting per-network optimal keepalive intervals via
      parallel `ROLE_PROBE` NAT probing.
 
-3. **Messaging routing & compose box hint (`WaveIMessageSend`, `WaveIMessageStore`, `WaveIMessageUi`)**:
+3. **Messaging routing & compose box hint (`WaveMmSend`, `WaveMmStore`, `WaveMmUi`)**:
    - Keeps the messaging UI stock while updating the bottom compose box hint to `"Type SMS message"`,
      `"Type MMS message"`, or `"Type iMessage"` based on recipient capabilities and attachments.
    - Routes 1:1 text, email recipients, and all-iMessage text groups through the bridge with
@@ -118,33 +118,33 @@ resources, or conversation UI.
    - Stores incoming 1:1, group, and self-sent (synced from other Apple devices) messages into
      `mmssms.db` with `apple_msg_id` deduplication and stock notifications.
 
-4. **Rich messages (protocol v2, imsg-server with `[media]`)**:
+4. **Rich messages (protocol v2, mm-server with `[media]`)**:
    - **Attachments both ways.** Incoming photos, stickers, videos, voice messages, audio and contacts
      are stored as MMS parts holding the server's screen-size previews (JPEG/PNG up to 640 px, 240p
      H.264 MP4, AAC); a 1:1 iMessage with media becomes an MMS in the 1:1 thread. They are fetched
      over a separate short-lived TLS connection (`ROLE_MEDIA`, `MEDIA_GET`/`MEDIA_DATA`, resumable),
      never over the push connection. **Save attachment** on such a message downloads the full-size
-     file from the server into the SD card’s Download folder (`WaveIMessageSave`; hooks in
+     file from the server into the SD card’s Download folder (`WaveMmSave`; hooks in
      `ComposeMessageActivity.saveAttachment` and the attachment viewer's Save attachment / Save all in
      `BaseAttachmentViewActivity`); without a configured server it saves the preview as before. **Files** with no preview (PDFs,
-     zips, documents; needs imsg-server with file registration) aren't stored on the phone: the
+     zips, documents; needs mm-server with file registration) aren't stored on the phone: the
      message stores `[File: name, size]` (drawn as a card: a document icon in the file type's
      color with its extension, the name and the size, `WaveMessageUi.FileCard`),
-     `WaveIMessageDb.recordFile` keeps its attachment id, and
+     `WaveMmDb.recordFile` keeps its attachment id, and
      pressing the message (a confirm dialog) or **Download file** in its menu fetches the original
-     (`MEDIA_GET` full) into the SD card’s Download folder (`WaveIMessageSave.downloadFiles`); Save attachment / Save all
+     (`MEDIA_GET` full) into the SD card’s Download folder (`WaveMmSave.downloadFiles`); Save attachment / Save all
      on a message that also has photos downloads its files too. Older servers only sent the
      placeholder text, so their files can't be downloaded. Outgoing MMS with photos,
      video, audio or a contact go over iMessage (`MEDIA_PUT` uploads, then `SEND_MESSAGE`); the
      server converts them for iPhones. The iMessage composer accepts existing photos, video and audio
-     up to **30 MiB total per message** (the phone-side budget; current imsg-server independently caps
+     up to **30 MiB total per message** (the phone-side budget; current mm-server independently caps
      each upload at **100 MiB**, and Apple or the bridge can still reject media). It does not apply the
      carrier MMS byte limit or resize a photo to fit MMS. Other stock format and recording restrictions
      still apply. The sender streams stored parts over TLS and checks their sizes again before sending.
      An attachment selected for iMessage stays iMessage-only even after reopening a draft, changing
      recipients, or retrying a failed send. The local MMS-storage row's message class records this intent;
      failure never reaches the carrier PDU composer. Ordinary MMS retains the stock size and resize path.
-   - **Ordered, durable inbox** (`WaveIMessageInbox`): the push client hands every message-changing
+   - **Ordered, durable inbox** (`WaveMmInbox`): the push client hands every message-changing
      body to an on-disk queue before it ACKs, and one worker stores them in order. A failed
      attachment download keeps the message queued and retries for up to 6 hours, then stores it
      with a `[Photo (couldn't download)]` placeholder. What comes after a waiting message doesn't
@@ -157,7 +157,7 @@ resources, or conversation UI.
      keyed alarm), since a Handler delay doesn't run while the CPU sleeps and a failed download used
      to wait for the next keepalive (up to ~48 min); offline the reconnect kicks the queue.
      Previews fetched before another attachment of the same message failed are kept in the cache
-     (`imsg-media/<id>` + `.meta`) and reused instead of downloaded again.
+     (`mm-media/<id>` + `.meta`) and reused instead of downloaded again.
    - **One media connection per message**: `MediaClient.keepOpen()` serves all of a message's
      attachment downloads (incoming) or uploads (outgoing) over one TLS connection, closed when
      the message is done (the server takes any number of requests per connection and drops idle
@@ -180,35 +180,35 @@ resources, or conversation UI.
      conversation or inbox is opened or the notification dismissed). Earlier versions posted their own
      notification with the stock `stat_notify_sms` icon, a smiley on the XP3800.
    - **Edits** replace the stored text and add ` (edited)`, and every earlier version is kept
-     (`WaveIMessageDb.editHistory`: original first, current last, each with when it was written).
+     (`WaveMmDb.editHistory`: original first, current last, each with when it was written).
      **Unsends** keep the message (text, attachments, tapbacks) and add a last line `Unsent`;
      before 1.6.0 they replaced it with `This message was unsent` and dropped its attachments and
      tapbacks. **Inline replies** start with a quote of the original (`↩ "..."`).
-   - **Editing and unsending your own iMessages** (`WaveIMessageEdit`, needs imsg-server 528bd3c
+   - **Editing and unsending your own iMessages** (`WaveMmEdit`, needs mm-server 528bd3c
      or later): within Apple's limits, edit within 15 minutes (5 times), unsend within 2 minutes.
      `check(context, uri)` says what's allowed and for how long still (cheap, for building a
      menu); `edit(context, uri, text, cb)` / `unsend(context, uri, cb)` send `SEND_EDIT` /
      `SEND_UNSEND` and, once the server confirms, show the change as for the other side's edits
      and unsends (edit history kept, `Unsent` under the message); `cb` gets null or an error to
      show. For a message with attachments the edit applies to its text part and the unsend takes
-     back every part. Test hook (`setprop persist.wave.imsg.debug 1`, then restart Messages):
+     back every part. Test hook (`setprop persist.wave.mm.debug 1`, then restart Messages):
      `am broadcast -a com.android.mms.wave.DEBUG_EDIT --es uri content://sms/N --es text "new"`
      and `com.android.mms.wave.DEBUG_UNSEND --es uri ...`; only shell (DUMP) can send them.
-   - **What the UI draws** (`WaveIMessageDb.infoForUri`, cached, a set lookup for ordinary rows):
+   - **What the UI draws** (`WaveMmDb.infoForUri`, cached, a set lookup for ordinary rows):
      flags `FLAG_EDITED` / `FLAG_UNSENT` / `FLAG_NOTICE` (group notices), the text alone (no quote,
      ` (edited)` or `Unsent` line), and the replied-to message's id and text. The stored body keeps
      the plain-text markers so notifications, inbox snippets and search still read sensibly.
    - **Group renames, member and photo changes** are stored as already-read notices in the
      conversation. Android files a group by its member set, so after a member change new messages
      arrive in a new thread; the notice says so in both, and replies there reuse the group's id.
-   - `WaveIMessageDb` (`wave_imessage.db`) maps Apple message ids to stored rows (for tapbacks,
+   - `WaveMmDb` (`wave_imessage.db`) maps Apple message ids to stored rows (for tapbacks,
      edits, unsends, quotes and outgoing tapbacks), holds the current tapbacks, and maps MMS parts to
      server attachment ids. Rows older than 180 days are dropped.
-   - Verified on the XP3800 against `imsg-server run --no-apple` (see that README for its test
+   - Verified on the XP3800 against `mm-server run --no-apple` (see that README for its test
      commands): text, 640 px photo previews, 240p video, AAC voice playback, outgoing photos over
      iMessage, tapback bubbles (yours in the conversation color, others' gray, left corner on sent bubbles), React, the reactions list,
      tapback notifications, full-size saves from both menus, reply quotes, edits, unsends, and group
      renames and member changes moving the group to its new thread.
    - Host tests: `tools/testing/imessage_test.py` (framing and bodies) and
-     `tools/testing/imessage_interop_test.py` (this client code against `imsg-server run --no-apple`:
+     `tools/testing/imessage_interop_test.py` (this client code against `mm-server run --no-apple`:
      media upload/preview/full-size/resume, HEIC, tapbacks, replies, edits, unsends, group events).

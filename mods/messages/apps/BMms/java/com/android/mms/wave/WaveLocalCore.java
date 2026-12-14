@@ -4,8 +4,8 @@ import android.content.Context;
 import android.text.TextUtils;
 import android.util.Log;
 
-import com.android.mms.wave.imsg.Body;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.wave.mm.Body;
+import com.android.mms.wave.mm.MediaClient;
 
 import org.json.JSONObject;
 
@@ -18,7 +18,7 @@ import java.io.OutputStream;
 import java.util.UUID;
 
 /**
- * FEAT(imessage, rcs): On-device native `imsg-core` JNI host (`libimsg_core.so`).
+ * FEAT(imessage, rcs): On-device native `mm-core` JNI host (`libmm_core.so`).
  *
  * Runs Apple iMessage and/or Google RCS (Tachygram) directly on the XP3800 without requiring
  * a separate bridge server, while routing wakeup alarms and brief partial wakelocks through
@@ -26,7 +26,7 @@ import java.util.UUID;
  */
 public final class WaveLocalCore implements MediaClient.LocalBackend {
     private static final String TAG = "WaveLocalCore";
-    private static final String SYSTEM_LIB_PATH = "/system/priv-app/BMms/lib/arm/libimsg_core.so";
+    private static final String SYSTEM_LIB_PATH = "/system/priv-app/BMms/lib/arm/libmm_core.so";
 
     private static volatile boolean sLoadAttempted;
     private static volatile boolean sAvailable;
@@ -53,7 +53,7 @@ public final class WaveLocalCore implements MediaClient.LocalBackend {
         this.callback = callback;
     }
 
-    /** Loads `libimsg_core.so` once; returns true if the on-device native core is usable. */
+    /** Loads `libmm_core.so` once; returns true if the on-device native core is usable. */
     public static boolean isAvailable() {
         ensureLoaded();
         return sAvailable;
@@ -77,7 +77,7 @@ public final class WaveLocalCore implements MediaClient.LocalBackend {
             if (f.isFile()) {
                 System.load(SYSTEM_LIB_PATH);
             } else {
-                System.loadLibrary("imsg_core");
+                System.loadLibrary("mm_core");
             }
             sVersion = nativeVersion();
             sAvailable = !TextUtils.isEmpty(sVersion);
@@ -87,7 +87,7 @@ public final class WaveLocalCore implements MediaClient.LocalBackend {
             sAvailable = false;
             sVersion = "";
             sLoadError = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
-            Log.w(TAG, "native libimsg_core.so unavailable: " + sLoadError);
+            Log.w(TAG, "native libmm_core.so unavailable: " + sLoadError);
         }
     }
 
@@ -120,7 +120,7 @@ public final class WaveLocalCore implements MediaClient.LocalBackend {
             stop();
             return false;
         }
-        File baseDir = new File(ctx.getFilesDir(), "imsg_local");
+        File baseDir = WaveMmFiles.get(ctx.getFilesDir(), "mm_local", "imsg_local");
         if (!baseDir.exists()) baseDir.mkdirs();
 
         synchronized (lock) {
@@ -323,7 +323,7 @@ public final class WaveLocalCore implements MediaClient.LocalBackend {
     }
 
     // -----------------------------------------------------------------------------------------
-    // Native JNI entry points (crates/imsg-android/src/lib.rs)
+    // Native JNI entry points (crates/mm-android/src/lib.rs)
 
     private static native String nativeVersion();
 

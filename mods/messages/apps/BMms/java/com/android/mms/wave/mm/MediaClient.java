@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;

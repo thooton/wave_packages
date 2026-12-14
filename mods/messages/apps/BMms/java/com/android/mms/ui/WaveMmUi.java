@@ -11,13 +11,13 @@ import android.widget.Toast;
 import com.android.mms.data.Contact;
 import com.android.mms.data.ContactList;
 import com.android.mms.data.Conversation;
-import com.android.mms.data.WaveIMessageAttachments;
+import com.android.mms.data.WaveMmAttachments;
 import com.android.mms.data.WorkingMessage;
 import com.android.mms.model.SlideshowModel;
-import com.android.mms.transaction.WaveIMessageSend;
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageHost;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.transaction.WaveMmSend;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmHost;
+import com.android.mms.wave.mm.MediaClient;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -27,7 +27,7 @@ import java.util.List;
  * FEAT(imessage): compose-bar hint updates ("Type iMessage" vs "Type SMS message" / "Type MMS
  * message") while preserving Sonim's native compose box aesthetic.
  */
-public final class WaveIMessageUi {
+public final class WaveMmUi {
     public static final String HINT_SMS = "Type SMS message";
     public static final String HINT_MMS = "Type MMS message";
     public static final String HINT_IMESSAGE = "Type iMessage";
@@ -37,7 +37,7 @@ public final class WaveIMessageUi {
     private static volatile WeakReference<ComposeMessageActivity> sActiveCompose =
             new WeakReference<ComposeMessageActivity>(null);
 
-    private WaveIMessageUi() {}
+    private WaveMmUi() {}
 
     /**
      * Called from ComposeMessageActivity.waveUpdateComposeHint() (hooked in onKeyboardStateChanged
@@ -89,10 +89,10 @@ public final class WaveIMessageUi {
             RecipientsEditor recipientsEditor
     ) {
         int route = resolveBridgeRoute(activity, conv, recipientsEditor);
-        if (route == WaveIMessageConfig.CAP_RCS) {
+        if (route == WaveMmConfig.CAP_RCS) {
             return HINT_RCS;
         }
-        if (hasIMessageOnlyAttachment(wm) || route == WaveIMessageConfig.CAP_REGISTERED) {
+        if (hasIMessageOnlyAttachment(wm) || route == WaveMmConfig.CAP_REGISTERED) {
             return HINT_IMESSAGE;
         }
         return wm != null && wm.requiresMms() ? HINT_MMS : HINT_SMS;
@@ -100,29 +100,29 @@ public final class WaveIMessageUi {
 
     static boolean canUseIMessage(ComposeMessageActivity activity, Conversation conv,
                                   RecipientsEditor recipientsEditor) {
-        return WaveIMessageConfig.isCapable(resolveBridgeRoute(activity, conv, recipientsEditor));
+        return WaveMmConfig.isCapable(resolveBridgeRoute(activity, conv, recipientsEditor));
     }
 
     private static int resolveBridgeRoute(ComposeMessageActivity activity, Conversation conv,
                                           RecipientsEditor recipientsEditor) {
-        WaveIMessageHost host = WaveIMessageHost.sending();
-        if (host == null) return WaveIMessageConfig.CAP_UNKNOWN;
-        WaveIMessageConfig cfg = host.config();
+        WaveMmHost host = WaveMmHost.sending();
+        if (host == null) return WaveMmConfig.CAP_UNKNOWN;
+        WaveMmConfig cfg = host.config();
         List<String> targets = collectNormalizedTargets(activity, conv, recipientsEditor, cfg);
-        if (targets.isEmpty()) return WaveIMessageConfig.CAP_UNKNOWN;
+        if (targets.isEmpty()) return WaveMmConfig.CAP_UNKNOWN;
         List<String> unknown = new ArrayList<>();
-        boolean allIMsg = true;
+        boolean allIMessage = true;
         boolean allBridge = true;
         boolean anyRcs = false;
         for (String target : targets) {
             int cap = cfg.getCapability(target);
-            if (cap == WaveIMessageConfig.CAP_REGISTERED) continue;
-            allIMsg = false;
-            if (cap == WaveIMessageConfig.CAP_RCS) {
+            if (cap == WaveMmConfig.CAP_REGISTERED) continue;
+            allIMessage = false;
+            if (cap == WaveMmConfig.CAP_RCS) {
                 anyRcs = true;
                 continue;
             }
-            if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
+            if (cap == WaveMmConfig.CAP_UNREGISTERED) {
                 allBridge = false;
             } else {
                 unknown.add(target);
@@ -130,10 +130,10 @@ public final class WaveIMessageUi {
             }
         }
         if (!unknown.isEmpty()) host.requestTargetCheckAsync(unknown);
-        if (allIMsg) return WaveIMessageConfig.CAP_REGISTERED;
-        if (allBridge && anyRcs) return WaveIMessageConfig.CAP_RCS;
-        if (allBridge) return WaveIMessageConfig.CAP_REGISTERED;
-        return WaveIMessageConfig.CAP_UNKNOWN;
+        if (allIMessage) return WaveMmConfig.CAP_REGISTERED;
+        if (allBridge && anyRcs) return WaveMmConfig.CAP_RCS;
+        if (allBridge) return WaveMmConfig.CAP_REGISTERED;
+        return WaveMmConfig.CAP_UNKNOWN;
     }
 
     private static boolean hasIMessageOnlyAttachment(WorkingMessage wm) {
@@ -147,14 +147,14 @@ public final class WaveIMessageUi {
         SlideshowModel slideshow = wm.getSlideshow();
         boolean eligible = activity.waveCanUseIMessage();
         if (!slideshow.waveIMessageOnly
-                && (!eligible || !WaveIMessageSend.hasMedia(slideshow.toPduBody()))) return -1;
+                && (!eligible || !WaveMmSend.hasMedia(slideshow.toPduBody()))) return -1;
         if (!eligible) {
             Toast.makeText(activity, "iMessage is unavailable for this attachment. Not sent as MMS.",
                     Toast.LENGTH_LONG).show();
             return 1;
         }
         if (slideshow.getTotalMessageSize() > MediaClient.OUTGOING_MESSAGE_LIMIT) {
-            Toast.makeText(activity, WaveIMessageAttachments.LIMIT_MESSAGE, Toast.LENGTH_LONG).show();
+            Toast.makeText(activity, WaveMmAttachments.LIMIT_MESSAGE, Toast.LENGTH_LONG).show();
             return 1;
         }
         slideshow.waveIMessageOnly = true;
@@ -167,8 +167,8 @@ public final class WaveIMessageUi {
     }
 
     static boolean showAttachmentLimit(Context context, int result) {
-        if (result != WaveIMessageAttachments.LIMIT_ERROR) return false;
-        MAIN.post(() -> Toast.makeText(context, WaveIMessageAttachments.LIMIT_MESSAGE, Toast.LENGTH_LONG).show());
+        if (result != WaveMmAttachments.LIMIT_ERROR) return false;
+        MAIN.post(() -> Toast.makeText(context, WaveMmAttachments.LIMIT_MESSAGE, Toast.LENGTH_LONG).show());
         return true;
     }
 
@@ -176,7 +176,7 @@ public final class WaveIMessageUi {
             ComposeMessageActivity activity,
             Conversation conv,
             RecipientsEditor recipientsEditor,
-            WaveIMessageConfig cfg
+            WaveMmConfig cfg
     ) {
         boolean editorVisible = recipientsEditor != null && recipientsEditor.getVisibility() == View.VISIBLE;
         ContactList contacts;
@@ -195,9 +195,9 @@ public final class WaveIMessageUi {
             if (contact == null) return java.util.Collections.emptyList();
             String num = contact.getNumber();
             if (TextUtils.isEmpty(num)) return java.util.Collections.emptyList();
-            String target = WaveIMessageConfig.toIMessageTarget(activity, num);
+            String target = WaveMmConfig.toIMessageTarget(activity, num);
             if (target == null) return java.util.Collections.emptyList();
-            if (WaveIMessageConfig.isOwnHandle(target, myHandles)) continue;
+            if (WaveMmConfig.isOwnHandle(target, myHandles)) continue;
             boolean dup = false;
             for (String existing : out) {
                 if (existing.equalsIgnoreCase(target)) {

@@ -7,10 +7,10 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-IMSG_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "imsg"
+MM_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "mm"
 
 HARNESS = r"""
-import com.android.mms.wave.imsg.*;
+import com.android.mms.wave.mm.*;
 import java.io.*;
 import java.util.*;
 
@@ -159,7 +159,7 @@ public class IMessageHostTest {
 
         // 3. ClientState atomic persistence, outbox replay, learned intervals
         File tmpDir = new File(args[0]);
-        File stFile = new File(tmpDir, "imsg.state");
+        File stFile = new File(tmpDir, "mm.state");
         ClientState st = ClientState.loadOrDefault(stFile);
         List<String> to = Arrays.asList("tel:+15551234567");
         long s1 = st.enqueue(Body.sendMessage("c-1", to, "one", null, null).encode());
@@ -221,7 +221,7 @@ def main():
         harness.write_text(HARNESS, encoding="utf-8")
         classes = tmp / "classes"
         classes.mkdir()
-        sources = [str(p) for p in sorted(IMSG_DIR.glob("*.java"))] + [str(harness)]
+        sources = [str(p) for p in sorted(MM_DIR.glob("*.java"))] + [str(harness)]
         subprocess.run(
             ["javac", "-nowarn", "-d", str(classes)] + sources,
             check=True,

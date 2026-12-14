@@ -7,7 +7,7 @@ import android.telephony.PhoneNumberUtils;
 import android.telephony.TelephonyManager;
 import android.text.TextUtils;
 
-import com.android.mms.wave.imsg.ClientState;
+import com.android.mms.wave.mm.ClientState;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -24,7 +24,7 @@ import java.util.Set;
  * Persistent configuration, URL/file parser, address normalization, capability cache,
  * conversation sender_guid store, and message deduplication for Apple (iMessage) support.
  */
-public final class WaveIMessageConfig {
+public final class WaveMmConfig {
     private static final String PREFS = "wave_imessage";
     /** Per-contact iMessage reachability (legacy value 3 = RCS, from before the split). */
     private static final String PREFS_CAPS = "wave_imessage_caps";
@@ -45,7 +45,7 @@ public final class WaveIMessageConfig {
     private static final String K_NOTIFICATION = "connection_notification";
     private static final String K_HANDLES = "handles_csv";
     private static final String K_PREFERRED = "preferred_handle";
-    private static final String K_IMSG_MODE = "imsg_mode";
+    private static final String K_IMESSAGE_MODE = "imsg_mode";
     private static final String K_RCS_MODE = "rcs_mode";
     private static final String K_DIRECT_RELAY_HOST = "direct_relay_host";
     private static final String K_DIRECT_RELAY_CODE = "direct_relay_code";
@@ -99,7 +99,7 @@ public final class WaveIMessageConfig {
         }
     };
 
-    public WaveIMessageConfig(Context c) {
+    public WaveMmConfig(Context c) {
         this.ctx = c.getApplicationContext();
         this.sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.capsSp = ctx.getSharedPreferences(PREFS_CAPS, Context.MODE_PRIVATE);
@@ -132,8 +132,8 @@ public final class WaveIMessageConfig {
 
     /** Per-service iMessage transport mode: MODE_OFF, MODE_DIRECT, or MODE_SERVER. */
     public int getIMessageMode() {
-        if (sp.contains(K_IMSG_MODE)) {
-            int m = sp.getInt(K_IMSG_MODE, MODE_OFF);
+        if (sp.contains(K_IMESSAGE_MODE)) {
+            int m = sp.getInt(K_IMESSAGE_MODE, MODE_OFF);
             if (m == MODE_DIRECT || m == MODE_SERVER) return m;
             return MODE_OFF;
         }
@@ -143,7 +143,7 @@ public final class WaveIMessageConfig {
 
     public void setIMessageMode(int mode) {
         int clamped = (mode == MODE_DIRECT || mode == MODE_SERVER) ? mode : MODE_OFF;
-        SharedPreferences.Editor e = sp.edit().putInt(K_IMSG_MODE, clamped);
+        SharedPreferences.Editor e = sp.edit().putInt(K_IMESSAGE_MODE, clamped);
         if (clamped == MODE_SERVER) e.putBoolean(K_ENABLED, true);
         e.apply();
     }
@@ -200,7 +200,7 @@ public final class WaveIMessageConfig {
         return isServerPaired() && (getIMessageMode() == MODE_SERVER || getRcsMode() == MODE_SERVER);
     }
 
-    /** True when at least one service is configured to run natively on-device via libimsg_core.so. */
+    /** True when at least one service is configured to run natively on-device via libmm_core.so. */
     public boolean needsLocalCore() {
         return getIMessageMode() == MODE_DIRECT || getRcsMode() == MODE_DIRECT;
     }
@@ -336,7 +336,7 @@ public final class WaveIMessageConfig {
                 .putInt(K_PORT, port)
                 .putString(K_CLIENT_ID, clientId)
                 .putString(K_TOKEN, tokenHex)
-                .putInt(K_IMSG_MODE, nextImMode)
+                .putInt(K_IMESSAGE_MODE, nextImMode)
                 .putInt(K_RCS_MODE, prevRcsMode)
                 .putString(K_DIRECT_RELAY_HOST, prevRelayHost)
                 .putString(K_DIRECT_RELAY_CODE, prevRelayCode)
@@ -355,7 +355,7 @@ public final class WaveIMessageConfig {
                 .remove(K_CLIENT_ID)
                 .remove(K_TOKEN);
         if (getIMessageMode() == MODE_SERVER) {
-            e.putInt(K_IMSG_MODE, MODE_OFF);
+            e.putInt(K_IMESSAGE_MODE, MODE_OFF);
         }
         if (getRcsMode() == MODE_SERVER) {
             e.putInt(K_RCS_MODE, MODE_OFF);
@@ -385,7 +385,7 @@ public final class WaveIMessageConfig {
     }
 
     public File stateFile() {
-        return new File(ctx.getFilesDir(), "imsg.state");
+        return WaveMmFiles.get(ctx.getFilesDir(), "mm.state", "imsg.state");
     }
 
     // -----------------------------------------------------------------------------------------
@@ -859,8 +859,8 @@ public final class WaveIMessageConfig {
     }
 
     /**
-     * Parses a typed server address: {@code imsg.example.com}, {@code imsg.example.com:8443} or
-     * {@code https://imsg.example.com}. Returns null if invalid.
+     * Parses a typed server address: {@code mm.example.com}, {@code mm.example.com:8443} or
+     * {@code https://mm.example.com}. Returns null if invalid.
      */
     public static ServerAddress parseServerInput(String rawInput) {
         if (rawInput == null) return null;
@@ -904,7 +904,7 @@ public final class WaveIMessageConfig {
         public final String id;
         /** "sms" or "mms". */
         public final String kind;
-        /** Process that sent it (see WaveIMessageSend.SESSION). */
+        /** Process that sent it (see WaveMmSend.SESSION). */
         public final String session;
         public final Uri uri;
         public final long createdMs;

@@ -39,7 +39,7 @@ import javax.net.ssl.HttpsURLConnection;
  *      re-provisioning works independently.
  *   5. Always (even on error or cancel) disable `persist.gmscompat.allow_icc_auth`, restore
  *      `com.android.mms` as the default SMS app, and uninstall all temporary Google packages.
- *   6. Push ONLY scrubbed Tachygram transport credentials to imsg-server and arm automatic
+ *   6. Push ONLY scrubbed Tachygram transport credentials to mm-server and arm automatic
  *      HTTPS renewal.
  */
 public final class WaveRcsProvisioner {
@@ -54,7 +54,7 @@ public final class WaveRcsProvisioner {
             "/data/local/tmp"
     };
 
-    // Verified genuine Google-signed ARM32 (armeabi-v7a) APK hashes matching imsg-server.
+    // Verified genuine Google-signed ARM32 (armeabi-v7a) APK hashes matching mm-server.
     private static final String SHA256_GSF =
             "20a2ce3c44305a20c6d6c2d6805152083a15b15c5b1defc81dd64d4167806e69";
     private static final String SHA256_GMS =
@@ -107,11 +107,11 @@ public final class WaveRcsProvisioner {
     }
 
     private final Context ctx;
-    private final WaveIMessageHost host;
+    private final WaveMmHost host;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
 
-    public WaveRcsProvisioner(Context ctx, WaveIMessageHost host) {
+    public WaveRcsProvisioner(Context ctx, WaveMmHost host) {
         this.ctx = ctx.getApplicationContext();
         this.host = host;
     }
@@ -176,7 +176,7 @@ public final class WaveRcsProvisioner {
             String bugleApk = findFirstApk("bugle_bootstrap.apk", "bugle23.apk", "bugle.apk");
 
             // Clean-device path: if any temporary bootstrap APK is not pre-staged locally,
-            // download it on demand from the paired imsg-server over authenticated TLS and
+            // download it on demand from the paired mm-server over authenticated TLS and
             // delete the cached downloads automatically during cleanup.
             if (TextUtils.isEmpty(gsfApk) || TextUtils.isEmpty(gmsApk) || TextUtils.isEmpty(bugleApk)) {
                 touchedSystem = true;
@@ -291,10 +291,10 @@ public final class WaveRcsProvisioner {
                 // --- Step 6: Connect RCS (Direct on-device or Bridge server) ---
                 boolean useDirect = host != null && (host.config().isRcsDirect()
                         || (!host.config().isServerPaired() && WaveLocalCore.isAvailable()));
-                if (host != null && host.config().getRcsMode() == WaveIMessageConfig.MODE_OFF) {
+                if (host != null && host.config().getRcsMode() == WaveMmConfig.MODE_OFF) {
                     host.config().setRcsMode(useDirect
-                            ? WaveIMessageConfig.MODE_DIRECT
-                            : (host.config().isServerPaired() ? WaveIMessageConfig.MODE_SERVER : WaveIMessageConfig.MODE_DIRECT));
+                            ? WaveMmConfig.MODE_DIRECT
+                            : (host.config().isServerPaired() ? WaveMmConfig.MODE_SERVER : WaveMmConfig.MODE_DIRECT));
                 }
                 emit(cb, 6, "Connecting RCS",
                         useDirect ? "Starting on-device RCS connection..." : "Sending transport token to your server...");
@@ -364,7 +364,7 @@ public final class WaveRcsProvisioner {
         try {
             setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
         } catch (Throwable ignored) {}
-        // Delete any temporary bootstrap APKs downloaded from imsg-server
+        // Delete any temporary bootstrap APKs downloaded from mm-server
         deleteDownloadCache();
     }
 
@@ -642,7 +642,7 @@ public final class WaveRcsProvisioner {
     }
 
     /**
-     * Downloads a temporary bootstrap APK over authenticated TLS from the paired imsg-server
+     * Downloads a temporary bootstrap APK over authenticated TLS from the paired mm-server
      * (`GET /rcs-bootstrap/<filename>`) into BMms's private cache directory and verifies its
      * ZIP header and SHA-256 digest before returning its local path.
      */
@@ -653,7 +653,7 @@ public final class WaveRcsProvisioner {
             String displayLabel
     ) throws Exception {
         checkCancelled();
-        WaveIMessageConfig cfg = new WaveIMessageConfig(ctx);
+        WaveMmConfig cfg = new WaveMmConfig(ctx);
         String urlStr;
         String tokenHex = null;
         String sourceLabel;
@@ -707,7 +707,7 @@ public final class WaveRcsProvisioner {
             }
             if (code == 404) {
                 throw new IllegalStateException(
-                        filename + " is not staged on your server. Run `imsg-server rcs-bootstrap import` on the server and try again.");
+                        filename + " is not staged on your server. Run `mm-server rcs-bootstrap import` on the server and try again.");
             }
             if (code != 200) {
                 throw new IOException("Server returned HTTP " + code + " for " + filename);

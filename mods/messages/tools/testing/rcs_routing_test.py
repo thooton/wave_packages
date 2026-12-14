@@ -33,16 +33,16 @@ public class Path {
 ROUTE_TEST = """
 package com.android.mms.wave;
 public class RouteTest {
-    static int R(int im, int rcs, boolean imDown) { return WaveIMessageConfig.decideRoute(im, rcs, imDown); }
+    static int R(int im, int rcs, boolean imDown) { return WaveMmConfig.decideRoute(im, rcs, imDown); }
     static void eq(String what, int got, int want) {
         if (got != want) throw new AssertionError(what + ": got " + got + ", want " + want);
     }
     public static void main(String[] a) {
-        int U = WaveIMessageConfig.CAP_UNKNOWN, IM = WaveIMessageConfig.CAP_REGISTERED,
-            NO = WaveIMessageConfig.CAP_UNREGISTERED, RCS = WaveIMessageConfig.CAP_RCS;
-        int none = WaveIMessageConfig.ROUTE_NONE, im = WaveIMessageConfig.ROUTE_IMESSAGE,
-            imTry = WaveIMessageConfig.ROUTE_IMESSAGE_TRY, rcs = WaveIMessageConfig.ROUTE_RCS,
-            rcsTry = WaveIMessageConfig.ROUTE_RCS_TRY;
+        int U = WaveMmConfig.CAP_UNKNOWN, IM = WaveMmConfig.CAP_REGISTERED,
+            NO = WaveMmConfig.CAP_UNREGISTERED, RCS = WaveMmConfig.CAP_RCS;
+        int none = WaveMmConfig.ROUTE_NONE, im = WaveMmConfig.ROUTE_IMESSAGE,
+            imTry = WaveMmConfig.ROUTE_IMESSAGE_TRY, rcs = WaveMmConfig.ROUTE_RCS,
+            rcsTry = WaveMmConfig.ROUTE_RCS_TRY;
         // Both switches on, contact on both: iMessage first.
         eq("both, both up", R(IM, RCS, false), im);
         // ... RCS only while iMessage can't take it.
@@ -94,9 +94,9 @@ public class ParseTest {
 """
 
 # Target checks ask only the services a send may use (CHECK_TARGETS_FOR), and only a side that
-# advertised it in SERVER_FEATURES gets one. The bytes match imsg-core's body.rs.
+# advertised it in SERVER_FEATURES gets one. The bytes match mm-core's body.rs.
 PROTO_TEST = """
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 import java.util.Arrays;
 public class ProtoTest {
     static String hex(byte[] b) {
@@ -141,15 +141,15 @@ def main():
         subprocess.run(javac + ["-cp", ANDROID_JAR, "-d", str(stub), str(tmp / "Path.java")], check=True)
         cp = f"{stub}:{ANDROID_JAR}"
         subprocess.run(javac + ["-cp", cp, "-sourcepath", str(SRC), "-implicit:class", "-d", str(classes),
-                                str(SRC / "com/android/mms/wave/WaveIMessageConfig.java"),
+                                str(SRC / "com/android/mms/wave/WaveMmConfig.java"),
                                 str(SRC / "com/android/mms/ui/WaveSvgIcon.java"),
-                                str(SRC / "com/android/mms/wave/imsg/Body.java"),
+                                str(SRC / "com/android/mms/wave/mm/Body.java"),
                                 str(tests / "RouteTest.java"), str(tests / "ParseTest.java"),
                                 str(tests / "ProtoTest.java")], check=True)
         run_cp = f"{classes}:{stub}:{ANDROID_JAR}"
         subprocess.run(["java", "-cp", run_cp, "com.android.mms.wave.RouteTest"], check=True)
         subprocess.run(["java", "-cp", run_cp, "com.android.mms.ui.ParseTest"], check=True)
-        subprocess.run(["java", "-cp", run_cp, "com.android.mms.wave.imsg.ProtoTest"], check=True)
+        subprocess.run(["java", "-cp", run_cp, "com.android.mms.wave.mm.ProtoTest"], check=True)
     print("PASS: RCS routing (iMessage first, RCS fallback, SMS last), setup screen icons and "
           "service-scoped target checks")
 

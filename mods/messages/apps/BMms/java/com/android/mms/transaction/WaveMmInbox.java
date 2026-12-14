@@ -6,9 +6,9 @@ import android.os.HandlerThread;
 import android.os.PowerManager;
 import android.util.Log;
 
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageHost;
-import com.android.mms.wave.imsg.Body;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmHost;
+import com.android.mms.wave.mm.Body;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -25,13 +25,13 @@ import java.util.Arrays;
  * until it has been stored, so nothing is lost if the download fails or the process dies; it is
  * retried when the connection comes back.
  */
-public final class WaveIMessageInbox {
-    private static final String TAG = "WaveIMsg";
+public final class WaveMmInbox {
+    private static final String TAG = "WaveMm";
     /** First retry of a body that can't be stored yet; doubles up to MAX_RETRY_MS. */
     private static final long RETRY_MS = 30_000L;
     private static final long MAX_RETRY_MS = 15L * 60L * 1000L;
 
-    private static WaveIMessageInbox sInstance;
+    private static WaveMmInbox sInstance;
 
     private final Context ctx;
     private final File dir;
@@ -50,20 +50,20 @@ public final class WaveIMessageInbox {
     private final java.util.Set<String> backingOff = new java.util.HashSet<String>();
     private long retryDueElapsed;
 
-    public static synchronized WaveIMessageInbox get(Context c) {
-        if (sInstance == null) sInstance = new WaveIMessageInbox(c.getApplicationContext());
+    public static synchronized WaveMmInbox get(Context c) {
+        if (sInstance == null) sInstance = new WaveMmInbox(c.getApplicationContext());
         return sInstance;
     }
 
-    private WaveIMessageInbox(Context c) {
+    private WaveMmInbox(Context c) {
         ctx = c;
-        dir = new File(c.getFilesDir(), "imsg-inbox");
+        dir = com.android.mms.wave.WaveMmFiles.get(c.getFilesDir(), "mm-inbox", "imsg-inbox");
         dir.mkdirs();
-        HandlerThread t = new HandlerThread("wave-imsg-inbox");
+        HandlerThread t = new HandlerThread("wave-mm-inbox");
         t.start();
         handler = new Handler(t.getLooper());
         PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wave:imsg-inbox");
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wave:mm-inbox");
         wakeLock.setReferenceCounted(false);
     }
 
@@ -119,7 +119,7 @@ public final class WaveIMessageInbox {
     private final Runnable drain = new Runnable() {
         @Override
         public void run() {
-            synchronized (WaveIMessageInbox.this) {
+            synchronized (WaveMmInbox.this) {
                 drainPosted = false;
             }
             wakeLock.acquire(10L * 60L * 1000L);
@@ -138,7 +138,7 @@ public final class WaveIMessageInbox {
         if (now - lastPruneMs > 24L * 3600L * 1000L) {
             lastPruneMs = now;
             try {
-                com.android.mms.wave.WaveIMessageDb.get(ctx).prune();
+                com.android.mms.wave.WaveMmDb.get(ctx).prune();
             } catch (Throwable t) {
                 Log.w(TAG, "prune", t);
             }
@@ -176,11 +176,11 @@ public final class WaveIMessageInbox {
                 continue;
             }
             try {
-                WaveIMessageHost host = WaveIMessageHost.get(ctx);
+                WaveMmHost host = WaveMmHost.get(ctx);
                 // iMessage bypasses the SMS receiver. Drop blocked senders before any media
                 // work or store updates, even when other messages are waiting for a retry.
-                if (WaveIMessageBlocklist.isBlocked(ctx, body.sender)
-                        && !WaveIMessageConfig.isOwnHandle(body.sender, host.config().getHandles())) {
+                if (WaveMmBlocklist.isBlocked(ctx, body.sender)
+                        && !WaveMmConfig.isOwnHandle(body.sender, host.config().getHandles())) {
                     f.delete();
                     continue;
                 }
@@ -192,9 +192,9 @@ public final class WaveIMessageInbox {
                     continue;
                 }
                 long ageMs = System.currentTimeMillis() - f.lastModified();
-                WaveIMessageStore.handle(ctx, host, body, ageMs);
+                WaveMmStore.handle(ctx, host, body, ageMs);
                 f.delete();
-            } catch (WaveIMessageStore.RetryLater e) {
+            } catch (WaveMmStore.RetryLater e) {
                 if (body.appleMsgId != null) waiting.add(body.appleMsgId);
                 nowWaiting.add(n);
                 if (!mediaWaits) retryLater(body, e.getMessage()); // one retry for all
@@ -212,7 +212,7 @@ public final class WaveIMessageInbox {
                 left = retryDueElapsed - android.os.SystemClock.elapsedRealtime();
             }
             // Offline the retry is our own delayed drain, which this pass's kick replaced.
-            if (left > 0L && WaveIMessageHost.connected() == null) kick(left);
+            if (left > 0L && WaveMmHost.connected() == null) kick(left);
             Log.i(TAG, nowWaiting.size() + " incoming waiting for attachments");
             return;
         }
@@ -225,7 +225,7 @@ public final class WaveIMessageInbox {
             backingOff.clear();
         }
         if (hadRetry) {
-            WaveIMessageHost host = WaveIMessageHost.connected();
+            WaveMmHost host = WaveMmHost.connected();
             if (host != null) host.cancelInboxRetry();
         }
     }
@@ -246,7 +246,7 @@ public final class WaveIMessageInbox {
         Log.i(TAG, "will retry " + body + " in " + delay / 1000L + "s: " + why);
         // One timer, not both: the alarm also fires while awake, and a Handler delay next to it
         // queued a second, immediate attempt behind the first whenever both fired.
-        WaveIMessageHost host = WaveIMessageHost.connected();
+        WaveMmHost host = WaveMmHost.connected();
         if (host != null) {
             host.scheduleInboxRetry(delay);
         } else {

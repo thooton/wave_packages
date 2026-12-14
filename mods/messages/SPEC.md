@@ -59,6 +59,7 @@ This supplements the stock Messages behavior and the features listed in [README.
 - Settings and the connection notification summarize both services as `iMessage: <state>; RCS: <state>`, separated by a semicolon. Each state is one of `Not configured` (never set up), `Disabled` (set up, turned off), `Offline` (set up, not connected), `Connected` or `Error`. Error details, numbers and renewal times are on the Modern messaging screen and in its details views, not in the summary.
 - The bridge server's keepalive interval appears under Server connection (`Connected (keepalive 4m)`, or `Connected (optimizing keepalive...)` while it is being tuned).
 - Set up RCS reads `Initiate Google Jibe RCS registration for your current phone number`.
+- The bridge server is mm-server (Modern Messages, formerly imsg-server); pairing says `Run mm-server pair on your server` and suggests `mm.example.com`. Updating from a version before the rename keeps the server pairing, Direct mode setup, cached attachments and messages still waiting to be stored: their files move to the new names the first time they are used.
 
 ## Sending with iMessage and RCS
 

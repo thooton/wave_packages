@@ -12,9 +12,9 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.mms.MmsApp;
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.imsg.Body;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.mm.Body;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -43,7 +43,9 @@ import java.util.concurrent.TimeUnit;
  * so a later refresh in a new process still shows them.
  */
 public final class WaveTapbackNotify {
-    private static final String TAG = "WaveIMsg";
+    private static final String TAG = "WaveMm";
+    /** The tag reaction notifications were posted with before 1.9.7. */
+    private static final String LEGACY_TAG = "WaveIMsg";
     private static final String PREFS = "wave_tapback_notify";
     private static final String KEY = "pending";
     private static final int MAX = 20;
@@ -73,7 +75,7 @@ public final class WaveTapbackNotify {
     private WaveTapbackNotify() {}
 
     /** Someone else reacted to one of my messages ({@code enable == true}) or took a reaction back. */
-    static void reaction(Context c, WaveIMessageDb.Msg msg, Body body) {
+    static void reaction(Context c, WaveMmDb.Msg msg, Body body) {
         try {
             String key = key(msg.appleId, body);
             if (!body.enable) {
@@ -86,7 +88,7 @@ public final class WaveTapbackNotify {
             Pending p = new Pending();
             p.key = key;
             p.threadId = tid;
-            p.address = WaveIMessageConfig.stripHandlePrefix(body.sender);
+            p.address = WaveMmConfig.stripHandlePrefix(body.sender);
             if (TextUtils.isEmpty(p.address)) p.address = body.sender == null ? "" : body.sender;
             p.text = text(body.reaction, body.emoji, msg.text);
             p.when = System.currentTimeMillis();
@@ -153,8 +155,8 @@ public final class WaveTapbackNotify {
             // Reaction notifications posted before 1.9.7 (tag WaveIMsg, ids 0x5741xxxx).
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             for (StatusBarNotification n : nm.getActiveNotifications()) {
-                if (TAG.equals(n.getTag()) && (n.getId() & 0xFFFF0000) == LEGACY_ID_BASE) {
-                    nm.cancel(TAG, n.getId());
+                if (LEGACY_TAG.equals(n.getTag()) && (n.getId() & 0xFFFF0000) == LEGACY_ID_BASE) {
+                    nm.cancel(LEGACY_TAG, n.getId());
                 }
             }
         } catch (Throwable t) {
@@ -166,7 +168,7 @@ public final class WaveTapbackNotify {
 
     static String text(int kind, String emoji, String target) {
         String quoted = target == null || target.trim().isEmpty() ? "your message"
-                : "\u201C" + WaveIMessageStore.snippet(target, 60) + "\u201D";
+                : "\u201C" + WaveMmStore.snippet(target, 60) + "\u201D";
         return verb(kind, emoji) + " " + quoted;
     }
 

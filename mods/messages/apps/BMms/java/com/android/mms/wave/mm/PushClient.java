@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 import java.io.File;
 import java.io.IOException;
@@ -156,7 +156,7 @@ public final class PushClient {
             public void run() {
                 runConnectionLoop();
             }
-        }, "imsg-main-reader");
+        }, "mm-main-reader");
         mainThread.start();
 
         watchdogThread = new Thread(new Runnable() {
@@ -164,7 +164,7 @@ public final class PushClient {
             public void run() {
                 runWatchdogLoop();
             }
-        }, "imsg-watchdog");
+        }, "mm-watchdog");
         watchdogThread.setDaemon(true);
         watchdogThread.start();
     }
@@ -975,7 +975,7 @@ public final class PushClient {
                     }
                 }
             }
-        }, "imsg-prober");
+        }, "mm-prober");
         t.setDaemon(true);
         synchronized (watchdogLock) {
             probeThread = t;

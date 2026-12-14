@@ -1,4 +1,4 @@
-import com.android.mms.wave.imsg.*;
+import com.android.mms.wave.mm.*;
 import java.io.*;
 import java.net.*;
 import java.util.*;
@@ -8,7 +8,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 /**
  * Host-side driver for imessage_interop_test.py: the phone's PushClient itself (threads, outbox,
- * ACK deadline, reconnects) against imsg-server, through a relay that can go silent the way a NAT
+ * ACK deadline, reconnects) against mm-server, through a relay that can go silent the way a NAT
  * that forgot the connection does (bytes vanish both ways, nothing closes).
  */
 public class PushClientInteropTest {
@@ -267,6 +267,6 @@ public class PushClientInteropTest {
         check(awaitEcho("pc fresh state", 10_000) != null, "its echo arrives");
         check(waitFor(() -> fresh.getOutboxSize() == 0, 5_000), "and is ACKed");
         fresh.stop();
-        System.out.println("PASS: PushClient ACK deadline, resend, take-back and a client state reset against imsg-server");
+        System.out.println("PASS: PushClient ACK deadline, resend, take-back and a client state reset against mm-server");
     }
 }

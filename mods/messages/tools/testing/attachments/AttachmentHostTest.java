@@ -2,8 +2,8 @@ package com.android.mms.data;
 
 import android.net.Uri;
 import com.android.mms.ui.ComposeMessageActivity;
-import com.android.mms.wave.imsg.Frame;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.wave.mm.Frame;
+import com.android.mms.wave.mm.MediaClient;
 import com.google.android.mms.pdu.SendReq;
 
 import java.io.InputStream;
@@ -21,7 +21,7 @@ import javax.net.ssl.SSLSocket;
 /** Runs the real attachment helper and media client with a fake stock model and TLS peer. */
 public final class AttachmentHostTest {
     private static final int MMS_LIMIT = 300 * 1024;
-    private static final int IMSG_LIMIT = MediaClient.OUTGOING_MESSAGE_LIMIT;
+    private static final int MM_LIMIT = MediaClient.OUTGOING_MESSAGE_LIMIT;
     private static final String TOKEN = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private static final Uri URI = new Uri();
 
@@ -29,45 +29,45 @@ public final class AttachmentHostTest {
         ComposeMessageActivity composer = new ComposeMessageActivity();
         for (int type = 1; type <= 3; type++) {
             int size = args.length == 0 ? 900 * 1024 : (int) Files.size(Paths.get(args[type - 1]));
-            check(size > MMS_LIMIT && size < IMSG_LIMIT, "representative file size");
+            check(size > MMS_LIMIT && size < MM_LIMIT, "representative file size");
             WorkingMessage draft = new WorkingMessage(size, MMS_LIMIT);
             composer.iMessage = false;
-            check(WaveIMessageAttachments.attach(draft, composer, type, URI, true) == -2,
+            check(WaveMmAttachments.attach(draft, composer, type, URI, true) == -2,
                     "MMS still rejects large attachment, type " + type);
             check(!draft.getSlideshow().waveIMessageOnly, "MMS draft must not be marked");
             composer.iMessage = true;
             int mediaType = type;
             if (type == 2) {
                 FutureTask<Integer> video = new FutureTask<>(() ->
-                        WaveIMessageAttachments.attach(draft, composer, mediaType, URI, true));
-                Runnable work = WaveIMessageAttachments.wrapVideo(composer, draft, video);
+                        WaveMmAttachments.attach(draft, composer, mediaType, URI, true));
+                Runnable work = WaveMmAttachments.wrapVideo(composer, draft, video);
                 composer.iMessage = false; // disconnect after choosing the video, before the worker runs
                 new Thread(work).start();
                 check(video.get() == 0, "video uses the captured iMessage route");
             } else {
-                check(WaveIMessageAttachments.attach(draft, composer, type, URI, true) == 0,
+                check(WaveMmAttachments.attach(draft, composer, type, URI, true) == 0,
                         "iMessage accepts existing media, type " + type);
             }
             SendReq req = new SendReq();
-            WaveIMessageAttachments.write(draft.getSlideshow(), req);
-            check(WaveIMessageAttachments.isIMessageOnly(req), "draft persists iMessage-only route");
+            WaveMmAttachments.write(draft.getSlideshow(), req);
+            check(WaveMmAttachments.isIMessageOnly(req), "draft persists iMessage-only route");
             byte[] carrier = {1};
-            WaveIMessageAttachments.setCarrierMessageClass(req, carrier);
-            check(WaveIMessageAttachments.isIMessageOnly(req), "outbox preparation preserves the route");
-            composer.getContentResolver().messageClass = WaveIMessageAttachments.MESSAGE_CLASS;
+            WaveMmAttachments.setCarrierMessageClass(req, carrier);
+            check(WaveMmAttachments.isIMessageOnly(req), "outbox preparation preserves the route");
+            composer.getContentResolver().messageClass = WaveMmAttachments.MESSAGE_CLASS;
             WorkingMessage reopened = new WorkingMessage(size, MMS_LIMIT);
-            WaveIMessageAttachments.restore(composer, URI, reopened.getSlideshow());
+            WaveMmAttachments.restore(composer, URI, reopened.getSlideshow());
             check(reopened.getSlideshow().waveIMessageOnly, "retry restores iMessage-only route without host");
         }
         composer.iMessage = true;
-        WorkingMessage boundary = new WorkingMessage(IMSG_LIMIT, MMS_LIMIT);
-        check(WaveIMessageAttachments.attach(boundary, composer, 1, URI, true) == 0, "exact limit");
+        WorkingMessage boundary = new WorkingMessage(MM_LIMIT, MMS_LIMIT);
+        check(WaveMmAttachments.attach(boundary, composer, 1, URI, true) == 0, "exact limit");
         boundary.added = 1;
-        check(WaveIMessageAttachments.attach(boundary, composer, 3, URI, true)
-                == WaveIMessageAttachments.LIMIT_ERROR, "over cumulative iMessage budget");
-        check(!WaveIMessageAttachments.checkAttachmentSize(0, MMS_LIMIT + 1), "scope is reset after failure");
+        check(WaveMmAttachments.attach(boundary, composer, 3, URI, true)
+                == WaveMmAttachments.LIMIT_ERROR, "over cumulative iMessage budget");
+        check(!WaveMmAttachments.checkAttachmentSize(0, MMS_LIMIT + 1), "scope is reset after failure");
         composer.iMessage = false;
-        check(WaveIMessageAttachments.attach(new WorkingMessage(MMS_LIMIT - 1024, MMS_LIMIT),
+        check(WaveMmAttachments.attach(new WorkingMessage(MMS_LIMIT - 1024, MMS_LIMIT),
                 composer, 3, URI, true) == 0, "carrier-sized media still works");
         if (args.length != 0) streamFiles(args);
         System.out.println("attachment host tests passed (composer scopes, MMS limit, draft and retry intent"
@@ -118,7 +118,7 @@ public final class AttachmentHostTest {
                     client.upload(() -> Files.newInputStream(path), Files.size(path), null);
                 }
                 try {
-                    client.upload(() -> { throw new AssertionError("opened oversized source"); }, IMSG_LIMIT + 1, null);
+                    client.upload(() -> { throw new AssertionError("opened oversized source"); }, MM_LIMIT + 1, null);
                     throw new AssertionError("accepted oversized source");
                 } catch (java.io.IOException expected) {
                     check(expected.getMessage().startsWith("Invalid upload size"), "limit error");

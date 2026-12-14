@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -196,7 +196,7 @@ public final class ClientState {
         FileOutputStream fos = new FileOutputStream(tmp);
         try {
             BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(fos, StandardCharsets.UTF_8));
-            bw.write("# imsg-client state v1\n");
+            bw.write("# mm-client state v1\n");
             bw.write("tx_seq=" + txSeq + "\n");
             bw.write("last_rx_seq=" + lastRxSeq + "\n");
             bw.write("epoch=" + Long.toHexString(epoch) + "\n");

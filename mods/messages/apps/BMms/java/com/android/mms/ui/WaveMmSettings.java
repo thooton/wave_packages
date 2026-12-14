@@ -37,15 +37,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageHost;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmHost;
 import com.android.mms.wave.WaveLocalCore;
 import com.android.mms.wave.WaveRcsAcsClient;
 import com.android.mms.wave.WaveRcsCredSync;
 import com.android.mms.wave.WaveRcsProvisioner;
-import com.android.mms.wave.imsg.Body;
-import com.android.mms.wave.imsg.PushClient;
-import com.android.mms.wave.imsg.TlsHelper;
+import com.android.mms.wave.mm.Body;
+import com.android.mms.wave.mm.PushClient;
+import com.android.mms.wave.mm.TlsHelper;
 
 import java.util.WeakHashMap;
 
@@ -60,8 +60,8 @@ import java.util.WeakHashMap;
  *   - "wave_rcs_wizard": privacy-first background RCS setup wizard (temporary sandboxed GMS ->
  *     background provisioning -> uninstall GMS -> pure-HTTPS auto-renewal).
  */
-public final class WaveIMessageSettings {
-    private static final String TAG = "WaveIMsg";
+public final class WaveMmSettings {
+    private static final String TAG = "WaveMm";
     public static final String MSG_TYPE_SETTINGS = "wave_modern_messaging";
     public static final String MSG_TYPE_LEGACY = "wave_imessage";
     public static final String MSG_TYPE_WIZARD = "wave_imessage_wizard";
@@ -79,7 +79,7 @@ public final class WaveIMessageSettings {
         boolean handleBack();
     }
 
-    private WaveIMessageSettings() {}
+    private WaveMmSettings() {}
 
     /** Hooked in MessagingPreferenceActivity.loadPrefs — placed right at the top of Settings. */
     public static void addEntry(final PreferenceActivity a, PreferenceCategory advanced) {
@@ -89,7 +89,7 @@ public final class WaveIMessageSettings {
             Preference p = new Preference(a);
             p.setKey("wave_imessage_settings");
             p.setTitle(TITLE);
-            p.setSummary(WaveIMessageHost.get(a).formatModernMessagingSummary());
+            p.setSummary(WaveMmHost.get(a).formatModernMessagingSummary());
             p.setPersistent(false);
             p.setOrder(-100);
             p.setIntent(new Intent().setClassName(a.getPackageName(), HOST_ACTIVITY)
@@ -109,7 +109,7 @@ public final class WaveIMessageSettings {
         try {
             Preference p = a.findPreference("wave_imessage_settings");
             if (p != null) {
-                p.setSummary(WaveIMessageHost.get(a).formatModernMessagingSummary());
+                p.setSummary(WaveMmHost.get(a).formatModernMessagingSummary());
             }
         } catch (Throwable ignored) {
         }
@@ -124,7 +124,7 @@ public final class WaveIMessageSettings {
             return;
         }
         try {
-            WaveIMessageHost host = WaveIMessageHost.get(a);
+            WaveMmHost host = WaveMmHost.get(a);
             if (MSG_TYPE_WIZARD.equals(msgType)) {
                 WizardController wizard = new WizardController(a, host);
                 sBackHandlers.put(a, wizard);
@@ -155,9 +155,9 @@ public final class WaveIMessageSettings {
     // Unified "Modern messaging" Settings Screen (iMessage + RCS)
     // =========================================================================================
 
-    private static void buildModernMessagingScreen(final PreferenceActivity a, final WaveIMessageHost host) {
+    private static void buildModernMessagingScreen(final PreferenceActivity a, final WaveMmHost host) {
         a.setTitle(TITLE);
-        final WaveIMessageConfig cfg = host.config();
+        final WaveMmConfig cfg = host.config();
         PreferenceScreen screen = a.getPreferenceManager().createPreferenceScreen(a);
         a.setPreferenceScreen(screen);
 
@@ -174,11 +174,11 @@ public final class WaveIMessageSettings {
         final Preference imModePref = new Preference(a);
         imModePref.setPersistent(false);
         imModePref.setTitle("iMessage mode");
-        imModePref.setSummary(WaveIMessageConfig.modeLabel(imMode));
+        imModePref.setSummary(WaveMmConfig.modeLabel(imMode));
         imCat.addPreference(imModePref);
 
         final Preference directRelayPref;
-        if (imMode == WaveIMessageConfig.MODE_DIRECT) {
+        if (imMode == WaveMmConfig.MODE_DIRECT) {
             directRelayPref = new Preference(a);
             directRelayPref.setPersistent(false);
             directRelayPref.setTitle("Validation relay");
@@ -208,7 +208,7 @@ public final class WaveIMessageSettings {
         } else {
             handlesPref = null;
             renewalPref = null;
-            if (imMode == WaveIMessageConfig.MODE_SERVER && !serverPaired) {
+            if (imMode == WaveMmConfig.MODE_SERVER && !serverPaired) {
                 Preference pairIm = new Preference(a);
                 pairIm.setPersistent(false);
                 pairIm.setTitle("Pair bridge server");
@@ -232,7 +232,7 @@ public final class WaveIMessageSettings {
         final Preference rcsModePref = new Preference(a);
         rcsModePref.setPersistent(false);
         rcsModePref.setTitle("RCS mode");
-        rcsModePref.setSummary(WaveIMessageConfig.modeLabel(rcsMode));
+        rcsModePref.setSummary(WaveMmConfig.modeLabel(rcsMode));
         rcsCat.addPreference(rcsModePref);
 
         final Preference rcsStatusPref = new Preference(a);
@@ -252,12 +252,12 @@ public final class WaveIMessageSettings {
         rcsCat.addPreference(rcsActionPref);
 
         final Preference rcsPollPref;
-        if (rcsMode == WaveIMessageConfig.MODE_DIRECT) {
+        if (rcsMode == WaveMmConfig.MODE_DIRECT) {
             rcsPollPref = new Preference(a);
             rcsPollPref.setPersistent(false);
             rcsPollPref.setTitle("Sleep poll interval");
             int pollS = cfg.getRcsSleepPollSecs();
-            rcsPollPref.setSummary("Instant when awake \u00b7 every " + WaveIMessageHost.formatInterval(pollS) + " asleep");
+            rcsPollPref.setSummary("Instant when awake \u00b7 every " + WaveMmHost.formatInterval(pollS) + " asleep");
             rcsCat.addPreference(rcsPollPref);
         } else {
             rcsPollPref = null;
@@ -409,13 +409,13 @@ public final class WaveIMessageSettings {
                 showModePickerDialog(a, "iMessage mode", cfg.getIMessageMode(), new ModePickCallback() {
                     @Override
                     public void onPicked(int mode) {
-                        if (mode == WaveIMessageConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) {
+                        if (mode == WaveMmConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) {
                             Toast.makeText(a, "On-device core unavailable: " + WaveLocalCore.getLoadError(),
                                     Toast.LENGTH_LONG).show();
                             return;
                         }
                         cfg.setIMessageMode(mode);
-                        if (mode == WaveIMessageConfig.MODE_SERVER && !cfg.isServerPaired()) {
+                        if (mode == WaveMmConfig.MODE_SERVER && !cfg.isServerPaired()) {
                             launchSubScreen(a, MSG_TYPE_WIZARD, true);
                             return;
                         }
@@ -434,13 +434,13 @@ public final class WaveIMessageSettings {
                 showModePickerDialog(a, "RCS mode", cfg.getRcsMode(), new ModePickCallback() {
                     @Override
                     public void onPicked(int mode) {
-                        if (mode == WaveIMessageConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) {
+                        if (mode == WaveMmConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) {
                             Toast.makeText(a, "On-device core unavailable: " + WaveLocalCore.getLoadError(),
                                     Toast.LENGTH_LONG).show();
                             return;
                         }
                         cfg.setRcsMode(mode);
-                        if (mode == WaveIMessageConfig.MODE_SERVER && !cfg.isServerPaired()) {
+                        if (mode == WaveMmConfig.MODE_SERVER && !cfg.isServerPaired()) {
                             launchSubScreen(a, MSG_TYPE_WIZARD, true);
                             return;
                         }
@@ -603,7 +603,7 @@ public final class WaveIMessageSettings {
             @Override
             public boolean onPreferenceChange(Preference p, Object val) {
                 cfg.setIMessageSendEnabled(Boolean.TRUE.equals(val));
-                WaveIMessageUi.refreshActiveComposeHint();
+                WaveMmUi.refreshActiveComposeHint();
                 main.post(update);
                 return true;
             }
@@ -613,7 +613,7 @@ public final class WaveIMessageSettings {
             @Override
             public boolean onPreferenceChange(Preference p, Object val) {
                 cfg.setRcsSendEnabled(Boolean.TRUE.equals(val));
-                WaveIMessageUi.refreshActiveComposeHint();
+                WaveMmUi.refreshActiveComposeHint();
                 main.post(update);
                 return true;
             }
@@ -720,7 +720,7 @@ public final class WaveIMessageSettings {
                 .show();
     }
 
-    private static void showRcsPollDialog(final Activity a, final WaveIMessageHost host, final Runnable onDone) {
+    private static void showRcsPollDialog(final Activity a, final WaveMmHost host, final Runnable onDone) {
         final int[] values = new int[]{60, 120, 300, 600};
         final CharSequence[] labels = new CharSequence[]{
                 "1 minute (fastest wakeups)",
@@ -751,8 +751,8 @@ public final class WaveIMessageSettings {
                 .show();
     }
 
-    private static void showDirectRelayDialog(final Activity a, final WaveIMessageHost host, final Runnable onDone) {
-        final WaveIMessageConfig cfg = host.config();
+    private static void showDirectRelayDialog(final Activity a, final WaveMmHost host, final Runnable onDone) {
+        final WaveMmConfig cfg = host.config();
         float den = a.getResources().getDisplayMetrics().density;
         int pad = Math.round(14 * den);
         LinearLayout box = new LinearLayout(a);
@@ -793,7 +793,7 @@ public final class WaveIMessageSettings {
                 .show();
     }
 
-    private static void showBootstrapUrlDialog(final Activity a, final WaveIMessageConfig cfg, final Runnable onDone) {
+    private static void showBootstrapUrlDialog(final Activity a, final WaveMmConfig cfg, final Runnable onDone) {
         float den = a.getResources().getDisplayMetrics().density;
         int pad = Math.round(14 * den);
         LinearLayout box = new LinearLayout(a);
@@ -833,7 +833,7 @@ public final class WaveIMessageSettings {
         if (finishCurrent) a.finish();
     }
 
-    private static void showRcsDetailsDialog(final PreferenceActivity a, final WaveIMessageHost host,
+    private static void showRcsDetailsDialog(final PreferenceActivity a, final WaveMmHost host,
                                              final Runnable onUpdated) {
         float den = a.getResources().getDisplayMetrics().density;
         int padH = Math.round(16 * den);
@@ -868,8 +868,8 @@ public final class WaveIMessageSettings {
                 .show();
     }
 
-    private static void showConnectionDetailsDialog(final Activity a, final WaveIMessageHost host) {
-        WaveIMessageConfig cfg = host.config();
+    private static void showConnectionDetailsDialog(final Activity a, final WaveMmHost host) {
+        WaveMmConfig cfg = host.config();
         float den = a.getResources().getDisplayMetrics().density;
         int padH = Math.round(16 * den);
 
@@ -1237,7 +1237,7 @@ public final class WaveIMessageSettings {
         private static final int ROW_DONE = 2;
         private static final int ROW_STOPPED = 3;
 
-        private final WaveIMessageHost host;
+        private final WaveMmHost host;
         private int step = 1; // 1=privacy notice, 2=provisioning, 3=done/error
         private WaveRcsProvisioner activeProvisioner;
         private boolean busy = false;
@@ -1245,7 +1245,7 @@ public final class WaveIMessageSettings {
         private boolean cleaningUp = false;
         private final int[] rows = new int[STEP_LABELS.length];
 
-        RcsWizardController(PreferenceActivity activity, WaveIMessageHost host) {
+        RcsWizardController(PreferenceActivity activity, WaveMmHost host) {
             super(activity);
             this.host = host;
         }
@@ -1471,7 +1471,7 @@ public final class WaveIMessageSettings {
                 addHeading(col, "RCS is ready", 10);
                 if (!TextUtils.isEmpty(r.msisdn)) addParagraph(col, r.msisdn, TEXT_PRIMARY, 12);
 
-                WaveIMessageConfig cfg = host.config();
+                WaveMmConfig cfg = host.config();
                 boolean needsPairing = !cfg.isRcsDirect() && !cfg.isServerPaired();
                 String connection;
                 if (cfg.isRcsDirect()) {
@@ -1680,8 +1680,8 @@ public final class WaveIMessageSettings {
     // =========================================================================================
 
     private static final class WizardController extends BaseWizardUi implements BackHandler {
-        private final WaveIMessageHost host;
-        private final WaveIMessageConfig cfg;
+        private final WaveMmHost host;
+        private final WaveMmConfig cfg;
 
         private int step = 1; // 1=pair form, 2=setup progress
         private boolean busy = false;
@@ -1690,7 +1690,7 @@ public final class WaveIMessageSettings {
         private String errorText;
         private String shownKey;
 
-        WizardController(PreferenceActivity activity, WaveIMessageHost host) {
+        WizardController(PreferenceActivity activity, WaveMmHost host) {
             super(activity);
             this.host = host;
             this.cfg = host.config();
@@ -1713,10 +1713,10 @@ public final class WaveIMessageSettings {
         private void showPairForm() {
             step = 1;
             LinearLayout root = createPageLayout("Step 1 of 2", "Pair with your server");
-            addBody(root, "Run imsg-server pair on your server, then enter the code below.");
+            addBody(root, "Run mm-server pair on your server, then enter the code below.");
 
             addFieldLabel(root, "Server");
-            final EditText serverField = addEditField(root, "imsg.example.com", inputServer,
+            final EditText serverField = addEditField(root, "mm.example.com", inputServer,
                     InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
             addFieldLabel(root, "Pairing code");
             final EditText codeField = addEditField(root, "6-digit code", inputCode,
@@ -1729,14 +1729,14 @@ public final class WaveIMessageSettings {
                 public void onClick(View v) {
                     inputServer = serverField.getText().toString().trim();
                     inputCode = codeField.getText().toString().trim();
-                    WaveIMessageConfig.ServerAddress addr = WaveIMessageConfig.parseServerInput(inputServer);
+                    WaveMmConfig.ServerAddress addr = WaveMmConfig.parseServerInput(inputServer);
                     if (addr == null) {
-                        errorText = "Enter the server name, e.g. imsg.example.com";
+                        errorText = "Enter the server name, e.g. mm.example.com";
                         showPairForm();
                         return;
                     }
                     if (TlsHelper.digitsOnly(inputCode).length() < 6) {
-                        errorText = "Enter the code shown by imsg-server pair";
+                        errorText = "Enter the code shown by mm-server pair";
                         showPairForm();
                         return;
                     }
@@ -1788,7 +1788,7 @@ public final class WaveIMessageSettings {
                         }
                     });
                 }
-            }, "wave-imsg-pair").start();
+            }, "wave-mm-pair").start();
         }
 
         // --- Step 2: phone-number setup, driven by the server ---

@@ -8,9 +8,9 @@ import android.os.Looper;
 import android.text.TextUtils;
 import android.util.Log;
 
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.WaveIMessageHost;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.WaveMmHost;
 
 import java.util.List;
 
@@ -21,15 +21,15 @@ import java.util.List;
  * {@link #unsend} send it and, once the server confirms, show it on the phone the way an edit or
  * unsend from the other side is shown (edit history kept, "Unsent" note under the message).
  */
-public final class WaveIMessageEdit {
-    private static final String TAG = "WaveIMsg";
+public final class WaveMmEdit {
+    private static final String TAG = "WaveMm";
 
     public static final long EDIT_WINDOW_MS = 15L * 60L * 1000L;
     public static final long UNSEND_WINDOW_MS = 2L * 60L * 1000L;
     public static final int MAX_EDITS = 5;
     private static final long SEND_TIMEOUT_MS = 30_000L;
 
-    private WaveIMessageEdit() {}
+    private WaveMmEdit() {}
 
     /** What may be done with a message row now. */
     public static final class Eligibility {
@@ -61,16 +61,16 @@ public final class WaveIMessageEdit {
 
     /** Cheap enough for a menu: two indexed lookups. Call off the main thread if you can. */
     public static Eligibility check(Context c, Uri uri) {
-        WaveIMessageDb db = WaveIMessageDb.get(c);
-        WaveIMessageDb.Msg m = db.byUri(uri);
-        if (m == null || !WaveIMessageDb.ME.equals(m.sender) || TextUtils.isEmpty(m.appleId)) return NOT_OURS;
-        WaveIMessageDb.Info info = db.infoForUri(uri);
+        WaveMmDb db = WaveMmDb.get(c);
+        WaveMmDb.Msg m = db.byUri(uri);
+        if (m == null || !WaveMmDb.ME.equals(m.sender) || TextUtils.isEmpty(m.appleId)) return NOT_OURS;
+        WaveMmDb.Info info = db.infoForUri(uri);
         if (info != null && info.unsent()) {
             return new Eligibility(false, false, 0L, 0L, 0, m.text, "This message was unsent");
         }
         long sent = db.timeOf(m.appleId);
         long age = sent > 0L ? System.currentTimeMillis() - sent : Long.MAX_VALUE;
-        List<WaveIMessageDb.Version> history = db.editHistory(m.appleId);
+        List<WaveMmDb.Version> history = db.editHistory(m.appleId);
         int edits = history.isEmpty() ? 0 : history.size() - 1;
         int editsLeft = Math.max(0, MAX_EDITS - edits);
         long editLeft = Math.max(0L, EDIT_WINDOW_MS - age);
@@ -104,13 +104,13 @@ public final class WaveIMessageEdit {
                 if (newText.equals(e.currentText)) return null; // nothing changed
                 Target t = target(c, uri);
                 if (t == null) return NOT_OURS.reason;
-                WaveIMessageHost host = WaveIMessageHost.sending();
+                WaveMmHost host = WaveMmHost.sending();
                 if (host == null) return "iMessage isn't connected";
                 String id = host.sendEdit(t.msg.targets, t.guid, t.msg.appleId, t.textPart, newText);
                 Log.i(TAG, "edit of " + t.msg.appleId + " (" + uri + ") -> " + id);
-                WaveIMessageHost.SendOutcome r = host.awaitSendResult(id, SEND_TIMEOUT_MS);
+                WaveMmHost.SendOutcome r = host.awaitSendResult(id, SEND_TIMEOUT_MS);
                 if (!r.ok) return "Couldn't edit: " + r.error;
-                WaveIMessageStore.applyEdit(c, t.msg.appleId, newText, System.currentTimeMillis());
+                WaveMmStore.applyEdit(c, t.msg.appleId, newText, System.currentTimeMillis());
                 return null;
             }
         });
@@ -126,13 +126,13 @@ public final class WaveIMessageEdit {
                 if (!e.canUnsend) return e.reason != null ? e.reason : "Too late: unsend within 2 minutes";
                 Target t = target(c, uri);
                 if (t == null) return NOT_OURS.reason;
-                WaveIMessageHost host = WaveIMessageHost.sending();
+                WaveMmHost host = WaveMmHost.sending();
                 if (host == null) return "iMessage isn't connected";
                 String id = host.sendUnsend(t.msg.targets, t.guid, t.msg.appleId, t.parts);
                 Log.i(TAG, "unsend of " + t.msg.appleId + " (" + uri + ", " + t.parts + " parts) -> " + id);
-                WaveIMessageHost.SendOutcome r = host.awaitSendResult(id, SEND_TIMEOUT_MS);
+                WaveMmHost.SendOutcome r = host.awaitSendResult(id, SEND_TIMEOUT_MS);
                 if (!r.ok) return "Couldn't unsend: " + r.error;
-                WaveIMessageStore.applyUnsend(c, t.msg.appleId);
+                WaveMmStore.applyUnsend(c, t.msg.appleId);
                 return null;
             }
         });
@@ -140,7 +140,7 @@ public final class WaveIMessageEdit {
 
     /** Who to send to and which part is which. */
     private static final class Target {
-        WaveIMessageDb.Msg msg;
+        WaveMmDb.Msg msg;
         String guid;
         /** Index of the text part: attachments come first. */
         int textPart;
@@ -149,12 +149,12 @@ public final class WaveIMessageEdit {
     }
 
     private static Target target(Context c, Uri uri) {
-        WaveIMessageDb.Msg m = WaveIMessageDb.get(c).byUri(uri);
-        if (m == null || !WaveIMessageDb.ME.equals(m.sender) || m.targets.isEmpty()) return null;
+        WaveMmDb.Msg m = WaveMmDb.get(c).byUri(uri);
+        if (m == null || !WaveMmDb.ME.equals(m.sender) || m.targets.isEmpty()) return null;
         Target t = new Target();
         t.msg = m;
         t.guid = !TextUtils.isEmpty(m.guid) ? m.guid
-                : WaveIMessageHost.get(c).config().getSenderGuid(WaveIMessageConfig.conversationKeyForTargets(m.targets));
+                : WaveMmHost.get(c).config().getSenderGuid(WaveMmConfig.conversationKeyForTargets(m.targets));
         int media = mediaParts(c, m.uri);
         t.textPart = media;
         t.parts = media + (TextUtils.isEmpty(m.text) ? 0 : 1);
@@ -180,7 +180,7 @@ public final class WaveIMessageEdit {
     }
 
     /**
-     * Test hook, off unless {@code persist.wave.imsg.debug} is 1 (only shell/root can set it), and
+     * Test hook, off unless {@code persist.wave.mm.debug} is 1 (only shell/root can set it), and
      * only broadcasts holding DUMP (shell) reach it:
      *   adb shell am broadcast -a com.android.mms.wave.DEBUG_EDIT --es uri content://sms/N --es text "new"
      *   adb shell am broadcast -a com.android.mms.wave.DEBUG_UNSEND --es uri content://sms/N
@@ -190,7 +190,7 @@ public final class WaveIMessageEdit {
         String on = null;
         try {
             on = (String) Class.forName("android.os.SystemProperties").getMethod("get", String.class)
-                    .invoke(null, "persist.wave.imsg.debug");
+                    .invoke(null, "persist.wave.mm.debug");
         } catch (Throwable ignored) {
         }
         if (!"1".equals(on)) return;
@@ -251,6 +251,6 @@ public final class WaveIMessageEdit {
                     });
                 }
             }
-        }, "wave-imsg-edit").start();
+        }, "wave-mm-edit").start();
     }
 }

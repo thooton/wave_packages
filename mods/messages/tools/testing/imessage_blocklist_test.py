@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "apps/BMms/java/com/android/mms/transaction/WaveIMessageBlocklist.java"
+SOURCE = ROOT / "apps/BMms/java/com/android/mms/transaction/WaveMmBlocklist.java"
 
 STUBS = {
     "android/content/Context.java": """
@@ -48,32 +48,32 @@ public class BlocklistTest {
     public static void main(String[] args) {
         String number = "+12025550123";
         String sender = " TEL:" + number + " ";
-        check(!WaveIMessageBlocklist.isBlocked(CONTEXT, sender), "unblocked sender");
+        check(!WaveMmBlocklist.isBlocked(CONTEXT, sender), "unblocked sender");
         BlockedNumberContract.blocked.add(number);
-        check(WaveIMessageBlocklist.isBlocked(CONTEXT, sender), "newly blocked tel handle");
-        check(WaveIMessageBlocklist.isBlocked(CONTEXT, number), "bare phone handle");
-        check(!WaveIMessageBlocklist.isBlocked(CONTEXT, "tel:+12025550124"), "other sender allowed");
+        check(WaveMmBlocklist.isBlocked(CONTEXT, sender), "newly blocked tel handle");
+        check(WaveMmBlocklist.isBlocked(CONTEXT, number), "bare phone handle");
+        check(!WaveMmBlocklist.isBlocked(CONTEXT, "tel:+12025550124"), "other sender allowed");
 
         String formatted = "(202) 555-0123";
         BlockedNumberContract.blocked.add(formatted);
-        check(WaveIMessageBlocklist.isBlocked(CONTEXT, "tel:" + formatted), "original formatting");
+        check(WaveMmBlocklist.isBlocked(CONTEXT, "tel:" + formatted), "original formatting");
         check(formatted.equals(BlockedNumberContract.checked), "Android handles canonical matching");
 
         for (String other : new String[]{null, "", "tel:", "mailto:" + number,
                 "mailto:12025550123@example.test", "12025550123@example.test"}) {
             BlockedNumberContract.checked = null;
-            check(!WaveIMessageBlocklist.isBlocked(CONTEXT, other), "not a phone number: " + other);
+            check(!WaveMmBlocklist.isBlocked(CONTEXT, other), "not a phone number: " + other);
             check(BlockedNumberContract.checked == null, "not queried: " + other);
         }
 
         for (RuntimeException failure : new RuntimeException[]{new SecurityException(),
                 new IllegalArgumentException()}) {
             BlockedNumberContract.failure = failure;
-            check(!WaveIMessageBlocklist.isBlocked(CONTEXT, sender), "fallback for unavailable provider");
+            check(!WaveMmBlocklist.isBlocked(CONTEXT, sender), "fallback for unavailable provider");
         }
         BlockedNumberContract.failure = null;
         BlockedNumberContract.blocked.remove(number);
-        check(!WaveIMessageBlocklist.isBlocked(CONTEXT, sender), "unblocking applies without restart");
+        check(!WaveMmBlocklist.isBlocked(CONTEXT, sender), "unblocking applies without restart");
         System.out.println("PASS: iMessage checks Android blocked numbers without caching results");
     }
 }

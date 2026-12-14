@@ -33,7 +33,7 @@ import java.util.UUID;
  * - After initial one-time bootstrap, ongoing credential renewals run purely over HTTPS
  *   against the carrier's Jibe ACS endpoint with zero Google Play Services installed.
  * - Only minimal scrubbed Tachygram transport fields (msisdn, tachyonUrl, mTachyonAuthToken,
- *   ftUrl, kdsUrl, timestamps) are ever sent to imsg-server.
+ *   ftUrl, kdsUrl, timestamps) are ever sent to mm-server.
  */
 public final class WaveRcsAcsClient {
     private static final String TAG = "WaveRcsAcs";
@@ -129,7 +129,7 @@ public final class WaveRcsAcsClient {
 
     /**
      * Imports initial credentials extracted from a one-time bootstrap provisioning config JSON.
-     * Saves the rotating ACS token locally and returns scrubbed transport JSON for imsg-server.
+     * Saves the rotating ACS token locally and returns scrubbed transport JSON for mm-server.
      */
     public static String saveFromBootstrapJson(Context ctx, String rawConfigJson, String acsUrlHint)
             throws Exception {
@@ -227,7 +227,7 @@ public final class WaveRcsAcsClient {
      * Re-provisions RCS purely over HTTPS using the locally persisted rotating ACS token.
      * Requires zero Google Play Services and zero Google Messages.
      *
-     * @return scrubbed JSON suitable for sending to imsg-server via BODY_RCS_CREDS
+     * @return scrubbed JSON suitable for sending to mm-server via BODY_RCS_CREDS
      */
     public static String refreshViaHttps(Context ctx) throws Exception {
         SharedPreferences sp = prefs(ctx);
@@ -363,7 +363,7 @@ public final class WaveRcsAcsClient {
     }
 
     /**
-     * Builds the minimal scrubbed JSON for imsg-server (ZERO SIM/IMEI/IMSI/acs_token fields).
+     * Builds the minimal scrubbed JSON for mm-server (ZERO SIM/IMEI/IMSI/acs_token fields).
      */
     public static String buildScrubbedJsonForServer(Context ctx) {
         SharedPreferences sp = prefs(ctx);

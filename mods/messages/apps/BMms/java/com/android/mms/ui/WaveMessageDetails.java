@@ -5,7 +5,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.util.Log;
 
-import com.android.mms.wave.WaveIMessageDb;
+import com.android.mms.wave.WaveMmDb;
 
 /**
  * Adds the service that carried a message to the Message details text, as a "Service:" line right
@@ -41,7 +41,7 @@ public final class WaveMessageDetails {
         long id = getLong(cursor, "_id", 1);
         if (id <= 0) return null;
         Uri row = Uri.parse("content://" + (mms ? "mms" : "sms") + "/" + id);
-        WaveIMessageDb.Msg m = WaveIMessageDb.get(ctx).byUri(row);
+        WaveMmDb.Msg m = WaveMmDb.get(ctx).byUri(row);
         if (m != null) return isRcsId(m.appleId) || isRcsId(m.guid) ? "RCS" : "iMessage";
         int box = (int) getLong(cursor, mms ? "msg_box" : "type", -1);
         if (box == BOX_INBOX || box == BOX_SENT) return mms ? "MMS" : "SMS";

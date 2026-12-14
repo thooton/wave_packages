@@ -26,7 +26,7 @@ import java.util.Locale;
  *   <li>{@code media}: MMS part to the server's attachment id, for saving the full-size file.</li>
  * </ul>
  */
-public final class WaveIMessageDb extends SQLiteOpenHelper {
+public final class WaveMmDb extends SQLiteOpenHelper {
     private static final String NAME = "wave_imessage.db";
     /**
      * 2: msgs.flags, msgs.reply_to (what the UI needs to render edits, unsends, notices, replies)
@@ -47,14 +47,14 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
     /** Sender value for the user's own tapbacks. */
     public static final String ME = "me";
 
-    private static WaveIMessageDb sInstance;
+    private static WaveMmDb sInstance;
 
-    public static synchronized WaveIMessageDb get(Context c) {
-        if (sInstance == null) sInstance = new WaveIMessageDb(c.getApplicationContext());
+    public static synchronized WaveMmDb get(Context c) {
+        if (sInstance == null) sInstance = new WaveMmDb(c.getApplicationContext());
         return sInstance;
     }
 
-    private WaveIMessageDb(Context c) {
+    private WaveMmDb(Context c) {
         super(c, NAME, null, VERSION);
         setWriteAheadLoggingEnabled(true);
     }
@@ -410,12 +410,12 @@ public final class WaveIMessageDb extends SQLiteOpenHelper {
             @Override
             public void run() {
                 try {
-                    WaveIMessageDb db = get(app);
+                    WaveMmDb db = get(app);
                     db.ensureInfoKeys();
                     com.android.mms.ui.WaveTapbacks.warmCache(app);
                 } catch (Throwable ignored) {}
             }
-        }, "wave-imsg-warm");
+        }, "wave-mm-warm");
         t.setDaemon(true);
         t.setPriority(Thread.NORM_PRIORITY);
         t.start();

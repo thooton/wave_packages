@@ -1210,7 +1210,7 @@
     move-result-object v7
 
     # FEAT(imessage): Apple's phone-number registration reply goes to the server, not the inbox
-    invoke-static {p0, v7}, Lcom/android/mms/wave/WaveIMessageHost;->onIncomingSms(Landroid/content/Context;[Landroid/telephony/SmsMessage;)Z
+    invoke-static {p0, v7}, Lcom/android/mms/wave/WaveMmHost;->onIncomingSms(Landroid/content/Context;[Landroid/telephony/SmsMessage;)Z
 
     move-result v0
 
@@ -1695,7 +1695,7 @@
     invoke-static {p0, v0, v8, p2}, Landroid/provider/Telephony$Sms;->moveMessageToFolder(Landroid/content/Context;Landroid/net/Uri;II)Z
 
     # FEAT(imessage): no cellular service: drain queued SMS to iMessage contacts over Wi-Fi
-    invoke-static {p0}, Lcom/android/mms/transaction/WaveIMessageSend;->drainQueuedAsync(Landroid/content/Context;)V
+    invoke-static {p0}, Lcom/android/mms/transaction/WaveMmSend;->drainQueuedAsync(Landroid/content/Context;)V
 
     .line 561
     iget-object v0, p0, Lcom/android/mms/transaction/SmsReceiverService;->mToastHandler:Landroid/os/Handler;

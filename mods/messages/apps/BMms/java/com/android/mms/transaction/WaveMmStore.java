@@ -10,11 +10,11 @@ import android.telephony.PhoneNumberUtils;
 import android.text.TextUtils;
 import android.util.Log;
 
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.WaveIMessageHost;
-import com.android.mms.wave.imsg.Body;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.WaveMmHost;
+import com.android.mms.wave.mm.Body;
+import com.android.mms.wave.mm.MediaClient;
 import com.google.android.mms.pdu.EncodedStringValue;
 import com.google.android.mms.pdu.PduBody;
 import com.google.android.mms.pdu.PduPart;
@@ -40,10 +40,10 @@ import java.util.Set;
  *
  * Text-only 1:1 messages become SMS rows; anything with media, and every group message, becomes
  * an MMS whose parts hold the server's screen-size previews. Tapbacks, edits, unsends and group
- * changes are applied to the stored rows (see {@link WaveIMessageDb}).
+ * changes are applied to the stored rows (see {@link WaveMmDb}).
  */
-public final class WaveIMessageStore {
-    private static final String TAG = "WaveIMsg";
+public final class WaveMmStore {
+    private static final String TAG = "WaveMm";
     /** Keep retrying a failed attachment download this long before storing a placeholder. */
     private static final long MEDIA_RETRY_WINDOW_MS = 6L * 3600L * 1000L;
     private static final String EDITED = " (edited)";
@@ -52,11 +52,11 @@ public final class WaveIMessageStore {
     /**
      * Last line of an unsent message's stored body: the message itself stays (text, media,
      * tapbacks), like the user asked, and this marks it until the UI draws its own small label
-     * from WaveIMessageDb.FLAG_UNSENT (WaveIMessageDb.Info.text never contains it).
+     * from WaveMmDb.FLAG_UNSENT (WaveMmDb.Info.text never contains it).
      */
     public static final String UNSENT_NOTE = "Unsent";
 
-    private WaveIMessageStore() {}
+    private WaveMmStore() {}
 
     /** The body can't be stored yet (attachment download failed); keep it queued. */
     public static final class RetryLater extends Exception {
@@ -85,8 +85,8 @@ public final class WaveIMessageStore {
         final Set<String> addrs = new LinkedHashSet<String>();
     }
 
-    static void handle(Context c, WaveIMessageHost host, Body body, long ageMs) throws Exception {
-        WaveIMessageConfig cfg = host.config();
+    static void handle(Context c, WaveMmHost host, Body body, long ageMs) throws Exception {
+        WaveMmConfig cfg = host.config();
         switch (body.kind) {
             case Body.KIND_INCOMING_MESSAGE:
                 storeIncoming(c, host, cfg, body, ageMs);
@@ -111,7 +111,7 @@ public final class WaveIMessageStore {
     // -----------------------------------------------------------------------------------------
     // Messages
 
-    private static void storeIncoming(Context c, WaveIMessageHost host, WaveIMessageConfig cfg, Body body,
+    private static void storeIncoming(Context c, WaveMmHost host, WaveMmConfig cfg, Body body,
                                       long ageMs) throws Exception {
         if (cfg.isAppleMsgIdSeen(body.appleMsgId)) {
             Log.d(TAG, "Skipping duplicate/already-sent iMessage " + body.appleMsgId);
@@ -119,8 +119,8 @@ public final class WaveIMessageStore {
         }
         List<String> myHandles = cfg.getHandles();
         String senderRaw = body.sender != null ? body.sender : "";
-        boolean selfSent = WaveIMessageConfig.isOwnHandle(senderRaw, myHandles);
-        String via = WaveIMessageConfig.isRcsId(body.senderGuid) ? body.senderGuid : body.appleMsgId;
+        boolean selfSent = WaveMmConfig.isOwnHandle(senderRaw, myHandles);
+        String via = WaveMmConfig.isRcsId(body.senderGuid) ? body.senderGuid : body.appleMsgId;
         Conv conv = conversation(c, cfg, senderRaw, body.participants, selfSent, via);
         if (conv.addrs.isEmpty()) {
             Log.w(TAG, "Ignoring incoming iMessage with no usable address: " + body.appleMsgId);
@@ -129,10 +129,10 @@ public final class WaveIMessageStore {
 
         // Persist sender_guid for replies in this conversation.
         if (!TextUtils.isEmpty(body.senderGuid) && !conv.targets.isEmpty()) {
-            cfg.setSenderGuid(WaveIMessageConfig.conversationKeyForTargets(conv.targets), body.senderGuid);
+            cfg.setSenderGuid(WaveMmConfig.conversationKeyForTargets(conv.targets), body.senderGuid);
         }
 
-        WaveIMessageDb db = WaveIMessageDb.get(c);
+        WaveMmDb db = WaveMmDb.get(c);
         String text = body.text != null ? body.text : "";
         String shown = withReplyQuote(db, body.replyTo, text);
 
@@ -151,10 +151,10 @@ public final class WaveIMessageStore {
         if (media.isEmpty() && conv.addrs.size() == 1) {
             uri = storeOneToOneSms(c, conv.addrs.iterator().next(), shown, body.timestampMs, selfSent, true);
         } else {
-            String fromAddr = WaveIMessageConfig.stripHandlePrefix(senderRaw);
+            String fromAddr = WaveMmConfig.stripHandlePrefix(senderRaw);
             uri = storeMms(c, fromAddr, selfAddr(cfg), conv.addrs, shown, body.appleMsgId, selfSent, media, true);
         }
-        db.recordMessage(body.appleMsgId, uri, text, selfSent ? WaveIMessageDb.ME : senderRaw, conv.targets,
+        db.recordMessage(body.appleMsgId, uri, text, selfSent ? WaveMmDb.ME : senderRaw, conv.targets,
                 body.senderGuid);
         // Files (PDFs, zips, ...) aren't stored on the phone: "Download file" fetches the original.
         for (Body.InAttachment a : body.attachments) {
@@ -167,7 +167,7 @@ public final class WaveIMessageStore {
     }
 
     /** Downloads the previews of {@code body}'s attachments; failures become text in {@code missing}. */
-    private static void fetchMedia(Context c, WaveIMessageHost host, Body body, long ageMs, List<Media> out,
+    private static void fetchMedia(Context c, WaveMmHost host, Body body, long ageMs, List<Media> out,
                                    StringBuilder missing) throws RetryLater {
         MediaClient mc = host.mediaClient();
         if (mc == null) {
@@ -185,7 +185,7 @@ public final class WaveIMessageStore {
 
     private static void fetchMedia(Context c, MediaClient mc, Body body, long ageMs, List<Media> out,
                                    StringBuilder missing) throws RetryLater {
-        File dir = new File(c.getCacheDir(), "imsg-media");
+        File dir = com.android.mms.wave.WaveMmFiles.get(c.getCacheDir(), "mm-media", "imsg-media");
         dir.mkdirs();
         for (Body.InAttachment a : body.attachments) {
             if (a.kind == Body.ATTACH_FILE) {
@@ -237,7 +237,7 @@ public final class WaveIMessageStore {
 
     /** Drops the cached previews of {@code body} once it is stored. */
     private static void deleteFetched(Context c, Body body) {
-        File dir = new File(c.getCacheDir(), "imsg-media");
+        File dir = com.android.mms.wave.WaveMmFiles.get(c.getCacheDir(), "mm-media", "imsg-media");
         for (Body.InAttachment a : body.attachments) {
             if (a.mediaId == null) continue;
             new File(dir, safeName(a.mediaId)).delete();
@@ -267,9 +267,9 @@ public final class WaveIMessageStore {
         return String.format(java.util.Locale.ROOT, "%.1f GB", n / 1e9);
     }
 
-    private static String withReplyQuote(WaveIMessageDb db, String replyTo, String text) {
+    private static String withReplyQuote(WaveMmDb db, String replyTo, String text) {
         if (TextUtils.isEmpty(replyTo)) return text;
-        WaveIMessageDb.Msg orig = db.byAppleId(replyTo);
+        WaveMmDb.Msg orig = db.byAppleId(replyTo);
         if (orig == null || TextUtils.isEmpty(orig.text)) return text;
         return "\u21A9 \u201C" + snippet(orig.text, 40) + "\u201D\n" + text;
     }
@@ -279,7 +279,7 @@ public final class WaveIMessageStore {
         return one.length() <= max ? one : one.substring(0, max - 1).trim() + "\u2026";
     }
 
-    private static Conv conversation(Context c, WaveIMessageConfig cfg, String senderRaw, List<String> participants,
+    private static Conv conversation(Context c, WaveMmConfig cfg, String senderRaw, List<String> participants,
                                      boolean selfSent, String via) {
         List<String> myHandles = cfg.getHandles();
         Conv conv = new Conv();
@@ -291,19 +291,19 @@ public final class WaveIMessageStore {
         }
         if (conv.addrs.isEmpty()) {
             // Edge case: message to self or missing participants; fall back to sender.
-            String stripped = WaveIMessageConfig.stripHandlePrefix(senderRaw);
+            String stripped = WaveMmConfig.stripHandlePrefix(senderRaw);
             if (!TextUtils.isEmpty(stripped)) conv.addrs.add(stripped);
         }
         return conv;
     }
 
-    private static String selfAddr(WaveIMessageConfig cfg) {
-        return cfg.getPreferredHandle() != null ? WaveIMessageConfig.stripHandlePrefix(cfg.getPreferredHandle()) : null;
+    private static String selfAddr(WaveMmConfig cfg) {
+        return cfg.getPreferredHandle() != null ? WaveMmConfig.stripHandlePrefix(cfg.getPreferredHandle()) : null;
     }
 
     private static void addParticipant(
             Context c,
-            WaveIMessageConfig cfg,
+            WaveMmConfig cfg,
             String handle,
             List<String> myHandles,
             List<String> outTargets,
@@ -311,9 +311,9 @@ public final class WaveIMessageStore {
             String via
     ) {
         if (TextUtils.isEmpty(handle)) return;
-        if (WaveIMessageConfig.isOwnHandle(handle, myHandles)) return;
+        if (WaveMmConfig.isOwnHandle(handle, myHandles)) return;
 
-        String target = WaveIMessageConfig.toIMessageTarget(c, handle);
+        String target = WaveMmConfig.toIMessageTarget(c, handle);
         if (target != null) {
             // An RCS message says the contact is on RCS; anything else, on iMessage.
             cfg.markReachable(target, via);
@@ -321,7 +321,7 @@ public final class WaveIMessageStore {
                 outTargets.add(target);
             }
         }
-        String addr = WaveIMessageConfig.stripHandlePrefix(handle);
+        String addr = WaveMmConfig.stripHandlePrefix(handle);
         if (TextUtils.isEmpty(addr)) return;
         for (String existing : outAddrs) {
             if (sameAddress(existing, addr)) return;
@@ -456,7 +456,7 @@ public final class WaveIMessageStore {
 
     /** Remembers which server attachment each stored part came from (for "Save attachment"). */
     private static void recordMediaParts(Context c, Uri msgUri, List<Media> media, List<String> locations) {
-        WaveIMessageDb db = WaveIMessageDb.get(c);
+        WaveMmDb db = WaveMmDb.get(c);
         Cursor cur = c.getContentResolver().query(Uri.parse(msgUri + "/part"), new String[]{"_id", "cl"},
                 null, null, null);
         if (cur == null) return;
@@ -496,24 +496,24 @@ public final class WaveIMessageStore {
     // -----------------------------------------------------------------------------------------
     // Tapbacks, edits, unsends
 
-    private static void applyReaction(Context c, WaveIMessageConfig cfg, Body body) {
-        WaveIMessageDb db = WaveIMessageDb.get(c);
-        boolean mine = WaveIMessageConfig.isOwnHandle(body.sender, cfg.getHandles());
-        String who = mine ? WaveIMessageDb.ME : normalizedSender(c, body.sender);
+    private static void applyReaction(Context c, WaveMmConfig cfg, Body body) {
+        WaveMmDb db = WaveMmDb.get(c);
+        boolean mine = WaveMmConfig.isOwnHandle(body.sender, cfg.getHandles());
+        String who = mine ? WaveMmDb.ME : normalizedSender(c, body.sender);
         db.setReaction(body.targetId, who, body.reaction, body.emoji, body.enable);
-        WaveIMessageDb.Msg m = db.byAppleId(body.targetId);
+        WaveMmDb.Msg m = db.byAppleId(body.targetId);
         Log.i(TAG, "tapback " + body.reaction + (body.enable ? " from " : " removed by ") + who + " on "
                 + body.targetId + (m == null ? " (message not on this phone)" : " " + m.uri));
         if (m != null) {
             refresh(c);
-            if (!mine && WaveIMessageDb.ME.equals(m.sender)) {
+            if (!mine && WaveMmDb.ME.equals(m.sender)) {
                 WaveTapbackNotify.reaction(c, m, body);
             }
         }
     }
 
     static String normalizedSender(Context c, String handle) {
-        String t = WaveIMessageConfig.toIMessageTarget(c, handle);
+        String t = WaveMmConfig.toIMessageTarget(c, handle);
         return t != null ? t : (handle == null ? "" : handle);
     }
 
@@ -523,17 +523,17 @@ public final class WaveIMessageStore {
 
     /** Shows {@code targetId} as edited to {@code text} (incoming edits, and our own once sent). */
     static void applyEdit(Context c, String targetId, String newText, long timestampMs) {
-        WaveIMessageDb db = WaveIMessageDb.get(c);
-        WaveIMessageDb.Msg m = db.byAppleId(targetId);
+        WaveMmDb db = WaveMmDb.get(c);
+        WaveMmDb.Msg m = db.byAppleId(targetId);
         if (m == null) {
             Log.i(TAG, "edit for unknown message " + targetId);
             return;
         }
         String text = newText == null ? "" : newText;
-        WaveIMessageDb.Info info = db.infoForUri(m.uri);
+        WaveMmDb.Info info = db.infoForUri(m.uri);
         boolean unsent = info != null && info.unsent();
         setText(c, m.uri, replyQuoteOf(c, m.uri) + text + EDITED + (unsent ? "\n" + UNSENT_NOTE : ""), false);
-        // Keeps the replaced text: WaveIMessageDb.editHistory lists every version.
+        // Keeps the replaced text: WaveMmDb.editHistory lists every version.
         db.markEdited(targetId, text, timestampMs > 0 ? timestampMs : System.currentTimeMillis());
         com.android.mms.ui.WaveTapbacks.notifyUi(c);
     }
@@ -544,13 +544,13 @@ public final class WaveIMessageStore {
 
     /** Shows {@code targetId} as unsent (incoming unsends, and our own once sent). */
     static void applyUnsend(Context c, String targetId) {
-        WaveIMessageDb db = WaveIMessageDb.get(c);
-        WaveIMessageDb.Msg m = db.byAppleId(targetId);
+        WaveMmDb db = WaveMmDb.get(c);
+        WaveMmDb.Msg m = db.byAppleId(targetId);
         if (m == null) {
             Log.i(TAG, "unsend for unknown message " + targetId);
             return;
         }
-        WaveIMessageDb.Info info = db.infoForUri(m.uri);
+        WaveMmDb.Info info = db.infoForUri(m.uri);
         if (info != null && info.unsent()) return; // already applied (re-delivered)
         // Keep the message (text, media, tapbacks) and add the note under it.
         boolean edited = info != null && info.edited();
@@ -644,12 +644,12 @@ public final class WaveIMessageStore {
     // -----------------------------------------------------------------------------------------
     // Group renames, member changes, photo changes
 
-    private static void storeGroupEvent(Context c, WaveIMessageConfig cfg, Body body) throws Exception {
+    private static void storeGroupEvent(Context c, WaveMmConfig cfg, Body body) throws Exception {
         if (cfg.isAppleMsgIdSeen(body.appleMsgId)) return;
         List<String> myHandles = cfg.getHandles();
-        boolean selfSent = WaveIMessageConfig.isOwnHandle(body.sender, myHandles);
+        boolean selfSent = WaveMmConfig.isOwnHandle(body.sender, myHandles);
         String who = selfSent ? "You" : displayName(c, body.sender);
-        String via = WaveIMessageConfig.isRcsId(body.senderGuid) ? body.senderGuid : body.appleMsgId;
+        String via = WaveMmConfig.isRcsId(body.senderGuid) ? body.senderGuid : body.appleMsgId;
         Conv before = conversation(c, cfg, body.sender, body.participants, selfSent, via);
         String notice;
         Conv after = null;
@@ -668,12 +668,12 @@ public final class WaveIMessageStore {
                 notice = membershipNotice(c, myHandles, who, body);
                 boolean stillIn = false;
                 for (String p : body.newParticipants) {
-                    if (WaveIMessageConfig.isOwnHandle(p, myHandles)) stillIn = true;
+                    if (WaveMmConfig.isOwnHandle(p, myHandles)) stillIn = true;
                 }
                 if (stillIn) {
                     after = conversation(c, cfg, "", body.newParticipants, true, via);
                     if (!TextUtils.isEmpty(body.senderGuid) && !after.targets.isEmpty()) {
-                        cfg.setSenderGuid(WaveIMessageConfig.conversationKeyForTargets(after.targets), body.senderGuid);
+                        cfg.setSenderGuid(WaveMmConfig.conversationKeyForTargets(after.targets), body.senderGuid);
                     }
                 }
                 break;
@@ -681,7 +681,7 @@ public final class WaveIMessageStore {
             default:
                 return;
         }
-        String fromAddr = WaveIMessageConfig.stripHandlePrefix(body.sender);
+        String fromAddr = WaveMmConfig.stripHandlePrefix(body.sender);
         if (!before.addrs.isEmpty()) {
             String text = notice;
             if (after != null && !after.addrs.isEmpty() && !sameSet(before.addrs, after.addrs)) {
@@ -690,12 +690,12 @@ public final class WaveIMessageStore {
             }
             Uri u = storeMms(c, fromAddr, selfAddr(cfg), before.addrs, text, body.appleMsgId, selfSent,
                     new ArrayList<Media>(), false);
-            WaveIMessageDb.get(c).recordNotice(body.appleMsgId, u, text);
+            WaveMmDb.get(c).recordNotice(body.appleMsgId, u, text);
         }
         if (after != null && !after.addrs.isEmpty() && !sameSet(before.addrs, after.addrs)) {
             Uri u = storeMms(c, fromAddr, selfAddr(cfg), after.addrs, notice, body.appleMsgId + "-new", selfSent,
                     new ArrayList<Media>(), false);
-            WaveIMessageDb.get(c).recordNotice(body.appleMsgId + "-new", u, notice);
+            WaveMmDb.get(c).recordNotice(body.appleMsgId + "-new", u, notice);
         }
         cfg.markAppleMsgIdSeen(body.appleMsgId);
         Log.i(TAG, "group event " + body.event + ": " + notice);
@@ -725,7 +725,7 @@ public final class WaveIMessageStore {
     private static String names(Context c, List<String> myHandles, List<String> handles) {
         List<String> out = new ArrayList<String>();
         for (String h : handles) {
-            out.add(WaveIMessageConfig.isOwnHandle(h, myHandles) ? "you" : displayName(c, h));
+            out.add(WaveMmConfig.isOwnHandle(h, myHandles) ? "you" : displayName(c, h));
         }
         if (out.size() <= 1) return TextUtils.join("", out);
         return TextUtils.join(", ", out.subList(0, out.size() - 1)) + " and " + out.get(out.size() - 1);
@@ -739,7 +739,7 @@ public final class WaveIMessageStore {
     }
 
     private static boolean sameHandle(String a, String b) {
-        return sameAddress(WaveIMessageConfig.stripHandlePrefix(a), WaveIMessageConfig.stripHandlePrefix(b));
+        return sameAddress(WaveMmConfig.stripHandlePrefix(a), WaveMmConfig.stripHandlePrefix(b));
     }
 
     private static boolean sameSet(Set<String> a, Set<String> b) {
@@ -770,7 +770,7 @@ public final class WaveIMessageStore {
 
     /** The contact's name for a handle, else the number or address (TTL-cached). */
     public static String displayName(Context c, String handle) {
-        String addr = WaveIMessageConfig.stripHandlePrefix(handle);
+        String addr = WaveMmConfig.stripHandlePrefix(handle);
         if (TextUtils.isEmpty(addr)) return "Someone";
         long now = android.os.SystemClock.uptimeMillis();
         NameCacheEntry cached = DISPLAY_NAME_CACHE.get(addr);

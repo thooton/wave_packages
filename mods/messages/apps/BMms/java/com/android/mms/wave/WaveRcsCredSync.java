@@ -14,7 +14,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Minimal, privacy-preserving Google RCS credential sync from the phone to imsg-server.
+ * Minimal, privacy-preserving Google RCS credential sync from the phone to mm-server.
  *
  * After the one-time setup wizard provisions RCS and removes Google Play Services, all subsequent
  * renewals run purely over HTTPS via {@link WaveRcsAcsClient} directly on the phone.
@@ -23,7 +23,7 @@ import java.nio.charset.StandardCharsets;
  * before sending over the authenticated TLS push channel.
  */
 public final class WaveRcsCredSync {
-    private static final String TAG = "WaveIMsg";
+    private static final String TAG = "WaveMm";
     private static final String SYNC_FILE = "rcs_creds_sync.json";
     private static final String K_LAST_PUSHED = "rcs_last_pushed_update_secs";
     private static final long MIN_AUTO_REFRESH_GAP_MS = 15L * 60L * 1000L;
@@ -33,14 +33,14 @@ public final class WaveRcsCredSync {
     private WaveRcsCredSync() {}
 
     /**
-     * Ensures imsg-server has fresh RCS transport credentials.
+     * Ensures mm-server has fresh RCS transport credentials.
      *
      * 1. If pure-HTTPS ACS state is configured on this phone:
      *    - Refreshes over HTTPS if {@code force} is true or token is within the renewal window.
-     *    - Pushes the scrubbed transport JSON to imsg-server if newer (or forced).
+     *    - Pushes the scrubbed transport JSON to mm-server if newer (or forced).
      * 2. Falls back to an app-private {@code rcs_creds_sync.json} drop file if present.
      */
-    public static boolean syncIfNewer(Context ctx, WaveIMessageHost host, boolean force) {
+    public static boolean syncIfNewer(Context ctx, WaveMmHost host, boolean force) {
         if (ctx == null || host == null) return false;
         try {
             if (WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx)) {
@@ -78,10 +78,10 @@ public final class WaveRcsCredSync {
     }
 
     /**
-     * Triggers an immediate pure-HTTPS ACS renewal and pushes the fresh token to imsg-server.
+     * Triggers an immediate pure-HTTPS ACS renewal and pushes the fresh token to mm-server.
      * Throws on network/ACS failure so the UI can report the exact error.
      */
-    public static void refreshNowViaHttps(Context ctx, WaveIMessageHost host) throws Exception {
+    public static void refreshNowViaHttps(Context ctx, WaveMmHost host) throws Exception {
         String scrubbed = WaveRcsAcsClient.refreshViaHttps(ctx);
         if (TextUtils.isEmpty(scrubbed)) {
             throw new IllegalStateException("HTTPS refresh produced empty credentials");
@@ -101,9 +101,9 @@ public final class WaveRcsCredSync {
     }
 
     /**
-     * Clears local RCS credentials and instructs imsg-server to disconnect and delete its token.
+     * Clears local RCS credentials and instructs mm-server to disconnect and delete its token.
      */
-    public static void disconnectAndClear(Context ctx, WaveIMessageHost host) {
+    public static void disconnectAndClear(Context ctx, WaveMmHost host) {
         WaveRcsAcsClient.clearAll(ctx);
         sLastAutoRefreshMs = 0L;
         try {
@@ -122,7 +122,7 @@ public final class WaveRcsCredSync {
         }
     }
 
-    private static boolean pushIfNewer(Context ctx, WaveIMessageHost host, String minimal, boolean force)
+    private static boolean pushIfNewer(Context ctx, WaveMmHost host, String minimal, boolean force)
             throws Exception {
         long updateSecs = new JSONObject(minimal).optLong("mLastUpdateSecs", 0L);
         SharedPreferences sp = ctx.getApplicationContext()

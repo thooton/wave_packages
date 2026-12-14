@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 /**
  * Provides a stable network key (carrier/wifi + IP type) so learned NAT intervals

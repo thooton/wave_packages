@@ -618,7 +618,7 @@
 
     move-object/from16 v1, p1
 
-    invoke-static {v0, v1}, Lcom/android/mms/data/WaveIMessageAttachments;->isIMessageOnly(Landroid/content/Context;Landroid/net/Uri;)Z
+    invoke-static {v0, v1}, Lcom/android/mms/data/WaveMmAttachments;->isIMessageOnly(Landroid/content/Context;Landroid/net/Uri;)Z
 
     move-result v4
 

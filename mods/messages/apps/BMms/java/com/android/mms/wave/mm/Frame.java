@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -10,7 +10,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Push protocol v2 wire framing (matches imsg-server's src/proto.rs).
+ * Push protocol v2 wire framing (matches mm-server's src/proto.rs).
  * Frame format (all integers big-endian): | type: u8 | length: u32 | payload |
  */
 public final class Frame {

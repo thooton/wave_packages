@@ -742,7 +742,7 @@
 
     const/4 v1, 0x0
 
-    invoke-static {p0, v0, v1, v1}, Lcom/android/mms/ui/WaveIMessageSave;->saveFromViewer(Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)V
+    invoke-static {p0, v0, v1, v1}, Lcom/android/mms/ui/WaveMmSave;->saveFromViewer(Landroid/content/Context;Landroid/net/Uri;Ljava/lang/String;Ljava/lang/String;)V
 
     goto :goto_0
 

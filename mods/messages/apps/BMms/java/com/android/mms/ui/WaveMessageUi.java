@@ -40,7 +40,7 @@ import android.widget.RelativeLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.android.mms.wave.WaveIMessageDb;
+import com.android.mms.wave.WaveMmDb;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -522,8 +522,8 @@ public final class WaveMessageUi {
             TextView dateTv = h.dateTv;
             View metaRow = h.metaRow;
 
-            WaveIMessageDb.Info info = mi.mMessageUri != null
-                    ? WaveIMessageDb.get(ctx).infoForUri(mi.mMessageUri) : null;
+            WaveMmDb.Info info = mi.mMessageUri != null
+                    ? WaveMmDb.get(ctx).infoForUri(mi.mMessageUri) : null;
 
             CharSequence rawCs = bodyTv != null ? bodyTv.getText() : null;
             String rawBody = rawCs == null ? ""

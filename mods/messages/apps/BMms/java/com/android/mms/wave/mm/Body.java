@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Compact binary application body format carried inside MSG frames (protocol v2).
- * Matches imsg-server's src/body.rs byte-for-byte. Fields a kind doesn't use stay null / 0.
+ * Matches mm-server's src/body.rs byte-for-byte. Fields a kind doesn't use stay null / 0.
  */
 public final class Body {
     /** Phone to server: a message to {@code participants} (one for a 1:1 chat). */
@@ -805,9 +805,9 @@ public final class Body {
                 break;
             case KIND_TARGET_CAPS: {
                 String reqId = readStr(dis);
-                List<String> imsg = readStrList(dis);
+                List<String> imessage = readStrList(dis);
                 List<String> rcs = readStrList(dis);
-                body = targetCaps(reqId, imsg, rcs, readStrList(dis));
+                body = targetCaps(reqId, imessage, rcs, readStrList(dis));
                 break;
             }
             case KIND_SERVER_FEATURES:
@@ -974,7 +974,7 @@ public final class Body {
             case KIND_RCS_STATUS_REQ:
                 return "RCS_STATUS_REQ";
             case KIND_TARGET_CAPS:
-                return "TARGET_CAPS(reqId=" + reqId + ", imsg=" + registered.size() + ", rcs=" + rcsRegistered.size()
+                return "TARGET_CAPS(reqId=" + reqId + ", imessage=" + registered.size() + ", rcs=" + rcsRegistered.size()
                         + ", unreg=" + unregistered.size() + ")";
             case KIND_SERVER_FEATURES:
                 return "SERVER_FEATURES(0x" + Integer.toHexString(features) + ")";

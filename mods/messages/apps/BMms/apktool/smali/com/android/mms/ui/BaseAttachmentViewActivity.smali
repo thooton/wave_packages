@@ -487,7 +487,7 @@
     # FIX(sd-downloads): export the viewer's loaded models through the card grant.
     iget-object v0, p0, Lcom/android/mms/ui/BaseAttachmentViewActivity;->mMediaWithTextModelList:Ljava/util/List;
 
-    invoke-static {p0, v0}, Lcom/android/mms/ui/WaveIMessageSave;->saveSlides(Landroid/app/Activity;Ljava/util/List;)V
+    invoke-static {p0, v0}, Lcom/android/mms/ui/WaveMmSave;->saveSlides(Landroid/app/Activity;Ljava/util/List;)V
 
     return-void
 .end method
@@ -500,7 +500,7 @@
 
     iget v1, p0, Lcom/android/mms/ui/BaseAttachmentViewActivity;->mCurrentMediaPosition:I
 
-    invoke-static {p0, v0, v1}, Lcom/android/mms/ui/WaveIMessageSave;->saveSlide(Landroid/app/Activity;Ljava/util/List;I)V
+    invoke-static {p0, v0, v1}, Lcom/android/mms/ui/WaveMmSave;->saveSlide(Landroid/app/Activity;Ljava/util/List;I)V
 
     return-void
 .end method

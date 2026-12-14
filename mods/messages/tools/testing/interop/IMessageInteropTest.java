@@ -1,4 +1,4 @@
-import com.android.mms.wave.imsg.*;
+import com.android.mms.wave.mm.*;
 import java.awt.image.BufferedImage;
 import java.io.*;
 import java.nio.file.*;
@@ -6,7 +6,7 @@ import java.util.*;
 import javax.imageio.ImageIO;
 import javax.net.ssl.*;
 
-/** Host-side driver for imessage_interop_test.py: talks to imsg-server like the phone does. */
+/** Host-side driver for imessage_interop_test.py: talks to mm-server like the phone does. */
 public class IMessageInteropTest {
     static final String HOST = "localhost";
     static int port;
@@ -209,6 +209,6 @@ public class IMessageInteropTest {
         out.write(Frame.bye(Frame.BYE_NORMAL).encode());
         out.flush();
         sock.close();
-        System.out.println("PASS: phone client <-> imsg-server v" + Frame.PROTOCOL_VERSION + " interop");
+        System.out.println("PASS: phone client <-> mm-server v" + Frame.PROTOCOL_VERSION + " interop");
     }
 }

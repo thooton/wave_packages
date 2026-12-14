@@ -12,13 +12,13 @@ import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.mms.MmsApp;
-import com.android.mms.data.WaveIMessageAttachments;
-import com.android.mms.ui.WaveIMessageUi;
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.WaveIMessageHost;
-import com.android.mms.wave.imsg.Body;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.data.WaveMmAttachments;
+import com.android.mms.ui.WaveMmUi;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.WaveMmHost;
+import com.android.mms.wave.mm.Body;
+import com.android.mms.wave.mm.MediaClient;
 import com.google.android.mms.pdu.EncodedStringValue;
 import com.google.android.mms.pdu.PduBody;
 import com.google.android.mms.pdu.PduPart;
@@ -52,15 +52,15 @@ import java.util.Set;
  * - No-service queued SMS (SmsReceiverService hook): drains queued SMS to iMessage recipients
  *   over Wi-Fi when cellular service is unavailable.
  */
-public final class WaveIMessageSend {
-    private static final String TAG = "WaveIMsg";
+public final class WaveMmSend {
+    private static final String TAG = "WaveMm";
     private static final long SEND_TIMEOUT_MS = 25_000L;
     /** Attachments go to Apple before the server answers; a video over cellular takes a while. */
     private static final long MEDIA_SEND_TIMEOUT_MS = 180_000L;
 
     private static final ThreadLocal<Boolean> BYPASS = new ThreadLocal<Boolean>();
     private static final Set<Uri> BYPASSED_MMS = new HashSet<Uri>();
-    private static final Set<Uri> IMSG_FAILED_MMS = new HashSet<Uri>();
+    private static final Set<Uri> IMESSAGE_FAILED_MMS = new HashSet<Uri>();
     private static final Object DRAIN_LOCK = new Object();
     private static volatile boolean sDrainPending;
     /**
@@ -71,7 +71,7 @@ public final class WaveIMessageSend {
     /** A send from an earlier session with no result after this is given up on (SMS shown failed). */
     private static final long PENDING_GIVE_UP_MS = 10L * 60L * 1000L;
 
-    private WaveIMessageSend() {}
+    private WaveMmSend() {}
 
     // -----------------------------------------------------------------------------------------
     // 1:1 SMS intercept
@@ -91,14 +91,14 @@ public final class WaveIMessageSend {
             if (Boolean.TRUE.equals(BYPASS.get())) return false;
             if (uri == null || TextUtils.isEmpty(text)) return false;
             final Context c = MmsApp.getApplication();
-            final WaveIMessageHost host = sendingOrResuming(c, uri);
+            final WaveMmHost host = sendingOrResuming(c, uri);
             if (host == null) return false;
-            final WaveIMessageConfig cfg = host.config();
-            final String target = WaveIMessageConfig.toIMessageTarget(c, dest);
+            final WaveMmConfig cfg = host.config();
+            final String target = WaveMmConfig.toIMessageTarget(c, dest);
             if (target == null) return false;
 
             int cap = cfg.getCapability(target);
-            if (cap == WaveIMessageConfig.CAP_UNREGISTERED) {
+            if (cap == WaveMmConfig.CAP_UNREGISTERED) {
                 return false; // Neither iMessage nor RCS can take it -> stock SMS immediately
             }
 
@@ -111,7 +111,7 @@ public final class WaveIMessageSend {
                 reportSent(c, uri, subId, -1 /* Activity.RESULT_OK */);
                 return true;
             }
-            WaveIMessageConfig.PendingSend adopted = adoptEarlierSms(cfg, uri);
+            WaveMmConfig.PendingSend adopted = adoptEarlierSms(cfg, uri);
             if (adopted != null && adopted.result != null && adopted.result.startsWith("ok:")) {
                 Log.i(TAG, "sms " + uri + " went out before a restart; not sending it again");
                 cfg.removePendingSend(adopted.id);
@@ -120,7 +120,7 @@ public final class WaveIMessageSend {
                 return true;
             }
             final String sentGuid = cfg.getSenderGuid(
-                    WaveIMessageConfig.conversationKeyForTargets(Collections.singletonList(target)));
+                    WaveMmConfig.conversationKeyForTargets(Collections.singletonList(target)));
             final String clientMsgId;
             final boolean viaRcs;
             if (adopted != null && adopted.result == null) {
@@ -130,7 +130,7 @@ public final class WaveIMessageSend {
             } else {
                 moveSms(c, uri, 4 /* OUTBOX */, 0);
                 String sendGuid = sendGuidFor(cfg, Collections.singletonList(target), sentGuid);
-                viaRcs = WaveIMessageConfig.isRcsId(sendGuid);
+                viaRcs = WaveMmConfig.isRcsId(sendGuid);
                 clientMsgId = host.sendText(target, text, sendGuid);
                 cfg.putPendingSend(clientMsgId, "sms", SESSION, uri);
                 Log.i(TAG, "sms " + uri + " -> " + (viaRcs ? "rcs " : "imessage ") + clientMsgId + " to " + target
@@ -150,32 +150,32 @@ public final class WaveIMessageSend {
      * over RCS before the SMS fallback.
      */
     private static void awaitSms(final SmsSingleRecipientSender sender, final Context c,
-                                 final WaveIMessageHost host, final WaveIMessageConfig cfg, final Uri uri,
+                                 final WaveMmHost host, final WaveMmConfig cfg, final Uri uri,
                                  final String target, final String text, final String sentGuid, final int subId,
                                  final String clientMsgId, final boolean viaRcs) {
-        host.expectSendResult(clientMsgId, new WaveIMessageHost.SendCallback() {
+        host.expectSendResult(clientMsgId, new WaveMmHost.SendCallback() {
             @Override
-            public void onResult(WaveIMessageHost.SendOutcome r) {
+            public void onResult(WaveMmHost.SendOutcome r) {
                 keepIfServerHasIt(cfg, clientMsgId, uri, r);
                 if (r.ok) {
                     markSent(cfg, target, r, viaRcs);
                     cfg.recordSentAppleMsgId(r.appleMsgId, uri);
                     recordSent(c, r.appleMsgId, uri, text, Collections.singletonList(target), sentGuid);
-                    WaveIMessageUi.refreshActiveComposeHint();
+                    WaveMmUi.refreshActiveComposeHint();
                     reportSent(c, uri, subId, -1 /* Activity.RESULT_OK */);
                     return;
                 }
                 boolean notRegistered = r.isNotRegisteredError();
                 if (notRegistered) {
                     cfg.markNotRegistered(target, viaRcs);
-                    WaveIMessageUi.refreshActiveComposeHint();
+                    WaveMmUi.refreshActiveComposeHint();
                 }
                 if (!viaRcs && shouldTryRcs(cfg, target, r)) {
                     android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(new Runnable() {
                         @Override
                         public void run() {
                             try {
-                                String rcsGuid = WaveIMessageConfig.isRcsId(sentGuid) ? sentGuid : "rcs:1to1";
+                                String rcsGuid = WaveMmConfig.isRcsId(sentGuid) ? sentGuid : "rcs:1to1";
                                 String rcsId = host.sendText(target, text, rcsGuid);
                                 cfg.putPendingSend(rcsId, "sms", SESSION, uri);
                                 Log.i(TAG, "sms " + uri + ": iMessage failed, trying rcs " + rcsId);
@@ -183,7 +183,7 @@ public final class WaveIMessageSend {
                             } catch (Throwable t) {
                                 Log.w(TAG, "rcs retry for " + uri + " failed to start", t);
                                 fallBackOrFail(sender, c, host, cfg, uri, target, text, sentGuid, subId,
-                                        clientMsgId, new WaveIMessageHost.SendOutcome(false, null, String.valueOf(t)));
+                                        clientMsgId, new WaveMmHost.SendOutcome(false, null, String.valueOf(t)));
                             }
                         }
                     });
@@ -194,15 +194,15 @@ public final class WaveIMessageSend {
         }, SEND_TIMEOUT_MS);
     }
 
-    private static void fallBackOrFail(SmsSingleRecipientSender sender, final Context c, WaveIMessageHost host,
-                                       WaveIMessageConfig cfg, final Uri uri, final String target, final String text,
+    private static void fallBackOrFail(SmsSingleRecipientSender sender, final Context c, WaveMmHost host,
+                                       WaveMmConfig cfg, final Uri uri, final String target, final String text,
                                        final String sentGuid, int subId, String clientMsgId,
-                                       WaveIMessageHost.SendOutcome r) {
+                                       WaveMmHost.SendOutcome r) {
         if (cfg.isSmsFallbackEnabled() && r.mayFallBack()) {
             Log.w(TAG, "bridge send failed (" + r + "), falling back to SMS for " + uri);
-            host.onLateResult(clientMsgId, new WaveIMessageHost.SendCallback() {
+            host.onLateResult(clientMsgId, new WaveMmHost.SendCallback() {
                 @Override
-                public void onResult(WaveIMessageHost.SendOutcome late) {
+                public void onResult(WaveMmHost.SendOutcome late) {
                     if (late.ok) lateSuccess(c, uri, late, text, target, sentGuid);
                 }
             });
@@ -217,15 +217,15 @@ public final class WaveIMessageSend {
      * After an iMessage send failed: RCS is worth a try when the contact isn't on iMessage (and
      * not known to be off RCS), or iMessage couldn't take it and the contact is known on RCS.
      */
-    private static boolean shouldTryRcs(WaveIMessageConfig cfg, String target, WaveIMessageHost.SendOutcome r) {
+    private static boolean shouldTryRcs(WaveMmConfig cfg, String target, WaveMmHost.SendOutcome r) {
         if (!cfg.canTryRcs(target)) return false;
         if (r.isNotRegisteredError()) return true;
-        return r.mayFallBack() && cfg.getRcsCapability(target) == WaveIMessageConfig.CAP_RCS;
+        return r.mayFallBack() && cfg.getRcsCapability(target) == WaveMmConfig.CAP_RCS;
     }
 
     /** A send went out: the contact is on the service it went over. */
-    static void markSent(WaveIMessageConfig cfg, String target, WaveIMessageHost.SendOutcome r, boolean viaRcs) {
-        if (viaRcs || WaveIMessageConfig.isRcsId(r.appleMsgId)) {
+    static void markSent(WaveMmConfig cfg, String target, WaveMmHost.SendOutcome r, boolean viaRcs) {
+        if (viaRcs || WaveMmConfig.isRcsId(r.appleMsgId)) {
             cfg.setRcsCapability(target, true);
         } else {
             cfg.setCapability(target, true);
@@ -237,11 +237,11 @@ public final class WaveIMessageSend {
      * "rcs:" GUID over RCS, anything else over iMessage). A 1:1 chat follows the contact's route
      * (iMessage first, then RCS); a group keeps its own GUID.
      */
-    static String sendGuidFor(WaveIMessageConfig cfg, List<String> targets, String stored) {
+    static String sendGuidFor(WaveMmConfig cfg, List<String> targets, String stored) {
         if (targets.size() == 1) {
             boolean rcs = cfg.routesOverRcs(targets.get(0));
-            if (rcs) return WaveIMessageConfig.isRcsId(stored) ? stored : "rcs:1to1";
-            return WaveIMessageConfig.isRcsId(stored) ? null : stored;
+            if (rcs) return WaveMmConfig.isRcsId(stored) ? stored : "rcs:1to1";
+            return WaveMmConfig.isRcsId(stored) ? null : stored;
         }
         if (stored == null && allRcsOrMixedRcs(cfg, targets)) return "rcs:1to1";
         return stored;
@@ -253,7 +253,7 @@ public final class WaveIMessageSend {
      * service) or failed becomes the sent iMessage. One already sent (or sending) as SMS can't be
      * taken back; the recipient gets it twice.
      */
-    static void lateSuccess(Context c, Uri uri, WaveIMessageHost.SendOutcome r, String text, String target,
+    static void lateSuccess(Context c, Uri uri, WaveMmHost.SendOutcome r, String text, String target,
                             String guid) {
         int type = -1;
         Cursor cur = c.getContentResolver().query(uri, new String[]{"type"}, null, null, null);
@@ -269,7 +269,7 @@ public final class WaveIMessageSend {
                     + "): delivered twice");
             return;
         }
-        WaveIMessageHost host = WaveIMessageHost.get(c);
+        WaveMmHost host = WaveMmHost.get(c);
         markSent(host.config(), target, r, false);
         host.config().recordSentAppleMsgId(r.appleMsgId, uri);
         recordSent(c, r.appleMsgId, uri, text, Collections.singletonList(target), guid);
@@ -285,10 +285,10 @@ public final class WaveIMessageSend {
      * meanwhile, settle that send: an SMS row left in Outbox ("Sending") becomes sent or failed;
      * for an MMS the result is kept until stock MMS retries the message (resumeEarlierSend).
      */
-    public static void onUnclaimedResult(Context c, String clientMsgId, WaveIMessageHost.SendOutcome r) {
-        WaveIMessageHost host = WaveIMessageHost.get(c);
-        WaveIMessageConfig cfg = host.config();
-        WaveIMessageConfig.PendingSend ps = cfg.getPendingSend(clientMsgId);
+    public static void onUnclaimedResult(Context c, String clientMsgId, WaveMmHost.SendOutcome r) {
+        WaveMmHost host = WaveMmHost.get(c);
+        WaveMmConfig cfg = host.config();
+        WaveMmConfig.PendingSend ps = cfg.getPendingSend(clientMsgId);
         if (ps == null || SESSION.equals(ps.session) || ps.result != null) return; // ours, or done
         Log.i(TAG, "result for " + ps.kind + " " + ps.uri + " sent before a restart: " + r);
         // Kept with its result (the sweep drops it later): a resend of the row that started
@@ -302,7 +302,7 @@ public final class WaveIMessageSend {
      * the server has (it may still go out), the record stays, as no longer this session's, so a
      * result that comes later still turns the failed SMS into the sent iMessage.
      */
-    private static void keepIfServerHasIt(WaveIMessageConfig cfg, String id, Uri uri, WaveIMessageHost.SendOutcome r) {
+    private static void keepIfServerHasIt(WaveMmConfig cfg, String id, Uri uri, WaveMmHost.SendOutcome r) {
         if (!r.ok && !r.mayFallBack()) {
             cfg.putPendingSend(id, "sms", "gave-up", uri);
         } else {
@@ -314,8 +314,8 @@ public final class WaveIMessageSend {
      * If an earlier process gave {@code uri} to the server, takes that send over for this process
      * (its waiter here gets the result) and returns its id; null if there's none: send it now.
      */
-    private static WaveIMessageConfig.PendingSend adoptEarlierSms(WaveIMessageConfig cfg, Uri uri) {
-        WaveIMessageConfig.PendingSend earlier = cfg.pendingSendForUri(uri);
+    private static WaveMmConfig.PendingSend adoptEarlierSms(WaveMmConfig cfg, Uri uri) {
+        WaveMmConfig.PendingSend earlier = cfg.pendingSendForUri(uri);
         if (earlier == null || SESSION.equals(earlier.session) || !"sms".equals(earlier.kind)) return null;
         if (earlier.result != null) {
             // Already answered (and its row settled). A failure: drop it, the caller sends anew.
@@ -323,7 +323,7 @@ public final class WaveIMessageSend {
             return earlier;
         }
         cfg.putPendingSend(earlier.id, "sms", SESSION, uri);
-        WaveIMessageHost.get(MmsApp.getApplication()).markResumed(earlier.id);
+        WaveMmHost.get(MmsApp.getApplication()).markResumed(earlier.id);
         Log.i(TAG, "sms " + uri + " was sent before a restart as " + earlier.id + "; waiting for that send");
         return earlier;
     }
@@ -334,12 +334,12 @@ public final class WaveIMessageSend {
      * stock Messages resends what it left in Outbox before we're connected; that message must
      * not go out as SMS/MMS meanwhile, it waits for the earlier send. Null: leave it to stock.
      */
-    private static WaveIMessageHost sendingOrResuming(Context c, Uri uri) {
-        WaveIMessageHost h = WaveIMessageHost.sending();
+    private static WaveMmHost sendingOrResuming(Context c, Uri uri) {
+        WaveMmHost h = WaveMmHost.sending();
         if (h != null) return h;
-        WaveIMessageHost any = WaveIMessageHost.get(c);
+        WaveMmHost any = WaveMmHost.get(c);
         if (!any.config().isEnabled() || !any.config().isSendEnabled()) return null;
-        WaveIMessageConfig.PendingSend ps = any.config().pendingSendForUri(uri);
+        WaveMmConfig.PendingSend ps = any.config().pendingSendForUri(uri);
         return ps == null || SESSION.equals(ps.session) ? null : any;
     }
 
@@ -355,7 +355,7 @@ public final class WaveIMessageSend {
     }
 
     /** Marks an SMS row still waiting for its iMessage (Outbox, Queued or Failed) sent, or failed. */
-    private static void settleSms(Context c, Uri uri, WaveIMessageHost.SendOutcome r) {
+    private static void settleSms(Context c, Uri uri, WaveMmHost.SendOutcome r) {
         int type = -1;
         String address = null;
         String text = null;
@@ -377,10 +377,10 @@ public final class WaveIMessageSend {
             if (type == 4) moveSms(c, uri, 5 /* FAILED */, 1);
             return;
         }
-        WaveIMessageConfig cfg = WaveIMessageHost.get(c).config();
-        String target = WaveIMessageConfig.toIMessageTarget(c, address);
+        WaveMmConfig cfg = WaveMmHost.get(c).config();
+        String target = WaveMmConfig.toIMessageTarget(c, address);
         List<String> targets = target == null ? Collections.<String>emptyList() : Collections.singletonList(target);
-        String guid = cfg.getSenderGuid(WaveIMessageConfig.conversationKeyForTargets(targets));
+        String guid = cfg.getSenderGuid(WaveMmConfig.conversationKeyForTargets(targets));
         if (target != null) markSent(cfg, target, r, false);
         cfg.recordSentAppleMsgId(r.appleMsgId, uri);
         recordSent(c, r.appleMsgId, uri, text, targets, guid);
@@ -393,10 +393,10 @@ public final class WaveIMessageSend {
      * stay "Sending" forever. MMS records are dropped once stale (stock MMS has its own retries).
      */
     public static void sweepPendingSends(Context c) {
-        WaveIMessageHost host = WaveIMessageHost.get(c);
-        WaveIMessageConfig cfg = host.config();
+        WaveMmHost host = WaveMmHost.get(c);
+        WaveMmConfig cfg = host.config();
         long now = System.currentTimeMillis();
-        for (WaveIMessageConfig.PendingSend ps : cfg.pendingSends()) {
+        for (WaveMmConfig.PendingSend ps : cfg.pendingSends()) {
             if (SESSION.equals(ps.session) || host.isQueued(ps.id)) continue;
             if (now - ps.createdMs < PENDING_GIVE_UP_MS) continue;
             if (ps.result != null && "sms".equals(ps.kind)) {
@@ -407,7 +407,7 @@ public final class WaveIMessageSend {
             Log.w(TAG, "no result for " + ps.kind + " " + ps.uri + " sent before a restart; giving up");
             cfg.removePendingSend(ps.id);
             if ("sms".equals(ps.kind)) {
-                settleSms(c, ps.uri, new WaveIMessageHost.SendOutcome(false, null, "No answer from iMessage server"));
+                settleSms(c, ps.uri, new WaveMmHost.SendOutcome(false, null, "No answer from iMessage server"));
             }
         }
     }
@@ -417,14 +417,14 @@ public final class WaveIMessageSend {
      * process already handed it to the server, use that send's result instead of sending it a
      * second time. Null when there is none, or it failed: send it now.
      */
-    private static WaveIMessageHost.SendOutcome resumeEarlierSend(WaveIMessageHost host, WaveIMessageConfig cfg, Uri uri,
+    private static WaveMmHost.SendOutcome resumeEarlierSend(WaveMmHost host, WaveMmConfig cfg, Uri uri,
                                                                boolean only) {
-        WaveIMessageConfig.PendingSend ps = cfg.pendingSendForUri(uri);
+        WaveMmConfig.PendingSend ps = cfg.pendingSendForUri(uri);
         if (ps == null || SESSION.equals(ps.session)) return null;
-        WaveIMessageHost.SendOutcome r;
+        WaveMmHost.SendOutcome r;
         if (ps.result != null) {
             r = ps.result.startsWith("ok:")
-                    ? new WaveIMessageHost.SendOutcome(true, ps.result.substring(3), null)
+                    ? new WaveMmHost.SendOutcome(true, ps.result.substring(3), null)
                     : null;
         } else {
             // Queued (goes out on connect) or, not in the outbox any more, ACKed by the server
@@ -475,7 +475,7 @@ public final class WaveIMessageSend {
     // Queued SMS drain (Wi-Fi only / no cellular service)
 
     public static void drainQueuedAsync(final Context c) {
-        if (WaveIMessageHost.sending() == null || sDrainPending) return;
+        if (WaveMmHost.sending() == null || sDrainPending) return;
         if (cellularInService(c)) return;
         sDrainPending = true;
         new Thread(new Runnable() {
@@ -488,7 +488,7 @@ public final class WaveIMessageSend {
                     Log.w(TAG, "drainQueued", t);
                 }
             }
-        }, "wave-imsg-queue").start();
+        }, "wave-mm-queue").start();
     }
 
     private static boolean cellularInService(Context c) {
@@ -505,9 +505,9 @@ public final class WaveIMessageSend {
 
     private static void drainQueued(Context c) {
         synchronized (DRAIN_LOCK) {
-            WaveIMessageHost host = WaveIMessageHost.sending();
+            WaveMmHost host = WaveMmHost.sending();
             if (host == null) return;
-            WaveIMessageConfig cfg = host.config();
+            WaveMmConfig cfg = host.config();
             List<Long> ids = new ArrayList<Long>();
             List<String> addrs = new ArrayList<String>();
             List<String> bodies = new ArrayList<String>();
@@ -526,12 +526,12 @@ public final class WaveIMessageSend {
                 cur.close();
             }
             for (int i = 0; i < ids.size(); i++) {
-                host = WaveIMessageHost.sending();
+                host = WaveMmHost.sending();
                 if (host == null) return;
-                String target = WaveIMessageConfig.toIMessageTarget(c, addrs.get(i));
+                String target = WaveMmConfig.toIMessageTarget(c, addrs.get(i));
                 String text = bodies.get(i);
                 if (target == null || TextUtils.isEmpty(text)) continue;
-                if (cfg.getCapability(target) == WaveIMessageConfig.CAP_UNREGISTERED) continue;
+                if (cfg.getCapability(target) == WaveMmConfig.CAP_UNREGISTERED) continue;
 
                 Uri uri = Uri.parse("content://sms/" + ids.get(i));
                 ContentValues v = new ContentValues(1);
@@ -539,12 +539,12 @@ public final class WaveIMessageSend {
                 if (c.getContentResolver().update(uri, v, "type=6", null) != 1) continue;
 
                 try {
-                    String convKey = WaveIMessageConfig.conversationKeyForTargets(Collections.singletonList(target));
+                    String convKey = WaveMmConfig.conversationKeyForTargets(Collections.singletonList(target));
                     String guid = cfg.getSenderGuid(convKey);
                     // Stock Messages queues rows left in Outbox when it restarts without
                     // service: one an earlier process already gave to the server waits for
                     // that send (its result comes right after connecting) instead of going twice.
-                    WaveIMessageConfig.PendingSend earlier = adoptEarlierSms(cfg, uri);
+                    WaveMmConfig.PendingSend earlier = adoptEarlierSms(cfg, uri);
                     if (earlier != null && earlier.result != null && earlier.result.startsWith("ok:")) {
                         Log.i(TAG, "queued sms " + uri + " went out before a restart; not sending it again");
                         cfg.removePendingSend(earlier.id);
@@ -556,14 +556,14 @@ public final class WaveIMessageSend {
                     if (clientId == null) {
                         // Picked per send: one iMessage turned down is tried over RCS on the next pass.
                         String sendGuid = sendGuidFor(cfg, Collections.singletonList(target), guid);
-                        viaRcs = WaveIMessageConfig.isRcsId(sendGuid);
+                        viaRcs = WaveMmConfig.isRcsId(sendGuid);
                         clientId = host.sendText(target, text, sendGuid);
                         cfg.putPendingSend(clientId, "sms", SESSION, uri);
                         Log.i(TAG, "queued sms " + uri + " -> " + (viaRcs ? "rcs " : "imessage ") + clientId);
                     } else {
                         viaRcs = cfg.routesOverRcs(target);
                     }
-                    WaveIMessageHost.SendOutcome r = host.awaitSendResult(clientId, SEND_TIMEOUT_MS);
+                    WaveMmHost.SendOutcome r = host.awaitSendResult(clientId, SEND_TIMEOUT_MS);
                     keepIfServerHasIt(cfg, clientId, uri, r);
                     if (r.ok) {
                         markSent(cfg, target, r, viaRcs);
@@ -577,9 +577,9 @@ public final class WaveIMessageSend {
                         final String qText = text;
                         final String qTarget = target;
                         final String qGuid = guid;
-                        host.onLateResult(clientId, new WaveIMessageHost.SendCallback() {
+                        host.onLateResult(clientId, new WaveMmHost.SendCallback() {
                             @Override
-                            public void onResult(WaveIMessageHost.SendOutcome late) {
+                            public void onResult(WaveMmHost.SendOutcome late) {
                                 if (late.ok) lateSuccess(c, qUri, late, qText, qTarget, qGuid);
                             }
                         });
@@ -612,11 +612,11 @@ public final class WaveIMessageSend {
             if (uri == null) return false;
             Context c = MmsApp.getApplication();
             // An iMessage-only row never needs the carrier, even to report a failure offline.
-            if (WaveIMessageAttachments.isIMessageOnly(c, uri)) return true;
-            WaveIMessageHost host = sendingOrResuming(c, uri);
+            if (WaveMmAttachments.isIMessageOnly(c, uri)) return true;
+            WaveMmHost host = sendingOrResuming(c, uri);
             if (host == null) return false;
             synchronized (BYPASSED_MMS) {
-                if (IMSG_FAILED_MMS.contains(uri)) return false;
+                if (IMESSAGE_FAILED_MMS.contains(uri)) return false;
                 if (BYPASSED_MMS.contains(uri)) return true;
             }
             SendReq req = (SendReq) PduPersister.getPduPersister(c).load(uri);
@@ -637,23 +637,23 @@ public final class WaveIMessageSend {
      * Returns Sent-box URI on success, or null to fall back to stock MMS.
      */
     public static Uri interceptMms(Context c, SendReq req, Uri uri) {
-        boolean only = (req != null && WaveIMessageAttachments.isIMessageOnly(req))
-                || WaveIMessageAttachments.isIMessageOnly(c, uri);
+        boolean only = (req != null && WaveMmAttachments.isIMessageOnly(req))
+                || WaveMmAttachments.isIMessageOnly(c, uri);
         synchronized (BYPASSED_MMS) {
-            if (IMSG_FAILED_MMS.remove(uri) && !only) return null;
+            if (IMESSAGE_FAILED_MMS.remove(uri) && !only) return null;
         }
         // A share/forward can take this path without a prior composer choice. Only route its
         // media to known iMessage targets (otherwise this is ordinary carrier MMS), and save
         // the route before attempting the first upload.
-        WaveIMessageHost host = sendingOrResuming(c, uri);
+        WaveMmHost host = sendingOrResuming(c, uri);
         if (!only && host != null && req != null && hasMedia(req.getBody())
                 && canRouteMmsOverIMessage(c, host.config(), req, false)) {
             ContentValues values = new ContentValues(1);
-            values.put("m_cls", WaveIMessageAttachments.MESSAGE_CLASS);
+            values.put("m_cls", WaveMmAttachments.MESSAGE_CLASS);
             if (c.getContentResolver().update(uri, values, null, null) != 1) {
                 throw new IllegalStateException("Couldn't mark iMessage attachment");
             }
-            WaveIMessageAttachments.markIMessageOnly(req);
+            WaveMmAttachments.markIMessageOnly(req);
             only = true;
         }
         String error = "iMessage is unavailable for this attachment.";
@@ -662,7 +662,7 @@ public final class WaveIMessageSend {
             sent = interceptMmsInner(c, host, req, uri, only);
         } catch (IOException e) {
             Log.w(TAG, "iMessage attachment upload failed", e);
-            error = e instanceof AttachmentLimit ? WaveIMessageAttachments.LIMIT_MESSAGE
+            error = e instanceof AttachmentLimit ? WaveMmAttachments.LIMIT_MESSAGE
                     : "Couldn't upload iMessage attachment.";
             if (e instanceof SendFailure) error = "iMessage send failed.";
             if ((e instanceof MediaClient.ServerError || e instanceof SendFailure)
@@ -682,29 +682,29 @@ public final class WaveIMessageSend {
         }
         synchronized (BYPASSED_MMS) {
             if (BYPASSED_MMS.remove(uri)) {
-                IMSG_FAILED_MMS.add(uri);
+                IMESSAGE_FAILED_MMS.add(uri);
                 throw new IllegalStateException("iMessage send failed, retry as MMS: " + uri);
             }
         }
         return null;
     }
 
-    private static Uri interceptMmsInner(Context c, WaveIMessageHost host, SendReq req, Uri uri, boolean only)
+    private static Uri interceptMmsInner(Context c, WaveMmHost host, SendReq req, Uri uri, boolean only)
             throws IOException {
         try {
             if (host == null || req == null) return null;
-            WaveIMessageConfig cfg = host.config();
+            WaveMmConfig cfg = host.config();
             if (!canRouteMmsOverIMessage(c, cfg, req, only)) return null;
 
             List<String> targets = extractTargets(c, cfg, req);
             String text = extractText(c, req);
             if (targets == null || targets.isEmpty()) return null;
-            String convKey = WaveIMessageConfig.conversationKeyForTargets(targets);
+            String convKey = WaveMmConfig.conversationKeyForTargets(targets);
             String guid = sendGuidFor(cfg, targets, cfg.getSenderGuid(convKey));
-            final boolean viaRcs = WaveIMessageConfig.isRcsId(guid);
+            final boolean viaRcs = WaveMmConfig.isRcsId(guid);
 
             // Stock MMS retries a message whose sender died; the earlier send may have gone out.
-            WaveIMessageHost.SendOutcome r = resumeEarlierSend(host, cfg, uri, only);
+            WaveMmHost.SendOutcome r = resumeEarlierSend(host, cfg, uri, only);
             if (r == null) {
                 List<Body.OutAttachment> attachments = uploadMedia(c, host, req, targets);
                 if (TextUtils.isEmpty(text) && attachments.isEmpty()) return null;
@@ -724,7 +724,7 @@ public final class WaveIMessageSend {
             if (!r.ok) {
                 if (r.isNotRegisteredError() && targets.size() == 1) {
                     cfg.markNotRegistered(targets.get(0), viaRcs);
-                    WaveIMessageUi.refreshActiveComposeHint();
+                    WaveMmUi.refreshActiveComposeHint();
                 }
                 Log.w(TAG, "mms iMessage failed (" + r + ") for " + uri);
                 if (only) {
@@ -740,7 +740,7 @@ public final class WaveIMessageSend {
             c.getContentResolver().update(sent, v, null, null);
             cfg.recordSentAppleMsgId(r.appleMsgId, sent);
             recordSent(c, r.appleMsgId, sent, text, targets, guid);
-            WaveIMessageUi.refreshActiveComposeHint();
+            WaveMmUi.refreshActiveComposeHint();
             return sent;
         } catch (IOException e) {
             throw e;
@@ -757,7 +757,7 @@ public final class WaveIMessageSend {
             if (row != null && "mms".equals(row.getAuthority()) && row.getPathSegments().size() > 1) {
                 row = Uri.parse("content://mms/" + row.getLastPathSegment());
             }
-            WaveIMessageDb.get(c).recordMessage(appleMsgId, row, text, WaveIMessageDb.ME, targets, guid);
+            WaveMmDb.get(c).recordMessage(appleMsgId, row, text, WaveMmDb.ME, targets, guid);
         } catch (Throwable t) {
             Log.w(TAG, "recordSent", t);
         }
@@ -846,7 +846,7 @@ public final class WaveIMessageSend {
     }
 
     /** Check the aggregate size before uploading; don't copy a video or song into the heap. */
-    private static List<Body.OutAttachment> uploadMedia(Context c, WaveIMessageHost host, SendReq req,
+    private static List<Body.OutAttachment> uploadMedia(Context c, WaveMmHost host, SendReq req,
                                                         List<String> targets)
             throws IOException {
         PduBody body = req.getBody();
@@ -881,7 +881,7 @@ public final class WaveIMessageSend {
         }
     }
 
-    private static boolean canRouteMmsOverIMessage(Context c, WaveIMessageConfig cfg, SendReq req,
+    private static boolean canRouteMmsOverIMessage(Context c, WaveMmConfig cfg, SendReq req,
                                                  boolean alreadySelected) {
         if (req == null) return false;
         PduBody body = req.getBody();
@@ -908,36 +908,36 @@ public final class WaveIMessageSend {
         if (targets.size() == 1) {
             String t = targets.get(0);
             int cap = cfg.getCapability(t);
-            return cap != WaveIMessageConfig.CAP_UNREGISTERED && (alreadySelected
-                    || !hasMedia || WaveIMessageConfig.isCapable(cap) || t.startsWith("mailto:"));
+            return cap != WaveMmConfig.CAP_UNREGISTERED && (alreadySelected
+                    || !hasMedia || WaveMmConfig.isCapable(cap) || t.startsWith("mailto:"));
         }
         // Group text: route via bridge only when every recipient is known registered on iMessage or RCS
         // (or is an email address), and the group's own service (its GUID) may be used to send.
-        String groupGuid = cfg.getSenderGuid(WaveIMessageConfig.conversationKeyForTargets(targets));
-        if (groupGuid != null && !cfg.isServiceSendEnabled(WaveIMessageConfig.isRcsId(groupGuid))) return false;
+        String groupGuid = cfg.getSenderGuid(WaveMmConfig.conversationKeyForTargets(targets));
+        if (groupGuid != null && !cfg.isServiceSendEnabled(WaveMmConfig.isRcsId(groupGuid))) return false;
         for (String t : targets) {
             int cap = cfg.getCapability(t);
-            if (cap == WaveIMessageConfig.CAP_UNREGISTERED) return false;
-            if (!alreadySelected && !WaveIMessageConfig.isCapable(cap)
+            if (cap == WaveMmConfig.CAP_UNREGISTERED) return false;
+            if (!alreadySelected && !WaveMmConfig.isCapable(cap)
                     && (!t.startsWith("mailto:") || hasMedia)) return false;
         }
         return true;
     }
 
-    private static boolean allRcsOrMixedRcs(WaveIMessageConfig cfg, List<String> targets) {
+    private static boolean allRcsOrMixedRcs(WaveMmConfig cfg, List<String> targets) {
         boolean anyRcs = false;
         for (String t : targets) {
             int cap = cfg.getCapability(t);
-            if (cap == WaveIMessageConfig.CAP_RCS) {
+            if (cap == WaveMmConfig.CAP_RCS) {
                 anyRcs = true;
-            } else if (cap != WaveIMessageConfig.CAP_REGISTERED) {
+            } else if (cap != WaveMmConfig.CAP_REGISTERED) {
                 return false;
             }
         }
         return anyRcs;
     }
 
-    private static List<String> extractTargets(Context c, WaveIMessageConfig cfg, SendReq req) {
+    private static List<String> extractTargets(Context c, WaveMmConfig cfg, SendReq req) {
         List<String> myHandles = cfg.getHandles();
         Set<String> out = new LinkedHashSet<String>();
         if (!addTargets(c, out, req.getTo(), myHandles)
@@ -952,9 +952,9 @@ public final class WaveIMessageSend {
         if (vs == null) return true;
         for (EncodedStringValue v : vs) {
             if (v == null) continue;
-            String t = WaveIMessageConfig.toIMessageTarget(c, v.getString());
+            String t = WaveMmConfig.toIMessageTarget(c, v.getString());
             if (t == null) return false;
-            if (WaveIMessageConfig.isOwnHandle(t, myHandles)) continue;
+            if (WaveMmConfig.isOwnHandle(t, myHandles)) continue;
             boolean dup = false;
             for (String existing : out) {
                 if (existing.equalsIgnoreCase(t)) {

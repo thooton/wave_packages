@@ -48,7 +48,7 @@ STUBS = {
         public boolean hasAttachment() { return current > 0; }
         int waveSetAttachment(int type, android.net.Uri uri, boolean append) {
             try {
-                if (!WaveIMessageAttachments.checkAttachmentSize(current, added)
+                if (!WaveMmAttachments.checkAttachmentSize(current, added)
                         && current + added + 1024 > carrier) return -2;
                 current += added;
                 return 0;
@@ -80,12 +80,12 @@ def check_hooks():
     composer = (SMALI / "ui/ComposeMessageActivity.smali").read_text()
     assert "->wrapVideo(" in composer and "->checkAttachmentSend(" in composer
     working = (SMALI / "data/WorkingMessage.smali").read_text()
-    assert working.count("WaveIMessageAttachments;->write(") == 2 and "->restore(" in working
+    assert working.count("WaveMmAttachments;->write(") == 2 and "->restore(" in working
     tx = (SMALI / "transaction/SendTransaction.smali").read_text()
     assert tx.index("->interceptMms(") < tx.index("Lcom/google/android/mms/pdu/PduComposer;->make()")
-    sender = (JAVA / "transaction/WaveIMessageSend.java").read_text().split("public static Uri interceptMms", 1)[1]
+    sender = (JAVA / "transaction/WaveMmSend.java").read_text().split("public static Uri interceptMms", 1)[1]
     assert sender.index("if (only) {") < sender.index("throw new IllegalStateException(feedback);")
-    assert "if (IMSG_FAILED_MMS.remove(uri) && !only) return null;" in sender
+    assert "if (IMESSAGE_FAILED_MMS.remove(uri) && !only) return null;" in sender
     retry = (SMALI / "transaction/RetryScheduler.smali").read_text()
     assert "if-nez v4, :cond_8\n\n    :wave_stock_retry" in retry
     assert "->setCarrierMessageClass(" in (SMALI / "transaction/MmsMessageSender.smali").read_text()
@@ -101,7 +101,7 @@ def main():
             path.write_text(f"package {name.rsplit('.', 1)[0]};\n{code}\n")
         harness = pathlib.Path(__file__).with_name("attachments") / "AttachmentHostTest.java"
         run("javac", "--release", "8", "-d", str(tmp), *map(str, tmp.rglob("*.java")), str(harness),
-            str(JAVA / "data/WaveIMessageAttachments.java"), *map(str, (JAVA / "wave/imsg").glob("*.java")))
+            str(JAVA / "data/WaveMmAttachments.java"), *map(str, (JAVA / "wave/mm").glob("*.java")))
         java = ["java", "-cp", str(tmp)]
         files = []
         if shutil.which("ffmpeg"):

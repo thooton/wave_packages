@@ -1,4 +1,4 @@
-package com.android.mms.wave.imsg;
+package com.android.mms.wave.mm;
 
 /**
  * Monotonic sleep-aware clock + Doze wakeup + brief partial wakelocks for PushClient.

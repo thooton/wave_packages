@@ -36,11 +36,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.android.mms.transaction.WaveIMessageStore;
-import com.android.mms.wave.WaveIMessageConfig;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.WaveIMessageHost;
-import com.android.mms.wave.imsg.Body;
+import com.android.mms.transaction.WaveMmStore;
+import com.android.mms.wave.WaveMmConfig;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.WaveMmHost;
+import com.android.mms.wave.mm.Body;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -62,7 +62,7 @@ import java.util.Map;
  * Dialogs (React picker & Reactions list) use native Sonim Material AlertDialogs.
  */
 public final class WaveTapbacks {
-    private static final String TAG = "WaveIMsg";
+    private static final String TAG = "WaveMm";
     /** Bubble container in message_list_item_recv / _send. */
     private static final int ID_MESSAGE_BLOCK = 0x7f0f00d2;
     private static final int MENU_REACT = 0x5741_0001;
@@ -84,10 +84,10 @@ public final class WaveTapbacks {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
-    private static final Map<String, List<WaveIMessageDb.Reaction>> CACHE =
-            Collections.synchronizedMap(new LinkedHashMap<String, List<WaveIMessageDb.Reaction>>(64, 0.75f, true) {
+    private static final Map<String, List<WaveMmDb.Reaction>> CACHE =
+            Collections.synchronizedMap(new LinkedHashMap<String, List<WaveMmDb.Reaction>>(64, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<String, List<WaveIMessageDb.Reaction>> e) {
+                protected boolean removeEldestEntry(Map.Entry<String, List<WaveMmDb.Reaction>> e) {
                     return size() > 300;
                 }
             });
@@ -101,8 +101,8 @@ public final class WaveTapbacks {
 
     public static void warmCache(Context c) {
         if (sReacted == null) {
-            Map<String, List<WaveIMessageDb.Reaction>> all = WaveIMessageDb.get(c).allReactionsByKey();
-            for (Map.Entry<String, List<WaveIMessageDb.Reaction>> e : all.entrySet()) {
+            Map<String, List<WaveMmDb.Reaction>> all = WaveMmDb.get(c).allReactionsByKey();
+            for (Map.Entry<String, List<WaveMmDb.Reaction>> e : all.entrySet()) {
                 CACHE.put(e.getKey(), e.getValue());
             }
             sReacted = new java.util.HashSet<String>(all.keySet());
@@ -114,19 +114,19 @@ public final class WaveTapbacks {
         CACHE.clear();
     }
 
-    private static List<WaveIMessageDb.Reaction> reactions(Context c, Uri uri) {
+    private static List<WaveMmDb.Reaction> reactions(Context c, Uri uri) {
         if (uri == null) return Collections.emptyList();
         java.util.Set<String> reacted = sReacted;
         if (reacted == null) {
-            reacted = WaveIMessageDb.get(c).reactedKeys();
+            reacted = WaveMmDb.get(c).reactedKeys();
             sReacted = reacted;
         }
         if (reacted.isEmpty()) return Collections.emptyList();
-        String key = WaveIMessageDb.key(uri);
+        String key = WaveMmDb.key(uri);
         if (!reacted.contains(key)) return Collections.emptyList();
-        List<WaveIMessageDb.Reaction> r = CACHE.get(key);
+        List<WaveMmDb.Reaction> r = CACHE.get(key);
         if (r == null) {
-            r = WaveIMessageDb.get(c).reactionsForUri(uri);
+            r = WaveMmDb.get(c).reactionsForUri(uri);
             CACHE.put(key, r);
         }
         return r;
@@ -472,15 +472,15 @@ public final class WaveTapbacks {
         return BadgeView.DEFAULT_THEIRS;
     }
 
-    private static List<Badge> badgesFor(List<WaveIMessageDb.Reaction> rs) {
+    private static List<Badge> badgesFor(List<WaveMmDb.Reaction> rs) {
         if (rs.size() == 1) {
-            WaveIMessageDb.Reaction r = rs.get(0);
+            WaveMmDb.Reaction r = rs.get(0);
             Badge b = new Badge(glyph(r.kind, r.emoji), r.emoji, r.kind);
             if (r.isMine()) b.mine = true;
             return Collections.singletonList(b);
         }
         LinkedHashMap<String, Badge> byGlyph = new LinkedHashMap<String, Badge>();
-        for (WaveIMessageDb.Reaction r : rs) {
+        for (WaveMmDb.Reaction r : rs) {
             String g = glyph(r.kind, r.emoji);
             Badge b = byGlyph.remove(g);
             if (b == null) b = new Badge(g, r.emoji, r.kind);
@@ -499,7 +499,7 @@ public final class WaveTapbacks {
         try {
             MessageItem mi = row.getMessageItem();
             if (mi == null) return;
-            List<WaveIMessageDb.Reaction> rs = reactions(row.getContext(), mi.mMessageUri);
+            List<WaveMmDb.Reaction> rs = reactions(row.getContext(), mi.mMessageUri);
             BadgeView badge = (BadgeView) row.getTag(TAG_CACHED_BADGE);
             if (rs.isEmpty()) {
                 if (badge != null && badge.getVisibility() != View.GONE) {
@@ -588,7 +588,7 @@ public final class WaveTapbacks {
             MessageItem mi = ((MessageListItem) v).getMessageItem();
             if (mi == null || mi.mAttachmentType != 0 /* TEXT */ || mi.mMessageUri == null) return false;
             // A file with no preview (PDF, zip, ...): offer to download it.
-            List<String[]> files = WaveIMessageDb.get(a).filesFor(mi.mMessageUri);
+            List<String[]> files = WaveMmDb.get(a).filesFor(mi.mMessageUri);
             if (!files.isEmpty()) {
                 confirmDownload(a, mi.mMessageUri, files);
                 return true;
@@ -597,9 +597,9 @@ public final class WaveTapbacks {
                 showWho(a, mi.mMessageUri);
                 return true;
             }
-            WaveIMessageDb.Info info = WaveIMessageDb.get(a).infoForUri(mi.mMessageUri);
+            WaveMmDb.Info info = WaveMmDb.get(a).infoForUri(mi.mMessageUri);
             if (info != null && info.edited()) {
-                List<WaveIMessageDb.Version> hist = WaveIMessageDb.get(a).editHistoryForUri(mi.mMessageUri);
+                List<WaveMmDb.Version> hist = WaveMmDb.get(a).editHistoryForUri(mi.mMessageUri);
                 if (!hist.isEmpty()) {
                     showEditHistory(a, hist);
                     return true;
@@ -626,7 +626,7 @@ public final class WaveTapbacks {
                 .setPositiveButton("Download", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        WaveIMessageSave.downloadFiles(a, msgUri);
+                        WaveMmSave.downloadFiles(a, msgUri);
                     }
                 })
                 .setNegativeButton("Cancel", null)
@@ -635,7 +635,7 @@ public final class WaveTapbacks {
 
     /** Native Sonim Material AlertDialog showing who reacted. */
     private static void showWho(final Activity a, final Uri msgUri) {
-        List<WaveIMessageDb.Reaction> rs = reactions(a, msgUri);
+        List<WaveMmDb.Reaction> rs = reactions(a, msgUri);
         if (rs.isEmpty()) return;
         final int contactColor = chatColor();
 
@@ -646,14 +646,14 @@ public final class WaveTapbacks {
 
         HashMap<String, String> names = new HashMap<String, String>();
         for (int i = rs.size() - 1; i >= 0; i--) {
-            WaveIMessageDb.Reaction r = rs.get(i);
+            WaveMmDb.Reaction r = rs.get(i);
             String who;
             if (r.isMine()) {
                 who = "You";
             } else {
                 who = names.get(r.sender);
                 if (who == null) {
-                    who = WaveIMessageStore.displayName(a, r.sender);
+                    who = WaveMmStore.displayName(a, r.sender);
                     if (who != null && who.startsWith("+")) {
                         who = formatAddress(who);
                     }
@@ -713,10 +713,10 @@ public final class WaveTapbacks {
             });
         }
 
-        WaveIMessageDb.Info msgInfo = WaveIMessageDb.get(a).infoForUri(msgUri);
-        final List<WaveIMessageDb.Version> editHist = (msgInfo != null && msgInfo.edited())
-                ? WaveIMessageDb.get(a).editHistoryForUri(msgUri)
-                : Collections.<WaveIMessageDb.Version>emptyList();
+        WaveMmDb.Info msgInfo = WaveMmDb.get(a).infoForUri(msgUri);
+        final List<WaveMmDb.Version> editHist = (msgInfo != null && msgInfo.edited())
+                ? WaveMmDb.get(a).editHistoryForUri(msgUri)
+                : Collections.<WaveMmDb.Version>emptyList();
         if (!editHist.isEmpty()) {
             b.setNegativeButton("Edits", new DialogInterface.OnClickListener() {
                 @Override
@@ -729,7 +729,7 @@ public final class WaveTapbacks {
         b.show();
     }
 
-    private static void showEditHistory(final Activity a, List<WaveIMessageDb.Version> hist) {
+    private static void showEditHistory(final Activity a, List<WaveMmDb.Version> hist) {
         if (hist == null || hist.isEmpty()) return;
         final int accent = chatColor();
         final Dialog dlg = new Dialog(a);
@@ -762,7 +762,7 @@ public final class WaveTapbacks {
 
         int n = hist.size();
         for (int i = 0; i < n; i++) {
-            WaveIMessageDb.Version v = hist.get(i);
+            WaveMmDb.Version v = hist.get(i);
             boolean isCurrent = (i == n - 1);
             String tag = (i == 0) ? "Original" : (isCurrent ? "Current" : "Edit " + i);
             String when = v.ts > 0 ? android.text.format.DateUtils.formatDateTime(a, v.ts,
@@ -834,13 +834,13 @@ public final class WaveTapbacks {
 
     /** Mini reaction badge matching flipped chat colors (yours = white, theirs = contact color). */
     private static final class MiniBadgeView extends View {
-        private final WaveIMessageDb.Reaction r;
+        private final WaveMmDb.Reaction r;
         private final int contactColor;
         private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        MiniBadgeView(Context c, WaveIMessageDb.Reaction r, int contactColor) {
+        MiniBadgeView(Context c, WaveMmDb.Reaction r, int contactColor) {
             super(c);
             this.r = r;
             this.contactColor = contactColor;
@@ -912,27 +912,27 @@ public final class WaveTapbacks {
             menu.removeItem(MENU_REACTIONS);
             menu.removeItem(MENU_EDIT_HISTORY);
             menu.removeItem(MENU_DOWNLOAD_FILES);
-            final WaveIMessageDb db = WaveIMessageDb.get(a);
+            final WaveMmDb db = WaveMmDb.get(a);
             int files = db.filesFor(mi.mMessageUri).size();
             if (files > 0) {
                 menu.add(0, MENU_DOWNLOAD_FILES, 0, files == 1 ? "Download file" : "Download " + files + " files")
                         .setOnMenuItemClickListener(item -> {
-                            WaveIMessageSave.downloadFiles(a, mi.mMessageUri);
+                            WaveMmSave.downloadFiles(a, mi.mMessageUri);
                             return true;
                         });
             }
-            final WaveIMessageDb.Msg msg = db.byUri(mi.mMessageUri);
+            final WaveMmDb.Msg msg = db.byUri(mi.mMessageUri);
             if (msg == null || TextUtils.isEmpty(msg.appleId)) return;
-            WaveIMessageDb.Info info = db.infoForUri(mi.mMessageUri);
-            boolean unsent = (info != null && info.unsent()) || WaveIMessageStore.UNSENT.equals(msg.text);
+            WaveMmDb.Info info = db.infoForUri(mi.mMessageUri);
+            boolean unsent = (info != null && info.unsent()) || WaveMmStore.UNSENT.equals(msg.text);
             boolean notice = (info != null && info.notice());
-            if (!unsent && !notice && WaveIMessageHost.connected() != null) {
+            if (!unsent && !notice && WaveMmHost.connected() != null) {
                 menu.add(0, MENU_REACT, 0, "React").setOnMenuItemClickListener(item -> {
                     showReactPicker(a, mi.mMessageUri, msg);
                     return true;
                 });
             }
-            List<WaveIMessageDb.Reaction> rs = reactions(a, mi.mMessageUri);
+            List<WaveMmDb.Reaction> rs = reactions(a, mi.mMessageUri);
             if (!rs.isEmpty()) {
                 menu.add(0, MENU_REACTIONS, 0, "Reactions (" + rs.size() + ")")
                         .setOnMenuItemClickListener(item -> {
@@ -941,7 +941,7 @@ public final class WaveTapbacks {
                         });
             }
             if (info != null && info.edited()) {
-                final List<WaveIMessageDb.Version> hist = db.editHistoryForUri(mi.mMessageUri);
+                final List<WaveMmDb.Version> hist = db.editHistoryForUri(mi.mMessageUri);
                 if (!hist.isEmpty()) {
                     menu.add(0, MENU_EDIT_HISTORY, 0, "Edit history")
                             .setOnMenuItemClickListener(item -> {
@@ -956,26 +956,26 @@ public final class WaveTapbacks {
     }
 
     public static boolean canReactToUri(Context ctx, Uri msgUri) {
-        if (ctx == null || msgUri == null || WaveIMessageHost.connected() == null) return false;
-        WaveIMessageDb db = WaveIMessageDb.get(ctx);
-        WaveIMessageDb.Msg msg = db.byUri(msgUri);
+        if (ctx == null || msgUri == null || WaveMmHost.connected() == null) return false;
+        WaveMmDb db = WaveMmDb.get(ctx);
+        WaveMmDb.Msg msg = db.byUri(msgUri);
         if (msg == null || TextUtils.isEmpty(msg.appleId)) return false;
-        WaveIMessageDb.Info info = db.infoForUri(msgUri);
+        WaveMmDb.Info info = db.infoForUri(msgUri);
         if (info != null && (info.unsent() || info.notice())) return false;
-        return !WaveIMessageStore.UNSENT.equals(msg.text);
+        return !WaveMmStore.UNSENT.equals(msg.text);
     }
 
     public static void showReactPickerForUri(Activity a, Uri msgUri) {
         if (a == null || msgUri == null) return;
-        WaveIMessageDb.Msg msg = WaveIMessageDb.get(a).byUri(msgUri);
+        WaveMmDb.Msg msg = WaveMmDb.get(a).byUri(msgUri);
         if (msg == null || TextUtils.isEmpty(msg.appleId)) return;
         showReactPicker(a, msgUri, msg);
     }
 
     /** Native Sonim Material AlertDialog with single-row 6-reaction D-pad selector. */
-    private static void showReactPicker(final Activity a, final Uri uri, final WaveIMessageDb.Msg msg) {
+    private static void showReactPicker(final Activity a, final Uri uri, final WaveMmDb.Msg msg) {
         int mine = -1;
-        for (WaveIMessageDb.Reaction r : reactions(a, uri)) {
+        for (WaveMmDb.Reaction r : reactions(a, uri)) {
             if (r.isMine()) mine = r.kind;
         }
         final int current = mine;
@@ -1121,16 +1121,16 @@ public final class WaveTapbacks {
     }
 
     /** Applies the tapback right away and sends it; puts the old one back if sending fails. */
-    private static void send(final Activity a, final Uri uri, final WaveIMessageDb.Msg msg, final int kind,
+    private static void send(final Activity a, final Uri uri, final WaveMmDb.Msg msg, final int kind,
                              final boolean enable, final int previous) {
         final Context app = a.getApplicationContext();
-        final WaveIMessageHost host = WaveIMessageHost.connected();
+        final WaveMmHost host = WaveMmHost.connected();
         if (host == null) {
             Toast.makeText(a, "iMessage isn't connected", Toast.LENGTH_SHORT).show();
             return;
         }
-        final WaveIMessageDb db = WaveIMessageDb.get(app);
-        db.setReaction(msg.appleId, WaveIMessageDb.ME, kind, null, enable);
+        final WaveMmDb db = WaveMmDb.get(app);
+        db.setReaction(msg.appleId, WaveMmDb.ME, kind, null, enable);
         changed(app);
         new Thread(() -> {
             String error;
@@ -1138,19 +1138,19 @@ public final class WaveTapbacks {
                 List<String> targets = msg.targets;
                 String guid = msg.guid;
                 if (TextUtils.isEmpty(guid)) {
-                    guid = host.config().getSenderGuid(WaveIMessageConfig.conversationKeyForTargets(targets));
+                    guid = host.config().getSenderGuid(WaveMmConfig.conversationKeyForTargets(targets));
                 }
                 String id = host.sendReaction(targets, guid, msg.appleId, kind, null, enable,
                         msg.text == null ? "" : msg.text);
-                WaveIMessageHost.SendOutcome r = host.awaitSendResult(id, 30_000L);
+                WaveMmHost.SendOutcome r = host.awaitSendResult(id, 30_000L);
                 error = r.ok ? null : r.error;
             } catch (Throwable t) {
                 error = String.valueOf(t.getMessage());
             }
             if (error == null) return;
             Log.w(TAG, "tapback send failed: " + error);
-            db.setReaction(msg.appleId, WaveIMessageDb.ME, kind, null, false);
-            if (previous >= 0) db.setReaction(msg.appleId, WaveIMessageDb.ME, previous, null, true);
+            db.setReaction(msg.appleId, WaveMmDb.ME, kind, null, false);
+            if (previous >= 0) db.setReaction(msg.appleId, WaveMmDb.ME, previous, null, true);
             changed(app);
             MAIN.post(() -> Toast.makeText(app, "Couldn't send reaction", Toast.LENGTH_SHORT).show());
         }, "wave-tapback").start();

@@ -9,14 +9,14 @@ import android.os.Looper;
 import com.android.mms.ExceedMessageSizeException;
 import com.android.mms.model.SlideshowModel;
 import com.android.mms.ui.ComposeMessageActivity;
-import com.android.mms.wave.imsg.MediaClient;
+import com.android.mms.wave.mm.MediaClient;
 import com.google.android.mms.pdu.SendReq;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /** Local attachment policy. The stock MMS limits are never changed globally. */
-public final class WaveIMessageAttachments {
+public final class WaveMmAttachments {
     public static final int LIMIT_ERROR = -8;
     public static final String LIMIT_MESSAGE = "iMessage attachments can total up to 30 MiB.";
     // Local-only marker in the existing MMS message-class column. A marked row must never
@@ -31,7 +31,7 @@ public final class WaveIMessageAttachments {
         boolean exceeded;
     }
 
-    private WaveIMessageAttachments() {}
+    private WaveMmAttachments() {}
 
     /** Capture the current composer route on the UI thread before stock dispatches its video worker. */
     public static Runnable wrapVideo(ComposeMessageActivity activity, WorkingMessage message, Runnable work) {

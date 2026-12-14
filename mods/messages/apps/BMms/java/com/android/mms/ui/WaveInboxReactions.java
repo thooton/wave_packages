@@ -11,9 +11,9 @@ import android.util.Log;
 import android.widget.CursorAdapter;
 
 import com.android.mms.data.Conversation;
-import com.android.mms.transaction.WaveIMessageStore;
-import com.android.mms.wave.WaveIMessageDb;
-import com.android.mms.wave.imsg.Body;
+import com.android.mms.transaction.WaveMmStore;
+import com.android.mms.wave.WaveMmDb;
+import com.android.mms.wave.mm.Body;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -201,7 +201,7 @@ public final class WaveInboxReactions {
         if (eventsRevision != revision) {
             List<Event> events = new ArrayList<>();
             boolean hasHeart = false;
-            try (Cursor c = WaveIMessageDb.get(app).inboxReactions()) {
+            try (Cursor c = WaveMmDb.get(app).inboxReactions()) {
                 while (ticket == generation && c.moveToNext()) {
                     Event event = new Event(c);
                     events.add(event);
@@ -231,9 +231,9 @@ public final class WaveInboxReactions {
             if (ticket != generation) return null;
             Long thread = threads.get(event.uri);
             if (thread == null || !seenThreads.add(thread) || event.kind != Body.REACT_HEART) continue;
-            String who = WaveIMessageDb.ME.equals(event.sender) ? "You"
-                    : event.group ? WaveIMessageStore.displayName(app, event.sender) : null;
-            String text = WaveIMessageStore.snippet(event.text == null ? "" : event.text.replace('\r', ' '), 60);
+            String who = WaveMmDb.ME.equals(event.sender) ? "You"
+                    : event.group ? WaveMmStore.displayName(app, event.sender) : null;
+            String text = WaveMmStore.snippet(event.text == null ? "" : event.text.replace('\r', ' '), 60);
             String verb = who == null ? "Loved" : who + " loved";
             out.put(thread, new Preview(event.time, verb + (text.isEmpty() ? " a message" : " \"" + text + "\"")));
         }

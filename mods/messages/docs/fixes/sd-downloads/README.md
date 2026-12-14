@@ -1,7 +1,7 @@
 # Save Messages exports on the SD card
 
 The conversation menu and the stock attachment, full-screen playback, and
-inline contact viewers all use `WaveIMessageSave`. A small platform Fragment
+inline contact viewers all use `WaveMmSave`. A small platform Fragment
 receives the Android 8.1 whole-card grant result, without adding an Activity
 or replacing stock `onActivityResult` handlers. The mod compiles the shared
 `Card` and `CardGrant` sources directly. Writes go through DocumentsContract,
