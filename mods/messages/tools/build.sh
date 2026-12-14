@@ -49,3 +49,6 @@ done
 if [ "$#" -eq 0 ] && [ -f "$ROOT/framework/gmsp/build.sh" ]; then
     bash "$ROOT/framework/gmsp/build.sh"
 fi
+if [ "$#" -eq 0 ] && [ -n "${IMSG_SERVER_DIR:-}" ] && [ -f "$IMSG_SERVER_DIR/scripts/build-android.sh" ]; then
+    bash "$IMSG_SERVER_DIR/scripts/build-android.sh" "$ROOT/build/native/arm/libimsg_core.so"
+fi

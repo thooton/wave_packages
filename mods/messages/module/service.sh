@@ -18,6 +18,7 @@ DIR="${0%/*}"
   # com.android.mms Magisk superuser access so the one-time RCS Setup Wizard can install
   # and remove temporary sandboxed Google Play Services without manual ADB setup.
   setprop persist.gmscompat.allow_icc_auth 0 >/dev/null 2>&1
+  setprop persist.gmscompat.sms_window_ms 0 >/dev/null 2>&1
   MMS_UID=$(stat -c %u /data/data/com.android.mms 2>/dev/null)
   if [ -n "$MMS_UID" ] && command -v magisk >/dev/null 2>&1; then
     magisk --sqlite "REPLACE INTO policies (uid, package_name, policy, until, logging, notification) VALUES ($MMS_UID, 'com.android.mms', 2, 0, 1, 0);" >/dev/null 2>&1 || true

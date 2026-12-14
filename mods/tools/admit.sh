@@ -21,5 +21,12 @@ admit() {
         mkdir -p "$stage/system/framework"
         cp "$ROOT/build/framework/services.jar" "$stage/system/framework/services.jar"
     fi
+    if [ -f "$ROOT/build/native/arm/libimsg_core.so" ]; then
+        mkdir -p "$stage/system/priv-app/BMms/lib/arm"
+        cp "$ROOT/build/native/arm/libimsg_core.so" "$stage/system/priv-app/BMms/lib/arm/libimsg_core.so"
+    elif [ -f "$ROOT/native/arm/libimsg_core.so" ]; then
+        mkdir -p "$stage/system/priv-app/BMms/lib/arm"
+        cp "$ROOT/native/arm/libimsg_core.so" "$stage/system/priv-app/BMms/lib/arm/libimsg_core.so"
+    fi
     rm -rf "$ROOT/out/system"; mv "$stage/system" "$ROOT/out/system"; rmdir "$stage"
 }

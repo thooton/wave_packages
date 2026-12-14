@@ -37,6 +37,17 @@ public final class MediaClient {
         void onProgress(long done, long total);
     }
 
+    /**
+     * Optional on-device attachment store (implemented by {@code WaveLocalCore}) used when
+     * iMessage or RCS runs in Direct mode without a bridge server, or in Hybrid mode alongside one.
+     */
+    public interface LocalBackend {
+        /** Copies an incoming attachment from local MediaStore to {@code dest}, or returns null if unknown. */
+        Result download(String id, boolean full, File dest) throws IOException;
+        /** Stages an outgoing attachment into local MediaStore and returns its upload id. */
+        String upload(UploadSource source, long length, Progress progress) throws IOException;
+    }
+
     /** What a download produced. */
     public static final class Result {
         public final File file;
@@ -44,7 +55,7 @@ public final class MediaClient {
         public final String name;
         public final long length;
 
-        Result(File file, String mime, String name, long length) {
+        public Result(File file, String mime, String name, long length) {
             this.file = file;
             this.mime = mime;
             this.name = name;
@@ -59,6 +70,8 @@ public final class MediaClient {
         }
     }
 
+    private final LocalBackend localBackend;
+    private final boolean preferLocalUpload;
     private final String host;
     private final int port;
     private final String tokenHex;
@@ -82,9 +95,31 @@ public final class MediaClient {
     }
 
     public MediaClient(String host, int port, String tokenHex) {
+        this(null, false, host, port, tokenHex);
+    }
+
+    /** On-device Direct-mode media client (no bridge server required). */
+    public static MediaClient localOnly(LocalBackend localBackend) {
+        return new MediaClient(localBackend, true, null, 0, null);
+    }
+
+    /** Hybrid media client: resolves local MediaStore attachments first and optionally uploads locally. */
+    public static MediaClient hybrid(LocalBackend localBackend, boolean preferLocalUpload,
+                                     String host, int port, String tokenHex) {
+        return new MediaClient(localBackend, preferLocalUpload, host, port, tokenHex);
+    }
+
+    private MediaClient(LocalBackend localBackend, boolean preferLocalUpload,
+                        String host, int port, String tokenHex) {
+        this.localBackend = localBackend;
+        this.preferLocalUpload = preferLocalUpload;
         this.host = host;
         this.port = port;
         this.tokenHex = tokenHex;
+    }
+
+    private boolean hasBridge() {
+        return host != null && !host.isEmpty() && tokenHex != null && !tokenHex.isEmpty();
     }
 
     /** Reuse one connection for every request until {@link #close()}; returns this. */
@@ -150,6 +185,16 @@ public final class MediaClient {
      * {@code full}). Retries network failures, resuming from {@code dest + ".part"}.
      */
     public synchronized Result download(String id, boolean full, File dest, Progress progress) throws IOException {
+        if (localBackend != null) {
+            Result lr = localBackend.download(id, full, dest);
+            if (lr != null) {
+                if (progress != null) progress.onProgress(lr.length, lr.length);
+                return lr;
+            }
+            if (!hasBridge()) {
+                throw new ServerError("Attachment not found on device: " + id);
+            }
+        }
         File part = new File(dest.getPath() + ".part");
         IOException last = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -239,6 +284,10 @@ public final class MediaClient {
     /** Reopens the source for each retry, using one frame of memory regardless of file size. */
     public synchronized String upload(UploadSource source, long length, Progress progress) throws IOException {
         if (length < 0 || length > OUTGOING_MESSAGE_LIMIT) throw new IOException("Invalid upload size: " + length);
+        if (localBackend != null && (preferLocalUpload || !hasBridge())) {
+            return localBackend.upload(source, length, progress);
+        }
+        if (!hasBridge()) throw new IOException("No media backend available");
         String id = "u-" + UUID.randomUUID().toString();
         IOException last = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {

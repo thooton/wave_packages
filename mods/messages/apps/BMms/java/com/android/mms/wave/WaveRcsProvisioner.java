@@ -241,11 +241,13 @@ public final class WaveRcsProvisioner {
             // needed by Constellation phone-number verification (zero privileged/signature perms,
             // zero contacts/location/camera/mic/storage).
             grantTemporaryConstellationPerms();
-            // Open narrow temporary SIM-auth gate strictly for TS.43 EAP-AKA
-            suExec("setprop persist.gmscompat.allow_icc_auth 1");
+            // Open narrow temporary SIM-auth gate strictly for TS.43 EAP-AKA and record the
+            // verification SMS window start so TelephonyProvider blocks all prior user SMS/MMS.
+            suExec("setprop persist.gmscompat.sms_window_ms " + System.currentTimeMillis()
+                    + "; setprop persist.gmscompat.allow_icc_auth 1");
 
             ExtractedConfig extracted = runHeadlessProvisioningAndPoll(cb);
-            suExec("setprop persist.gmscompat.allow_icc_auth 0");
+            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0");
 
             if (extracted == null || TextUtils.isEmpty(extracted.configJson)) {
                 if (extracted != null && !TextUtils.isEmpty(extracted.error)) {
@@ -284,13 +286,24 @@ public final class WaveRcsProvisioner {
                 touchedSystem = false;
                 googleRemoved = !hasAnyGooglePackagesInstalled();
 
-                // --- Step 6: Connect RCS on imsg-server ---
+                // --- Step 6: Connect RCS (Direct on-device or Bridge server) ---
+                boolean useDirect = host != null && (host.config().isRcsDirect()
+                        || (!host.config().isServerPaired() && WaveLocalCore.isAvailable()));
+                if (host != null && host.config().getRcsMode() == WaveIMessageConfig.MODE_OFF) {
+                    host.config().setRcsMode(useDirect
+                            ? WaveIMessageConfig.MODE_DIRECT
+                            : (host.config().isServerPaired() ? WaveIMessageConfig.MODE_SERVER : WaveIMessageConfig.MODE_DIRECT));
+                }
                 emit(cb, 6, "Connecting RCS",
-                        "Sending transport token to your server...");
+                        useDirect ? "Starting on-device RCS connection..." : "Sending transport token to your server...");
                 if (host != null && !TextUtils.isEmpty(scrubbed)) {
+                    if (host.config().isRcsDirect()) {
+                        host.startOrRestart();
+                        sleepQuiet(800L);
+                    }
                     host.pushRcsCredentials(scrubbed);
                     host.scheduleRcsAutoRefresh();
-                    // Wait briefly for server to report connected (if paired & online)
+                    // Wait briefly for Direct core or bridge server to report connected
                     for (int i = 0; i < 16 && !cancelled.get(); i++) {
                         if (host.isRcsConnected()) {
                             serverConnected = true;
@@ -312,8 +325,8 @@ public final class WaveRcsProvisioner {
                         "Removing temporary Google apps and restoring Messages...");
                 cleanupTemporaryPackages();
             } else {
-                // Always double-check narrow gate is closed
-                try { suExec("setprop persist.gmscompat.allow_icc_auth 0"); } catch (Throwable ignored) {}
+                // Always double-check narrow gates are closed
+                try { suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0"); } catch (Throwable ignored) {}
             }
             googleRemoved = !hasAnyGooglePackagesInstalled();
         }
@@ -324,7 +337,7 @@ public final class WaveRcsProvisioner {
 
     private void cleanupTemporaryPackages() {
         try {
-            suExec("setprop persist.gmscompat.allow_icc_auth 0");
+            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0");
         } catch (Throwable ignored) {}
         try {
             setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
@@ -639,17 +652,27 @@ public final class WaveRcsProvisioner {
     ) throws Exception {
         checkCancelled();
         WaveIMessageConfig cfg = new WaveIMessageConfig(ctx);
-        if (!cfg.isConfigured()) {
-            throw new IllegalStateException(
-                    "Pair with your imsg-server first (or stage bootstrap APKs with `imsg-server rcs-bootstrap import`).");
+        String urlStr;
+        String tokenHex = null;
+        String sourceLabel;
+        if (cfg.isServerPaired()) {
+            String hostName = cfg.getHost();
+            int port = cfg.getPort();
+            tokenHex = cfg.getTokenHex();
+            urlStr = (port == 443)
+                    ? ("https://" + hostName + "/rcs-bootstrap/" + filename)
+                    : ("https://" + hostName + ":" + port + "/rcs-bootstrap/" + filename);
+            sourceLabel = "your server";
+        } else {
+            String base = cfg.getBootstrapBaseUrl();
+            if (TextUtils.isEmpty(base) || !base.startsWith("https://")) {
+                throw new IllegalStateException(
+                        "Bootstrap APKs not found locally. Stage them in /data/adb/rcs_bootstrap/, "
+                                + "pair a bridge server, or set an HTTPS bootstrap URL in Modern messaging.");
+            }
+            urlStr = base + "/" + filename;
+            sourceLabel = "mirror";
         }
-        String hostName = cfg.getHost();
-        int port = cfg.getPort();
-        String tokenHex = cfg.getTokenHex();
-
-        String urlStr = (port == 443)
-                ? ("https://" + hostName + "/rcs-bootstrap/" + filename)
-                : ("https://" + hostName + ":" + port + "/rcs-bootstrap/" + filename);
 
         File cacheDir = new File(ctx.getCacheDir(), DOWNLOAD_CACHE_SUBDIR);
         if (!cacheDir.exists() && !cacheDir.mkdirs()) {
@@ -660,7 +683,7 @@ public final class WaveRcsProvisioner {
         if (partFile.exists()) partFile.delete();
         if (finalFile.exists()) finalFile.delete();
 
-        emit(cb, 1, "Downloading setup packages", "Fetching " + displayLabel + " from your server...");
+        emit(cb, 1, "Downloading setup packages", "Fetching " + displayLabel + " from " + sourceLabel + "...");
         Log.i(TAG, "downloading bootstrap APK from " + urlStr);
 
         HttpsURLConnection conn = (HttpsURLConnection) new URL(urlStr).openConnection();
@@ -669,7 +692,9 @@ public final class WaveRcsProvisioner {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(60000);
             conn.setUseCaches(false);
-            conn.setRequestProperty("Authorization", "Bearer " + tokenHex);
+            if (!TextUtils.isEmpty(tokenHex)) {
+                conn.setRequestProperty("Authorization", "Bearer " + tokenHex);
+            }
             conn.setRequestProperty("Accept", "application/vnd.android.package-archive");
 
             int code = conn.getResponseCode();

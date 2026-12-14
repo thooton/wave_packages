@@ -34,6 +34,7 @@ import android.widget.Toast;
 
 import com.android.mms.wave.WaveIMessageConfig;
 import com.android.mms.wave.WaveIMessageHost;
+import com.android.mms.wave.WaveLocalCore;
 import com.android.mms.wave.WaveRcsAcsClient;
 import com.android.mms.wave.WaveRcsCredSync;
 import com.android.mms.wave.WaveRcsProvisioner;
@@ -155,49 +156,39 @@ public final class WaveIMessageSettings {
         PreferenceScreen screen = a.getPreferenceManager().createPreferenceScreen(a);
         a.setPreferenceScreen(screen);
 
-        final boolean serverConfigured = cfg.isConfigured();
+        final boolean serverPaired = cfg.isServerPaired();
         final boolean rcsConfigured = WaveRcsAcsClient.isConfigured(a) && WaveRcsAcsClient.isEnabled(a);
-
-        // --- Bridge / Server section ---
-        final SwitchPreference enablePref;
-        final Preference serverStatusPref;
-        if (serverConfigured) {
-            enablePref = new SwitchPreference(a);
-            enablePref.setPersistent(false);
-            enablePref.setTitle("Modern messaging");
-            enablePref.setSummary("Connect to your bridge server for iMessage & RCS");
-            enablePref.setChecked(cfg.isEnabledRaw());
-            screen.addPreference(enablePref);
-
-            serverStatusPref = new Preference(a);
-            serverStatusPref.setPersistent(false);
-            serverStatusPref.setTitle("Server connection");
-            screen.addPreference(serverStatusPref);
-        } else {
-            enablePref = null;
-            serverStatusPref = null;
-            Preference pairPrompt = new Preference(a);
-            pairPrompt.setPersistent(false);
-            pairPrompt.setTitle("Pair messaging server");
-            pairPrompt.setSummary("Connect your server to enable iMessage & RCS");
-            pairPrompt.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
-                @Override
-                public boolean onPreferenceClick(Preference p) {
-                    launchSubScreen(a, MSG_TYPE_WIZARD, true);
-                    return true;
-                }
-            });
-            screen.addPreference(pairPrompt);
-        }
+        final int imMode = cfg.getIMessageMode();
+        final int rcsMode = cfg.getRcsMode();
 
         // --- iMessage section ---
         PreferenceCategory imCat = new PreferenceCategory(a);
         imCat.setTitle("iMessage");
         screen.addPreference(imCat);
 
+        final Preference imModePref = new Preference(a);
+        imModePref.setPersistent(false);
+        imModePref.setTitle("iMessage mode");
+        imModePref.setSummary(WaveIMessageConfig.modeLabel(imMode));
+        imCat.addPreference(imModePref);
+
+        final Preference directRelayPref;
+        if (imMode == WaveIMessageConfig.MODE_DIRECT) {
+            directRelayPref = new Preference(a);
+            directRelayPref.setPersistent(false);
+            directRelayPref.setTitle("Validation relay");
+            String rh = cfg.getDirectRelayHost();
+            directRelayPref.setSummary(TextUtils.isEmpty(rh)
+                    ? "Not set (tap to add Apple relay)"
+                    : rh);
+            imCat.addPreference(directRelayPref);
+        } else {
+            directRelayPref = null;
+        }
+
         final Preference handlesPref;
         final Preference renewalPref;
-        if (serverConfigured) {
+        if (cfg.isIMessageActive()) {
             handlesPref = new Preference(a);
             handlesPref.setPersistent(false);
             handlesPref.setSelectable(false);
@@ -212,24 +203,32 @@ public final class WaveIMessageSettings {
         } else {
             handlesPref = null;
             renewalPref = null;
-            Preference setupIm = new Preference(a);
-            setupIm.setPersistent(false);
-            setupIm.setTitle("Set up iMessage");
-            setupIm.setSummary("Pair server and register your number");
-            setupIm.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
-                @Override
-                public boolean onPreferenceClick(Preference p) {
-                    launchSubScreen(a, MSG_TYPE_WIZARD, true);
-                    return true;
-                }
-            });
-            imCat.addPreference(setupIm);
+            if (imMode == WaveIMessageConfig.MODE_SERVER && !serverPaired) {
+                Preference pairIm = new Preference(a);
+                pairIm.setPersistent(false);
+                pairIm.setTitle("Pair bridge server");
+                pairIm.setSummary("Required for Via bridge server mode");
+                pairIm.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+                    @Override
+                    public boolean onPreferenceClick(Preference p) {
+                        launchSubScreen(a, MSG_TYPE_WIZARD, true);
+                        return true;
+                    }
+                });
+                imCat.addPreference(pairIm);
+            }
         }
 
         // --- RCS section ---
         PreferenceCategory rcsCat = new PreferenceCategory(a);
         rcsCat.setTitle("RCS");
         screen.addPreference(rcsCat);
+
+        final Preference rcsModePref = new Preference(a);
+        rcsModePref.setPersistent(false);
+        rcsModePref.setTitle("RCS mode");
+        rcsModePref.setSummary(WaveIMessageConfig.modeLabel(rcsMode));
+        rcsCat.addPreference(rcsModePref);
 
         final Preference rcsStatusPref = new Preference(a);
         rcsStatusPref.setPersistent(false);
@@ -247,6 +246,18 @@ public final class WaveIMessageSettings {
         }
         rcsCat.addPreference(rcsActionPref);
 
+        final Preference rcsPollPref;
+        if (rcsMode == WaveIMessageConfig.MODE_DIRECT) {
+            rcsPollPref = new Preference(a);
+            rcsPollPref.setPersistent(false);
+            rcsPollPref.setTitle("Sleep poll interval");
+            int pollS = cfg.getRcsSleepPollSecs();
+            rcsPollPref.setSummary("Instant when awake \u00b7 every " + WaveIMessageHost.formatInterval(pollS) + " asleep");
+            rcsCat.addPreference(rcsPollPref);
+        } else {
+            rcsPollPref = null;
+        }
+
         final Preference rcsResetPref;
         if (rcsConfigured) {
             rcsResetPref = new Preference(a);
@@ -256,6 +267,49 @@ public final class WaveIMessageSettings {
             rcsCat.addPreference(rcsResetPref);
         } else {
             rcsResetPref = null;
+        }
+
+        // --- Optional Bridge Server section ---
+        PreferenceCategory bridgeCat = new PreferenceCategory(a);
+        bridgeCat.setTitle("Bridge server (optional)");
+        screen.addPreference(bridgeCat);
+
+        final Preference serverStatusPref;
+        final Preference pairAgainPref;
+        final Preference unpairPref;
+        if (serverPaired) {
+            serverStatusPref = new Preference(a);
+            serverStatusPref.setPersistent(false);
+            serverStatusPref.setTitle("Server connection");
+            bridgeCat.addPreference(serverStatusPref);
+
+            pairAgainPref = new Preference(a);
+            pairAgainPref.setPersistent(false);
+            pairAgainPref.setTitle("Pair again");
+            pairAgainPref.setSummary("Connect with a new pairing code");
+            bridgeCat.addPreference(pairAgainPref);
+
+            unpairPref = new Preference(a);
+            unpairPref.setPersistent(false);
+            unpairPref.setTitle("Unpair bridge server");
+            unpairPref.setSummary("Keep Direct on-device settings");
+            bridgeCat.addPreference(unpairPref);
+        } else {
+            serverStatusPref = null;
+            pairAgainPref = null;
+            unpairPref = null;
+            Preference pairPrompt = new Preference(a);
+            pairPrompt.setPersistent(false);
+            pairPrompt.setTitle("Pair bridge server");
+            pairPrompt.setSummary("Optional \u00b7 offload push & iMessage relay to a server");
+            pairPrompt.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+                @Override
+                public boolean onPreferenceClick(Preference p) {
+                    launchSubScreen(a, MSG_TYPE_WIZARD, true);
+                    return true;
+                }
+            });
+            bridgeCat.addPreference(pairPrompt);
         }
 
         // --- Messaging options ---
@@ -288,32 +342,26 @@ public final class WaveIMessageSettings {
         notifPref.setChecked(cfg.isConnectionNotificationShown());
         connCat.addPreference(notifPref);
 
-        final Preference reconnectPref;
-        final Preference pairAgainPref;
-        final Preference clearPref;
-        if (serverConfigured) {
-            reconnectPref = new Preference(a);
-            reconnectPref.setPersistent(false);
-            reconnectPref.setTitle("Reconnect");
-            reconnectPref.setSummary("Refresh server connection, iMessage & RCS");
-            connCat.addPreference(reconnectPref);
+        final Preference reconnectPref = new Preference(a);
+        reconnectPref.setPersistent(false);
+        reconnectPref.setTitle("Reconnect");
+        reconnectPref.setSummary("Refresh active iMessage & RCS connections");
+        connCat.addPreference(reconnectPref);
 
-            pairAgainPref = new Preference(a);
-            pairAgainPref.setPersistent(false);
-            pairAgainPref.setTitle("Pair again");
-            pairAgainPref.setSummary("Connect with a new pairing code");
-            connCat.addPreference(pairAgainPref);
+        final Preference bootstrapUrlPref = new Preference(a);
+        bootstrapUrlPref.setPersistent(false);
+        bootstrapUrlPref.setTitle("RCS bootstrap URL");
+        String bUrl = cfg.getBootstrapBaseUrl();
+        bootstrapUrlPref.setSummary(TextUtils.isEmpty(bUrl)
+                ? "Optional HTTPS mirror (used without a bridge server)"
+                : bUrl);
+        connCat.addPreference(bootstrapUrlPref);
 
-            clearPref = new Preference(a);
-            clearPref.setPersistent(false);
-            clearPref.setTitle("Clear setup");
-            clearPref.setSummary("Disconnect and forget server & RCS");
-            connCat.addPreference(clearPref);
-        } else {
-            reconnectPref = null;
-            pairAgainPref = null;
-            clearPref = null;
-        }
+        final Preference clearPref = new Preference(a);
+        clearPref.setPersistent(false);
+        clearPref.setTitle("Clear all setup");
+        clearPref.setSummary("Disconnect and forget server, iMessage & RCS");
+        connCat.addPreference(clearPref);
 
         final Handler main = new Handler(Looper.getMainLooper());
         final Runnable update = new Runnable() {
@@ -329,7 +377,7 @@ public final class WaveIMessageSettings {
                 rcsStatusPref.setSummary(host.formatRcsStatusSummary());
 
                 boolean send = cfg.isSendEnabled();
-                if (reconnectPref != null) reconnectPref.setEnabled(on);
+                reconnectPref.setEnabled(on);
                 sendPref.setEnabled(on);
                 sendPref.setSummary(send
                         ? "Use iMessage or RCS when the contact supports it"
@@ -338,15 +386,81 @@ public final class WaveIMessageSettings {
             }
         };
 
-        if (enablePref != null) {
-            enablePref.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+        imModePref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+            @Override
+            public boolean onPreferenceClick(Preference p) {
+                showModePickerDialog(a, "iMessage mode", cfg.getIMessageMode(), new ModePickCallback() {
+                    @Override
+                    public void onPicked(int mode) {
+                        if (mode == WaveIMessageConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) {
+                            Toast.makeText(a, "On-device core unavailable: " + WaveLocalCore.getLoadError(),
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        cfg.setIMessageMode(mode);
+                        if (mode == WaveIMessageConfig.MODE_SERVER && !cfg.isServerPaired()) {
+                            launchSubScreen(a, MSG_TYPE_WIZARD, true);
+                            return;
+                        }
+                        if (cfg.isEnabled()) host.startOrRestart();
+                        else host.stopAll();
+                        buildModernMessagingScreen(a, host);
+                    }
+                });
+                return true;
+            }
+        });
+
+        rcsModePref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+            @Override
+            public boolean onPreferenceClick(Preference p) {
+                showModePickerDialog(a, "RCS mode", cfg.getRcsMode(), new ModePickCallback() {
+                    @Override
+                    public void onPicked(int mode) {
+                        if (mode == WaveIMessageConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) {
+                            Toast.makeText(a, "On-device core unavailable: " + WaveLocalCore.getLoadError(),
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        cfg.setRcsMode(mode);
+                        if (mode == WaveIMessageConfig.MODE_SERVER && !cfg.isServerPaired()) {
+                            launchSubScreen(a, MSG_TYPE_WIZARD, true);
+                            return;
+                        }
+                        if (cfg.isEnabled()) host.startOrRestart();
+                        else host.stopAll();
+                        buildModernMessagingScreen(a, host);
+                    }
+                });
+                return true;
+            }
+        });
+
+        if (directRelayPref != null) {
+            directRelayPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
                 @Override
-                public boolean onPreferenceChange(Preference p, Object val) {
-                    boolean on = Boolean.TRUE.equals(val);
-                    cfg.setEnabled(on);
-                    if (on) host.startOrRestart();
-                    else host.stopAll();
-                    main.postDelayed(update, 150);
+                public boolean onPreferenceClick(Preference p) {
+                    showDirectRelayDialog(a, host, new Runnable() {
+                        @Override
+                        public void run() {
+                            buildModernMessagingScreen(a, host);
+                        }
+                    });
+                    return true;
+                }
+            });
+        }
+
+        if (rcsPollPref != null) {
+            rcsPollPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+                @Override
+                public boolean onPreferenceClick(Preference p) {
+                    showRcsPollDialog(a, host, new Runnable() {
+                        @Override
+                        public void run() {
+                            buildModernMessagingScreen(a, host);
+                        }
+                    });
                     return true;
                 }
             });
@@ -361,6 +475,43 @@ public final class WaveIMessageSettings {
                 }
             });
         }
+
+        if (unpairPref != null) {
+            unpairPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+                @Override
+                public boolean onPreferenceClick(Preference p) {
+                    new AlertDialog.Builder(a)
+                            .setTitle("Unpair bridge server?")
+                            .setMessage("Removes bridge server credentials. Any service set to Direct (on phone) will keep running.")
+                            .setPositiveButton("Unpair", new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    cfg.clearServerPairing();
+                                    if (cfg.isEnabled()) host.startOrRestart();
+                                    else host.stopAll();
+                                    Toast.makeText(a, "Bridge server unpaired", Toast.LENGTH_SHORT).show();
+                                    buildModernMessagingScreen(a, host);
+                                }
+                            })
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                    return true;
+                }
+            });
+        }
+
+        bootstrapUrlPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+            @Override
+            public boolean onPreferenceClick(Preference p) {
+                showBootstrapUrlDialog(a, cfg, new Runnable() {
+                    @Override
+                    public void run() {
+                        buildModernMessagingScreen(a, host);
+                    }
+                });
+                return true;
+            }
+        });
 
         rcsStatusPref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
             @Override
@@ -517,6 +668,135 @@ public final class WaveIMessageSettings {
                 main.postDelayed(this, 1000L);
             }
         }, 1000L);
+    }
+
+    private interface ModePickCallback {
+        void onPicked(int mode);
+    }
+
+    private static void showModePickerDialog(Activity a, String title, int currentMode, final ModePickCallback cb) {
+        final CharSequence[] items = new CharSequence[]{
+                "Off",
+                "Direct (on phone \u2014 no server)",
+                "Via bridge server"
+        };
+        new AlertDialog.Builder(a)
+                .setTitle(title)
+                .setSingleChoiceItems(items, currentMode, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        if (cb != null) cb.onPicked(which);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static void showRcsPollDialog(final Activity a, final WaveIMessageHost host, final Runnable onDone) {
+        final int[] values = new int[]{60, 120, 300, 600};
+        final CharSequence[] labels = new CharSequence[]{
+                "1 minute (fastest wakeups)",
+                "2 minutes (balanced)",
+                "5 minutes (battery saver)",
+                "10 minutes (max battery)"
+        };
+        int cur = host.config().getRcsSleepPollSecs();
+        int checked = 1;
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == cur) {
+                checked = i;
+                break;
+            }
+        }
+        new AlertDialog.Builder(a)
+                .setTitle("RCS sleep poll interval")
+                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        d.dismiss();
+                        host.config().setRcsSleepPollSecs(values[which]);
+                        host.startOrRestart();
+                        if (onDone != null) onDone.run();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static void showDirectRelayDialog(final Activity a, final WaveIMessageHost host, final Runnable onDone) {
+        final WaveIMessageConfig cfg = host.config();
+        float den = a.getResources().getDisplayMetrics().density;
+        int pad = Math.round(14 * den);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+
+        TextView hint = new TextView(a);
+        hint.setText("Apple iMessage requires a Mac/iPhone validation relay host (e.g. relay.example.com:443).");
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        box.addView(hint);
+
+        final EditText hostEt = new EditText(a);
+        hostEt.setHint("relay.example.com:443");
+        hostEt.setSingleLine(true);
+        hostEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        hostEt.setText(cfg.getDirectRelayHost());
+        box.addView(hostEt);
+
+        final EditText codeEt = new EditText(a);
+        codeEt.setHint("Relay code (optional)");
+        codeEt.setSingleLine(true);
+        codeEt.setText(cfg.getDirectRelayCode());
+        box.addView(codeEt);
+
+        new AlertDialog.Builder(a)
+                .setTitle("Direct iMessage relay")
+                .setView(box)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        cfg.setDirectRelayHost(hostEt.getText().toString().trim());
+                        cfg.setDirectRelayCode(codeEt.getText().toString().trim());
+                        if (cfg.isIMessageDirect()) host.startOrRestart();
+                        if (onDone != null) onDone.run();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private static void showBootstrapUrlDialog(final Activity a, final WaveIMessageConfig cfg, final Runnable onDone) {
+        float den = a.getResources().getDisplayMetrics().density;
+        int pad = Math.round(14 * den);
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(pad, pad / 2, pad, pad / 2);
+
+        TextView hint = new TextView(a);
+        hint.setText("Optional HTTPS base URL hosting gsf.apk, gms.apk & bugle_bootstrap.apk (SHA-256 verified) when no bridge server is paired.");
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        box.addView(hint);
+
+        final EditText urlEt = new EditText(a);
+        urlEt.setHint("https://example.com/rcs-bootstrap");
+        urlEt.setSingleLine(true);
+        urlEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlEt.setText(cfg.getBootstrapBaseUrl());
+        box.addView(urlEt);
+
+        new AlertDialog.Builder(a)
+                .setTitle("RCS bootstrap URL")
+                .setView(box)
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        cfg.setBootstrapBaseUrl(urlEt.getText().toString().trim());
+                        if (onDone != null) onDone.run();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private static void launchSubScreen(Activity a, String msgType, boolean finishCurrent) {
@@ -927,13 +1207,14 @@ public final class WaveIMessageSettings {
             addInfoCard(root,
                     "What it can access",
                     "\u2022 Carrier SIM & number check\n"
-                            + "\u2022 Silent verification SMS\n"
+                            + "\u2022 Only the new verification SMS\n"
                             + "\u2022 Device attestation & network",
                     0xFFFFF8E6, 0xFF8A5300);
 
             addInfoCard(root,
                     "What it cannot access",
-                    "\u2022 No contacts, call log, or files\n"
+                    "\u2022 No existing SMS or MMS history\n"
+                            + "\u2022 No contacts, call log, or files\n"
                             + "\u2022 No location, camera, or mic\n"
                             + "\u2022 No system/privileged access",
                     0xFFEAF6EE, 0xFF1E6F36);
@@ -1027,8 +1308,20 @@ public final class WaveIMessageSettings {
                         : "\u2022 Cleanup finished");
                 addInfoCard(root, "Privacy & status", summary.toString(), 0xFFEAF6EE, 0xFF1E6F36);
 
-                if (!host.config().isConfigured()) {
-                    addBody(root, "Pair your messaging server next to start sending and receiving RCS.");
+                boolean directActive = host.config().isRcsDirect();
+                if (directActive) {
+                    addBody(root, r.serverConnected
+                            ? "RCS is connected directly on your phone (no bridge server needed). Messages to RCS contacts will go over RCS."
+                            : "RCS is set to Direct mode on your phone and will connect automatically when online.");
+                    Button done = addPrimaryButton(root, "Done", new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            openModernMessagingAndFinish();
+                        }
+                    });
+                    setPage(root, done);
+                } else if (!host.config().isServerPaired()) {
+                    addBody(root, "Pair your bridge server next (or switch RCS mode to Direct) to start sending and receiving RCS.");
                     Button pairBtn = addPrimaryButton(root, "Pair server", new View.OnClickListener() {
                         @Override
                         public void onClick(View v) {

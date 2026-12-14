@@ -41,6 +41,24 @@ public final class WaveIMessageConfig {
     private static final String K_NOTIFICATION = "connection_notification";
     private static final String K_HANDLES = "handles_csv";
     private static final String K_PREFERRED = "preferred_handle";
+    private static final String K_IMSG_MODE = "imsg_mode";
+    private static final String K_RCS_MODE = "rcs_mode";
+    private static final String K_DIRECT_RELAY_HOST = "direct_relay_host";
+    private static final String K_DIRECT_RELAY_CODE = "direct_relay_code";
+    private static final String K_RCS_SLEEP_POLL_SECS = "rcs_sleep_poll_secs";
+    private static final String K_BOOTSTRAP_BASE_URL = "bootstrap_base_url";
+
+    public static final int MODE_OFF = 0;
+    public static final int MODE_DIRECT = 1;
+    public static final int MODE_SERVER = 2;
+
+    public static String modeLabel(int mode) {
+        switch (mode) {
+            case MODE_DIRECT: return "Direct (on phone)";
+            case MODE_SERVER: return "Via bridge server";
+            default: return "Off";
+        }
+    }
 
     public static final int CAP_UNKNOWN = 0;
     public static final int CAP_REGISTERED = 1;
@@ -83,11 +101,11 @@ public final class WaveIMessageConfig {
     }
 
     public boolean isEnabled() {
-        return sp.getBoolean(K_ENABLED, false) && isConfigured();
+        return needsServerConnection() || needsLocalCore();
     }
 
     public boolean isEnabledRaw() {
-        return sp.getBoolean(K_ENABLED, false);
+        return sp.getBoolean(K_ENABLED, false) || needsLocalCore();
     }
 
     public void setEnabled(boolean on) {
@@ -95,9 +113,124 @@ public final class WaveIMessageConfig {
     }
 
     public boolean isConfigured() {
+        return isServerPaired();
+    }
+
+    public boolean isServerPaired() {
         return sp.getBoolean(K_CONFIGURED, false)
                 && !TextUtils.isEmpty(getHost())
                 && !TextUtils.isEmpty(getTokenHex());
+    }
+
+    /** Per-service iMessage transport mode: MODE_OFF, MODE_DIRECT, or MODE_SERVER. */
+    public int getIMessageMode() {
+        if (sp.contains(K_IMSG_MODE)) {
+            int m = sp.getInt(K_IMSG_MODE, MODE_OFF);
+            if (m == MODE_DIRECT || m == MODE_SERVER) return m;
+            return MODE_OFF;
+        }
+        // Migrate legacy single-switch paired configuration to Bridge Server mode.
+        return (isServerPaired() && sp.getBoolean(K_ENABLED, false)) ? MODE_SERVER : MODE_OFF;
+    }
+
+    public void setIMessageMode(int mode) {
+        int clamped = (mode == MODE_DIRECT || mode == MODE_SERVER) ? mode : MODE_OFF;
+        SharedPreferences.Editor e = sp.edit().putInt(K_IMSG_MODE, clamped);
+        if (clamped == MODE_SERVER) e.putBoolean(K_ENABLED, true);
+        e.apply();
+    }
+
+    /** Per-service RCS transport mode: MODE_OFF, MODE_DIRECT, or MODE_SERVER. */
+    public int getRcsMode() {
+        if (sp.contains(K_RCS_MODE)) {
+            int m = sp.getInt(K_RCS_MODE, MODE_OFF);
+            if (m == MODE_DIRECT || m == MODE_SERVER) return m;
+            return MODE_OFF;
+        }
+        if (isServerPaired() && sp.getBoolean(K_ENABLED, false)) {
+            return MODE_SERVER;
+        }
+        if (WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx)) {
+            return MODE_DIRECT;
+        }
+        return MODE_OFF;
+    }
+
+    public void setRcsMode(int mode) {
+        int clamped = (mode == MODE_DIRECT || mode == MODE_SERVER) ? mode : MODE_OFF;
+        SharedPreferences.Editor e = sp.edit().putInt(K_RCS_MODE, clamped);
+        if (clamped == MODE_SERVER) e.putBoolean(K_ENABLED, true);
+        e.apply();
+    }
+
+    public boolean isIMessageDirect() {
+        return getIMessageMode() == MODE_DIRECT;
+    }
+
+    public boolean isIMessageServer() {
+        return getIMessageMode() == MODE_SERVER && isServerPaired();
+    }
+
+    public boolean isIMessageActive() {
+        return isIMessageDirect() || isIMessageServer();
+    }
+
+    public boolean isRcsDirect() {
+        return getRcsMode() == MODE_DIRECT;
+    }
+
+    public boolean isRcsServer() {
+        return getRcsMode() == MODE_SERVER && isServerPaired();
+    }
+
+    public boolean isRcsActive() {
+        return isRcsDirect() || isRcsServer();
+    }
+
+    /** True when at least one service is configured to communicate via the paired bridge server. */
+    public boolean needsServerConnection() {
+        return isServerPaired() && (getIMessageMode() == MODE_SERVER || getRcsMode() == MODE_SERVER);
+    }
+
+    /** True when at least one service is configured to run natively on-device via libimsg_core.so. */
+    public boolean needsLocalCore() {
+        return getIMessageMode() == MODE_DIRECT || getRcsMode() == MODE_DIRECT;
+    }
+
+    public String getDirectRelayHost() {
+        return sp.getString(K_DIRECT_RELAY_HOST, "");
+    }
+
+    public void setDirectRelayHost(String host) {
+        sp.edit().putString(K_DIRECT_RELAY_HOST, host == null ? "" : host.trim()).apply();
+    }
+
+    public String getDirectRelayCode() {
+        return sp.getString(K_DIRECT_RELAY_CODE, "");
+    }
+
+    public void setDirectRelayCode(String code) {
+        sp.edit().putString(K_DIRECT_RELAY_CODE, code == null ? "" : code.trim()).apply();
+    }
+
+    public int getRcsSleepPollSecs() {
+        int s = sp.getInt(K_RCS_SLEEP_POLL_SECS, 120);
+        return Math.max(30, Math.min(1800, s));
+    }
+
+    public void setRcsSleepPollSecs(int secs) {
+        int clamped = Math.max(30, Math.min(1800, secs));
+        sp.edit().putInt(K_RCS_SLEEP_POLL_SECS, clamped).apply();
+    }
+
+    public String getBootstrapBaseUrl() {
+        return sp.getString(K_BOOTSTRAP_BASE_URL, "");
+    }
+
+    public void setBootstrapBaseUrl(String url) {
+        String clean = url == null ? "" : url.trim();
+        while (clean.endsWith("/")) clean = clean.substring(0, clean.length() - 1);
+        sp.edit().putString(K_BOOTSTRAP_BASE_URL, clean).apply();
     }
 
     public String getServerUrl() {
@@ -155,9 +288,21 @@ public final class WaveIMessageConfig {
         sp.edit().putBoolean(K_NOTIFICATION, on).apply();
     }
 
-    /** Saves a successful pairing. Clears the previous server's message state. */
+    /**
+     * Saves a successful bridge server pairing. Clears only the previous server's push state,
+     * preserving any Direct on-device mode settings (e.g. Direct RCS alongside Server iMessage).
+     */
     public void savePairing(String host, int port, String clientId, String tokenHex) {
-        clearAll();
+        int prevImMode = getIMessageMode();
+        int prevRcsMode = getRcsMode();
+        String prevRelayHost = getDirectRelayHost();
+        String prevRelayCode = getDirectRelayCode();
+        int prevPollSecs = getRcsSleepPollSecs();
+        String prevBootUrl = getBootstrapBaseUrl();
+
+        clearServerStateOnly();
+
+        int nextImMode = (prevImMode == MODE_OFF) ? MODE_SERVER : prevImMode;
         sp.edit()
                 .putBoolean(K_CONFIGURED, true)
                 .putBoolean(K_ENABLED, true)
@@ -165,11 +310,35 @@ public final class WaveIMessageConfig {
                 .putInt(K_PORT, port)
                 .putString(K_CLIENT_ID, clientId)
                 .putString(K_TOKEN, tokenHex)
+                .putInt(K_IMSG_MODE, nextImMode)
+                .putInt(K_RCS_MODE, prevRcsMode)
+                .putString(K_DIRECT_RELAY_HOST, prevRelayHost)
+                .putString(K_DIRECT_RELAY_CODE, prevRelayCode)
+                .putInt(K_RCS_SLEEP_POLL_SECS, prevPollSecs)
+                .putString(K_BOOTSTRAP_BASE_URL, prevBootUrl)
                 .commit();
     }
 
-    public void clearAll() {
-        sp.edit().clear().commit();
+    /** Disconnects and forgets only the bridge server while preserving Direct mode preferences. */
+    public void clearServerPairing() {
+        SharedPreferences.Editor e = sp.edit()
+                .putBoolean(K_CONFIGURED, false)
+                .putBoolean(K_ENABLED, false)
+                .remove(K_HOST)
+                .remove(K_PORT)
+                .remove(K_CLIENT_ID)
+                .remove(K_TOKEN);
+        if (getIMessageMode() == MODE_SERVER) {
+            e.putInt(K_IMSG_MODE, MODE_OFF);
+        }
+        if (getRcsMode() == MODE_SERVER) {
+            e.putInt(K_RCS_MODE, MODE_OFF);
+        }
+        e.commit();
+        clearServerStateOnly();
+    }
+
+    private void clearServerStateOnly() {
         capsSp.edit().clear().commit();
         guidsSp.edit().clear().commit();
         dedupeSp.edit().clear().commit();
@@ -179,6 +348,11 @@ public final class WaveIMessageConfig {
         }
         File st = stateFile();
         if (st.exists()) st.delete();
+    }
+
+    public void clearAll() {
+        sp.edit().clear().commit();
+        clearServerStateOnly();
     }
 
     public File stateFile() {

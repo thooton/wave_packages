@@ -633,7 +633,7 @@ public final class WaveIMessageSend {
             // Stock MMS retries a message whose sender died; the earlier send may have gone out.
             WaveIMessageHost.SendOutcome r = resumeEarlierSend(host, cfg, uri, only);
             if (r == null) {
-                List<Body.OutAttachment> attachments = uploadMedia(c, host, req);
+                List<Body.OutAttachment> attachments = uploadMedia(c, host, req, targets);
                 if (TextUtils.isEmpty(text) && attachments.isEmpty()) return null;
 
                 String clientMsgId = host.sendMessage(targets, text, guid, attachments);
@@ -775,7 +775,8 @@ public final class WaveIMessageSend {
     }
 
     /** Check the aggregate size before uploading; don't copy a video or song into the heap. */
-    private static List<Body.OutAttachment> uploadMedia(Context c, WaveIMessageHost host, SendReq req)
+    private static List<Body.OutAttachment> uploadMedia(Context c, WaveIMessageHost host, SendReq req,
+                                                        List<String> targets)
             throws IOException {
         PduBody body = req.getBody();
         List<UploadPart> parts = new ArrayList<>();
@@ -794,7 +795,7 @@ public final class WaveIMessageSend {
         }
         List<Body.OutAttachment> out = new ArrayList<>();
         if (parts.isEmpty()) return out;
-        MediaClient mc = host.mediaClient();
+        MediaClient mc = host.mediaClientForTargets(targets);
         if (mc == null) throw new IOException("No media connection");
         mc.keepOpen();
         try {

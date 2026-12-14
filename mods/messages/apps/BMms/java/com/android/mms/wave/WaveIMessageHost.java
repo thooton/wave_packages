@@ -60,7 +60,7 @@ import java.util.Set;
  * brief partial WakeLock only during active socket I/O so the flip phone sleeps completely
  * between dynamic keepalives for minimal power consumption.
  */
-public final class WaveIMessageHost implements PushClient.Listener {
+public final class WaveIMessageHost implements PushClient.Listener, WaveLocalCore.Callback {
     public static final String TAG = "WaveIMsg";
     public static final String ACTION_HOST = "com.android.mms.wave.IMESSAGE_HOST";
     private static final String ACTION_ALARM_WAKEUP = "com.android.mms.wave.IMESSAGE_ALARM_WAKEUP";
@@ -79,9 +79,12 @@ public final class WaveIMessageHost implements PushClient.Listener {
 
     private Service activeService;
     private PushClient client;
+    private WaveLocalCore localCore;
     private boolean netCallbackRegistered;
     private boolean alarmReceiverRegistered;
     private boolean dataSmsReceiverRegistered;
+    private boolean screenReceiverRegistered;
+    private final Set<String> localAccepted = java.util.Collections.synchronizedSet(new HashSet<String>());
 
     // Phone-number setup, driven by the server (Body.SETUP_*; -1 = not heard yet).
     private volatile int setupState = -1;
@@ -127,11 +130,21 @@ public final class WaveIMessageHost implements PushClient.Listener {
             if (due.contains(WakeupClock.WAKE_RCS)) {
                 onRcsRefreshAlarm();
             }
+            WaveLocalCore lc = localCore;
+            for (String key : due) {
+                if (key.startsWith("local:")) {
+                    if (lc != null) {
+                        lc.onWakeupTick(key.substring("local:".length()));
+                    }
+                    wakeupClock.releaseWakeLock(key);
+                }
+            }
             PushClient c = client;
             if (c != null) {
                 c.onWakeupTick();
                 refreshServicePriority();
             } else {
+                if (lc != null) refreshServicePriority();
                 wakeupClock.releaseWakeLock(WakeupClock.HOLD_ALARM);
             }
         }
@@ -159,15 +172,23 @@ public final class WaveIMessageHost implements PushClient.Listener {
         return sInstance;
     }
 
-    /** Returns the host if iMessage is enabled and currently connected, else null. */
+    /** Returns the host if either Bridge server or Direct local core is active and connected. */
     public static WaveIMessageHost connected() {
         WaveIMessageHost h;
         synchronized (WaveIMessageHost.class) {
             h = sInstance;
         }
-        if (h == null) return null;
+        if (h == null || !h.config.isEnabled()) return null;
         PushClient c = h.client;
-        return (c != null && c.isConnected() && h.config.isEnabled()) ? h : null;
+        if (c != null && c.isConnected() && h.config.needsServerConnection()) return h;
+        WaveLocalCore lc = h.localCore;
+        if (lc != null && lc.isRunning() && h.config.needsLocalCore()) return h;
+        return null;
+    }
+
+    public boolean isLocalCoreRunning() {
+        WaveLocalCore lc = localCore;
+        return lc != null && lc.isRunning();
     }
 
     /**
@@ -301,10 +322,25 @@ public final class WaveIMessageHost implements PushClient.Listener {
             @Override
             public void run() {
                 if (!config.isEnabled()) return;
-                if (client == null) {
-                    startHostService(null);
-                } else {
-                    client.reconnectNow();
+                if (config.needsServerConnection()) {
+                    if (client == null) {
+                        startHostService(null);
+                    } else {
+                        client.reconnectNow();
+                    }
+                }
+                if (config.needsLocalCore()) {
+                    if (localCore == null || !localCore.isRunning()) {
+                        startHostService(null);
+                    } else {
+                        if (localCore.isRcsEnabled()) {
+                            localCore.onWakeupTick("rcs_poll");
+                            syncRcsInBackground(false);
+                        }
+                        if (localCore.isAppleEnabled()) {
+                            localCore.onWakeupTick("apns");
+                        }
+                    }
                 }
             }
         });
@@ -334,6 +370,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (config.isIMessageDirect()) {
+                    WaveLocalCore lc = localCore;
+                    if (lc != null && lc.isAppleEnabled()) {
+                        lc.sendBody(Body.getHandles());
+                    }
+                    return;
+                }
                 PushClient c = client;
                 if (c != null && c.isConnected()) {
                     try {
@@ -350,6 +393,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (config.isIMessageDirect()) {
+                    WaveLocalCore lc = localCore;
+                    if (lc != null && lc.isAppleEnabled()) {
+                        lc.sendBody(Body.regInfoReq());
+                    }
+                    return;
+                }
                 PushClient c = client;
                 if (c != null && c.isConnected()) {
                     try {
@@ -397,41 +447,93 @@ public final class WaveIMessageHost implements PushClient.Listener {
             stopClient();
             return;
         }
-        if (client != null) {
-            return;
-        }
         ensureAlarmReceiverRegistered();
         ensureNetworkCallbackRegistered();
         ensureDataSmsReceiverRegistered();
 
-        PushClient.Config pc = new PushClient.Config();
-        pc.mainHost = config.getHost();
-        pc.mainPort = config.getPort();
-        pc.tokenHex = config.getTokenHex();
-        pc.stateFile = config.stateFile();
-        pc.autoProbe = true;
-        String probeScaleProp = Wave.prop("debug.wave.imsg.probe_scale");
-        if (!TextUtils.isEmpty(probeScaleProp)) {
-            try {
-                double sc = Double.parseDouble(probeScaleProp);
-                if (sc > 0.0) pc.probeScale = sc;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        pc.networkInfoProvider = networkInfoProvider;
-        pc.wakeupClock = wakeupClock;
+        // 1. Optional Bridge server PushClient (when iMessage and/or RCS is set to Via bridge server)
+        if (config.needsServerConnection()) {
+            if (client == null) {
+                PushClient.Config pc = new PushClient.Config();
+                pc.mainHost = config.getHost();
+                pc.mainPort = config.getPort();
+                pc.tokenHex = config.getTokenHex();
+                pc.stateFile = config.stateFile();
+                pc.autoProbe = true;
+                String probeScaleProp = Wave.prop("debug.wave.imsg.probe_scale");
+                if (!TextUtils.isEmpty(probeScaleProp)) {
+                    try {
+                        double sc = Double.parseDouble(probeScaleProp);
+                        if (sc > 0.0) pc.probeScale = sc;
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                pc.networkInfoProvider = networkInfoProvider;
+                pc.wakeupClock = wakeupClock;
 
-        try {
-            PushClient c = new PushClient(pc, this);
-            client = c;
-            c.start();
-            Log.i(TAG, "PushClient started for " + pc.mainHost + ":" + pc.mainPort);
-        } catch (Throwable t) {
-            Log.e(TAG, "Failed to create PushClient", t);
-            status = PushClient.Status.ERROR;
-            statusDetail = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
-            writeStatusFile();
+                try {
+                    PushClient c = new PushClient(pc, this);
+                    client = c;
+                    c.start();
+                    Log.i(TAG, "PushClient started for " + pc.mainHost + ":" + pc.mainPort);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Failed to create PushClient", t);
+                    status = PushClient.Status.ERROR;
+                    statusDetail = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                    writeStatusFile();
+                }
+            }
+        } else if (client != null) {
+            PushClient old = client;
+            client = null;
+            try { old.stop(); } catch (Throwable ignored) {}
+            status = PushClient.Status.OFFLINE;
+            statusDetail = "Not using bridge server";
         }
+
+        // 2. Optional on-device Direct core (`libimsg_core.so`) when iMessage and/or RCS is Direct
+        if (config.needsLocalCore()) {
+            boolean wantApple = config.isIMessageDirect();
+            boolean wantRcs = config.isRcsDirect();
+            WaveLocalCore lc = localCore;
+            if (lc == null || !lc.isRunning()
+                    || lc.isAppleEnabled() != wantApple
+                    || lc.isRcsEnabled() != wantRcs) {
+                if (lc == null) {
+                    lc = new WaveLocalCore(ctx, this);
+                    localCore = lc;
+                }
+                ensureScreenReceiverRegistered();
+                boolean started = lc.start(
+                        wantApple,
+                        wantRcs,
+                        config.getDirectRelayHost(),
+                        config.getDirectRelayCode(),
+                        config.getRcsSleepPollSecs());
+                if (started) {
+                    lc.setScreenInteractive(isScreenInteractiveNow());
+                    if (wantApple) {
+                        lc.sendBody(Body.getHandles());
+                        lc.sendBody(Body.regInfoReq());
+                    }
+                    if (wantRcs) {
+                        lc.sendBody(Body.rcsStatusReq());
+                        syncRcsInBackground(true);
+                        scheduleRcsAutoRefresh();
+                    }
+                    com.android.mms.transaction.WaveIMessageInbox.get(ctx).kick();
+                    WaveIMessageSend.drainQueuedAsync(ctx);
+                    WaveIMessageUi.refreshActiveComposeHint();
+                } else {
+                    Log.w(TAG, "WaveLocalCore failed to start: " + WaveLocalCore.getLoadError());
+                }
+            }
+        } else if (localCore != null) {
+            localCore.stop();
+            localCore = null;
+            unregisterScreenReceiver();
+        }
+        writeStatusFile();
     }
 
     private void stopClient() {
@@ -444,11 +546,22 @@ public final class WaveIMessageHost implements PushClient.Listener {
                 Log.w(TAG, "stopClient", t);
             }
         }
+        WaveLocalCore lc = localCore;
+        localCore = null;
+        if (lc != null) {
+            try {
+                lc.stop();
+            } catch (Throwable t) {
+                Log.w(TAG, "stopLocalCore", t);
+            }
+        }
+        unregisterScreenReceiver();
+        localAccepted.clear();
         wakeupClock.cancelWakeup();
         wakeupClock.releaseAllWakeLocks();
         status = PushClient.Status.OFFLINE;
         statusDetail = config.isConfigured() ? "Off" : "Not set up";
-        if (!config.isConfigured()) {
+        if (!config.isIMessageActive()) {
             hasRegInfo = false;
             authExpiresAtMs = 0L;
             nextReregAtMs = 0L;
@@ -456,6 +569,9 @@ public final class WaveIMessageHost implements PushClient.Listener {
             providerConnected = false;
             regState = -1;
             regDetail = "";
+        }
+        if (!config.isRcsActive()) {
+            rcsConnected = false;
         }
         WaveIMessageUi.refreshActiveComposeHint();
     }
@@ -634,8 +750,15 @@ public final class WaveIMessageHost implements PushClient.Listener {
     }
 
     public String formatStatusSummary() {
-        if (!config.isConfigured()) return "Not set up";
-        if (!config.isEnabled()) return "Off";
+        if (!config.isServerPaired()) {
+            if (config.needsLocalCore()) {
+                return isLocalCoreRunning() ? "Direct (on phone)" : "Starting on-device core...";
+            }
+            return "Not set up";
+        }
+        if (!config.needsServerConnection()) {
+            return config.needsLocalCore() ? "Direct (bridge paused)" : "Off";
+        }
         switch (status) {
             case CONNECTED: {
                 int st = setupState;
@@ -683,9 +806,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
     }
 
     public String formatRenewalSummary() {
-        if (!config.isConfigured()) return "Not set up";
-        if (!config.isEnabled()) return "Off";
+        if (!config.isIMessageActive()) {
+            return config.getIMessageMode() == WaveIMessageConfig.MODE_SERVER ? "Pair server" : "Off";
+        }
         if (!hasRegInfo) {
+            if (config.isIMessageDirect()) {
+                return isLocalCoreRunning() ? "Checking (Direct)..." : "Starting...";
+            }
             return status == PushClient.Status.CONNECTED ? "Checking..." : "Offline";
         }
         if (regState == Body.REG_STATE_RENEWING) {
@@ -795,43 +922,119 @@ public final class WaveIMessageHost implements PushClient.Listener {
         return sendMessage(normalizedTargets, text, senderGuid, null);
     }
 
+    /**
+     * Decides whether outgoing messages/actions for {@code normalizedTargets} should go to the
+     * on-device {@link WaveLocalCore} (Direct mode) or the bridge {@link PushClient} (Server mode).
+     */
+    private boolean shouldRouteTargetsLocal(List<String> normalizedTargets) {
+        boolean hasLocal = config.needsLocalCore() && localCore != null && localCore.isRunning();
+        boolean hasServer = config.needsServerConnection() && client != null && client.isConnected();
+        if (hasLocal && !hasServer) return true;
+        if (!hasLocal) return false;
+        // Hybrid mode: both Direct and Server backends are active; route by target capability.
+        if (normalizedTargets != null && !normalizedTargets.isEmpty()) {
+            boolean anyRcs = false;
+            boolean anyIm = false;
+            for (String t : normalizedTargets) {
+                if (TextUtils.isEmpty(t)) continue;
+                int cap = config.getCapability(t);
+                if (cap == WaveIMessageConfig.CAP_REGISTERED || t.startsWith("mailto:")) {
+                    anyIm = true;
+                } else if (cap == WaveIMessageConfig.CAP_RCS) {
+                    anyRcs = true;
+                }
+            }
+            if (anyIm && !anyRcs) return config.isIMessageDirect();
+            if (anyRcs && !anyIm) return config.isRcsDirect();
+        }
+        return config.isIMessageActive() ? config.isIMessageDirect() : config.isRcsDirect();
+    }
+
+    private String sendLocal(Body body) throws Exception {
+        WaveLocalCore lc = localCore;
+        if (lc == null || !lc.isRunning()) {
+            throw new IllegalStateException("On-device messaging core not running");
+        }
+        if (!lc.sendBody(body)) {
+            throw new IllegalStateException("On-device messaging core rejected message");
+        }
+        if (body.clientMsgId != null) {
+            localAccepted.add(body.clientMsgId);
+        }
+        return body.clientMsgId;
+    }
+
     /** Sends text and already-uploaded attachments to {@code normalizedTargets}. */
     public String sendMessage(List<String> normalizedTargets, String text, String senderGuid,
                               List<Body.OutAttachment> attachments) throws Exception {
+        if (shouldRouteTargetsLocal(normalizedTargets)) {
+            String id = java.util.UUID.randomUUID().toString();
+            return sendLocal(Body.sendMessage(id, normalizedTargets, text, senderGuid, attachments));
+        }
         PushClient c = client;
-        if (c == null || !c.isConnected()) throw new IllegalStateException("iMessage not connected");
+        if (c == null || !c.isConnected()) throw new IllegalStateException("Messaging not connected");
         return c.sendMessage(normalizedTargets, text, senderGuid, attachments);
     }
 
     /** Adds or removes a tapback on {@code targetId} in the conversation with {@code normalizedTargets}. */
     public String sendReaction(List<String> normalizedTargets, String senderGuid, String targetId, int reaction,
                                String emoji, boolean enable, String targetText) throws Exception {
+        if (shouldRouteTargetsLocal(normalizedTargets)) {
+            String id = java.util.UUID.randomUUID().toString();
+            return sendLocal(Body.sendReaction(id, normalizedTargets, senderGuid, targetId, reaction, emoji, enable, targetText));
+        }
         PushClient c = client;
-        if (c == null || !c.isConnected()) throw new IllegalStateException("iMessage not connected");
+        if (c == null || !c.isConnected()) throw new IllegalStateException("Messaging not connected");
         return c.sendReaction(normalizedTargets, senderGuid, targetId, reaction, emoji, enable, targetText);
     }
 
     /** Edits our own message {@code targetId}; the result comes as a SEND_RESULT. */
     public String sendEdit(List<String> normalizedTargets, String senderGuid, String targetId, int part, String text)
             throws Exception {
+        if (shouldRouteTargetsLocal(normalizedTargets)) {
+            String id = java.util.UUID.randomUUID().toString();
+            return sendLocal(Body.sendEdit(id, normalizedTargets, senderGuid, targetId, part, text));
+        }
         PushClient c = client;
-        if (c == null || !c.isConnected()) throw new IllegalStateException("iMessage not connected");
+        if (c == null || !c.isConnected()) throw new IllegalStateException("Messaging not connected");
         return c.sendEdit(normalizedTargets, senderGuid, targetId, part, text);
     }
 
     /** Unsends our own message {@code targetId}; the result comes as a SEND_RESULT. */
     public String sendUnsend(List<String> normalizedTargets, String senderGuid, String targetId, int parts)
             throws Exception {
+        if (shouldRouteTargetsLocal(normalizedTargets)) {
+            String id = java.util.UUID.randomUUID().toString();
+            return sendLocal(Body.sendUnsend(id, normalizedTargets, senderGuid, targetId, parts));
+        }
         PushClient c = client;
-        if (c == null || !c.isConnected()) throw new IllegalStateException("iMessage not connected");
+        if (c == null || !c.isConnected()) throw new IllegalStateException("Messaging not connected");
         return c.sendUnsend(normalizedTargets, senderGuid, targetId, parts);
     }
 
-    /** A client for attachment downloads and uploads, or null while not set up / not running. */
+    /** A client for attachment downloads and uploads (Direct, Server, or Hybrid). */
     public com.android.mms.wave.imsg.MediaClient mediaClient() {
+        return mediaClientForTargets(null);
+    }
+
+    /** Like {@link #mediaClient()}, choosing the upload backend matching {@code targets} in Hybrid mode. */
+    public com.android.mms.wave.imsg.MediaClient mediaClientForTargets(List<String> targets) {
+        WaveLocalCore lc = localCore;
         PushClient c = client;
-        if (c == null || !config.isConfigured()) return null;
-        return c.mediaClient();
+        boolean hasLocal = lc != null && lc.isRunning();
+        boolean hasServer = c != null && config.isServerPaired();
+        if (hasLocal && hasServer) {
+            return com.android.mms.wave.imsg.MediaClient.hybrid(
+                    lc, shouldRouteTargetsLocal(targets),
+                    config.getHost(), config.getPort(), config.getTokenHex());
+        }
+        if (hasLocal) {
+            return com.android.mms.wave.imsg.MediaClient.localOnly(lc);
+        }
+        if (hasServer) {
+            return c.mediaClient();
+        }
+        return null;
     }
 
     public void expectSendResult(final String clientMsgId, final SendCallback cb, long timeoutMs) {
@@ -855,6 +1058,7 @@ public final class WaveIMessageHost implements PushClient.Listener {
                 }
                 PushClient c = client;
                 boolean accepted = (c != null && c.isAccepted(clientMsgId))
+                        || localAccepted.contains(clientMsgId)
                         || (isResumed(clientMsgId) && !isQueued(clientMsgId));
                 // The server has it: its SEND_RESULT will come (it's queued for us across
                 // reconnects), so keep waiting rather than sending the message a second way.
@@ -910,7 +1114,10 @@ public final class WaveIMessageHost implements PushClient.Listener {
      */
     public void requestTargetCheckAsync(List<String> normalizedTargets) {
         final PushClient c = client;
-        if (c == null || !c.isConnected() || normalizedTargets == null || normalizedTargets.isEmpty()
+        final WaveLocalCore lc = localCore;
+        boolean serverReady = c != null && c.isConnected();
+        boolean localReady = lc != null && lc.isRunning();
+        if ((!serverReady && !localReady) || normalizedTargets == null || normalizedTargets.isEmpty()
                 || !config.isSendEnabled()) {
             return;
         }
@@ -937,10 +1144,50 @@ public final class WaveIMessageHost implements PushClient.Listener {
                         cur.checkTargets(toCheck);
                     }
                 } catch (Throwable t) {
-                    Log.w(TAG, "checkTargets failed", t);
+                    Log.w(TAG, "checkTargets (server) failed", t);
+                }
+                try {
+                    WaveLocalCore curLocal = localCore;
+                    if (curLocal != null && curLocal.isRunning()) {
+                        curLocal.sendBody(Body.checkTargets(java.util.UUID.randomUUID().toString(), toCheck));
+                    }
+                } catch (Throwable t) {
+                    Log.w(TAG, "checkTargets (local) failed", t);
                 }
             }
         });
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // WaveLocalCore.Callback (native on-device imsg-core -> Host)
+
+    @Override
+    public void onLocalBody(Body body) {
+        onBody(0L, body);
+    }
+
+    @Override
+    public void onLocalScheduleWakeup(String key, long delayMs) {
+        String k = TextUtils.isEmpty(key) ? "local:tick" : ("local:" + key);
+        wakeupClock.scheduleWakeup(k, delayMs);
+    }
+
+    @Override
+    public void onLocalCancelWakeup(String key) {
+        String k = TextUtils.isEmpty(key) ? "local:tick" : ("local:" + key);
+        wakeupClock.cancelWakeup(k);
+    }
+
+    @Override
+    public void onLocalAcquireWakeLock(String holder, long maxMs) {
+        String h = TextUtils.isEmpty(holder) ? "local" : ("local:" + holder);
+        wakeupClock.acquireBriefWakeLock(h, maxMs);
+    }
+
+    @Override
+    public void onLocalReleaseWakeLock(String holder) {
+        String h = TextUtils.isEmpty(holder) ? "local" : ("local:" + holder);
+        wakeupClock.releaseWakeLock(h);
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1135,6 +1382,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
                 lastSimInfoElapsedMs = SystemClock.elapsedRealtime();
                 setupState = Body.SETUP_WORKING;
                 setupDetail = "Checking SIM...";
+                if (config.isIMessageDirect()) {
+                    WaveLocalCore lc = localCore;
+                    if (lc != null && lc.isAppleEnabled()) {
+                        lc.sendBody(Body.simInfo(mccmnc, number));
+                    }
+                    return;
+                }
                 PushClient c = client;
                 try {
                     if (c != null) c.sendBody(Body.simInfo(mccmnc, number));
@@ -1185,6 +1439,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (config.isIMessageDirect()) {
+                    WaveLocalCore lc = localCore;
+                    if (lc != null && lc.isAppleEnabled()) {
+                        lc.sendBody(Body.regResp(resp));
+                    }
+                    return;
+                }
                 PushClient c = client;
                 try {
                     if (c != null) c.sendBody(Body.regResp(resp));
@@ -1259,10 +1520,12 @@ public final class WaveIMessageHost implements PushClient.Listener {
         return resumed.contains(clientMsgId);
     }
 
-    /** Whether the server has the send {@code clientMsgId} (it ACKed it). */
+    /** Whether the server or local core has the send {@code clientMsgId}. */
     public boolean isAccepted(String clientMsgId) {
         PushClient c = client;
-        return (c != null && c.isAccepted(clientMsgId)) || (isResumed(clientMsgId) && !isQueued(clientMsgId));
+        return (c != null && c.isAccepted(clientMsgId))
+                || localAccepted.contains(clientMsgId)
+                || (isResumed(clientMsgId) && !isQueued(clientMsgId));
     }
 
     /** Whether {@code clientMsgId} is still in the outbox, to be (re)sent on the next connection. */
@@ -1272,6 +1535,9 @@ public final class WaveIMessageHost implements PushClient.Listener {
     }
 
     private void handleSendResult(Body body) {
+        if (body.clientMsgId != null) {
+            localAccepted.remove(body.clientMsgId);
+        }
         final SendOutcome outcome = new SendOutcome(body.ok, body.appleMsgId, body.error);
         final String id = body.clientMsgId;
         Object waiter;
@@ -1418,41 +1684,60 @@ public final class WaveIMessageHost implements PushClient.Listener {
     }
 
     public String formatRcsStatusSummary() {
+        int rcsMode = config.getRcsMode();
+        String modeTag = rcsMode == WaveIMessageConfig.MODE_DIRECT ? " (Direct)"
+                : (rcsMode == WaveIMessageConfig.MODE_SERVER ? " (Server)" : "");
         boolean localConfigured = WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx);
+        if (rcsMode == WaveIMessageConfig.MODE_OFF) {
+            return localConfigured ? "Off (token saved)" : "Off";
+        }
         if (rcsConnected) {
             String exp = formatDaysUntil(getRcsExpiresAtMs());
             String num = TextUtils.isEmpty(getRcsMsisdn()) ? "" : (" " + getRcsMsisdn());
-            return "Connected" + num + (exp != null ? (" (" + exp + ")") : "");
+            return "Connected" + num + modeTag + (exp != null ? (" \u00b7 " + exp) : "");
         }
         if (localConfigured) {
             String num = WaveRcsAcsClient.getMsisdn(ctx);
-            if (!config.isConfigured() || !config.isEnabled()) {
-                return "Ready (" + num + ") \u00b7 pair server to connect";
-            }
-            if (status != PushClient.Status.CONNECTED) {
-                return "Ready (" + num + ") \u00b7 server offline";
+            if (rcsMode == WaveIMessageConfig.MODE_SERVER) {
+                if (!config.isServerPaired()) {
+                    return "Ready (" + num + ") \u00b7 pair server to connect";
+                }
+                if (status != PushClient.Status.CONNECTED) {
+                    return "Ready (" + num + ") \u00b7 server offline";
+                }
+            } else if (rcsMode == WaveIMessageConfig.MODE_DIRECT) {
+                if (!WaveLocalCore.isAvailable()) {
+                    return "Direct core missing (" + WaveLocalCore.getLoadError() + ")";
+                }
+                if (!TextUtils.isEmpty(rcsDetail)) return rcsDetail + " (Direct)";
+                return "Connecting (" + num + ", Direct)...";
             }
             if (!TextUtils.isEmpty(rcsDetail)) return rcsDetail;
             return "Connecting (" + num + ")...";
         }
         if (hasRcsStatus && !TextUtils.isEmpty(rcsDetail) && !"Waiting for RCS credentials".equals(rcsDetail)) {
-            return rcsDetail;
+            return rcsDetail + modeTag;
         }
-        return "Not set up";
+        return "Not set up" + modeTag;
     }
 
     /** Compact one-line summary for Settings -> Modern messaging. */
     public String formatModernMessagingSummary() {
-        boolean serverCfg = config.isConfigured();
+        int imMode = config.getIMessageMode();
+        int rcsMode = config.getRcsMode();
         boolean rcsLocal = WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx);
-        if (!serverCfg && !rcsLocal) {
+        if (imMode == WaveIMessageConfig.MODE_OFF && rcsMode == WaveIMessageConfig.MODE_OFF && !rcsLocal) {
             return "Set up iMessage & RCS";
         }
         String imPart;
-        if (!serverCfg) {
+        if (imMode == WaveIMessageConfig.MODE_OFF) {
             imPart = "Off";
-        } else if (!config.isEnabled()) {
-            imPart = "Off";
+        } else if (imMode == WaveIMessageConfig.MODE_DIRECT) {
+            if (!WaveLocalCore.isAvailable()) imPart = "Unavailable";
+            else if (providerConnected || !config.getHandles().isEmpty()) imPart = "Direct";
+            else imPart = isLocalCoreRunning() ? "Direct (setup)" : "Direct";
+        } else if (!config.isServerPaired()) {
+            imPart = "Pair server";
         } else if (status == PushClient.Status.CONNECTED) {
             imPart = providerConnected ? "On" : (config.getHandles().isEmpty() ? "Ready" : "On");
         } else if (status == PushClient.Status.CONNECTING) {
@@ -1462,12 +1747,18 @@ public final class WaveIMessageHost implements PushClient.Listener {
         }
 
         String rcsPart;
-        if (rcsConnected) {
-            rcsPart = "On";
-        } else if (rcsLocal) {
-            rcsPart = (status == PushClient.Status.CONNECTED) ? "Connecting" : "Ready";
-        } else {
+        if (rcsMode == WaveIMessageConfig.MODE_OFF) {
             rcsPart = "Off";
+        } else if (rcsConnected) {
+            rcsPart = rcsMode == WaveIMessageConfig.MODE_DIRECT ? "Direct" : "On";
+        } else if (rcsLocal) {
+            if (rcsMode == WaveIMessageConfig.MODE_DIRECT) {
+                rcsPart = isLocalCoreRunning() ? "Direct..." : "Ready";
+            } else {
+                rcsPart = (status == PushClient.Status.CONNECTED) ? "Connecting" : "Ready";
+            }
+        } else {
+            rcsPart = "Not set up";
         }
         return "iMessage: " + imPart + " \u00b7 RCS: " + rcsPart;
     }
@@ -1476,6 +1767,13 @@ public final class WaveIMessageHost implements PushClient.Listener {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (config.isRcsDirect()) {
+                    WaveLocalCore lc = localCore;
+                    if (lc != null && lc.isRcsEnabled()) {
+                        lc.sendBody(Body.rcsStatusReq());
+                    }
+                    return;
+                }
                 PushClient c = client;
                 if (c != null && c.isConnected()) {
                     try {
@@ -1499,6 +1797,11 @@ public final class WaveIMessageHost implements PushClient.Listener {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                WaveLocalCore lc = localCore;
+                if (lc != null && lc.isRcsEnabled()) {
+                    lc.sendBody(Body.rcsCreds("{\"clear\":true}"));
+                    Log.i(TAG, "sent RCS clear/deregister to local core");
+                }
                 PushClient c = client;
                 try {
                     if (c != null && c.isConnected()) {
@@ -1561,12 +1864,20 @@ public final class WaveIMessageHost implements PushClient.Listener {
         wakeupClock.scheduleWakeup(WakeupClock.WAKE_RCS, delayMs);
     }
 
-    /** Pushes refreshed Google RCS provisioning JSON from this phone to imsg-server. */
+    /** Pushes refreshed Google RCS provisioning JSON to the active RCS backend (Direct core or bridge server). */
     public void pushRcsCredentials(final String rcsJson) {
         if (TextUtils.isEmpty(rcsJson)) return;
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (config.isRcsDirect()) {
+                    WaveLocalCore lc = localCore;
+                    if (lc != null && lc.isRcsEnabled()) {
+                        lc.sendBody(Body.rcsCreds(rcsJson));
+                        Log.i(TAG, "pushed RCS credentials (" + rcsJson.length() + " chars) to local core");
+                    }
+                    return;
+                }
                 PushClient c = client;
                 try {
                     if (c != null && c.isConnected()) {
@@ -1578,6 +1889,58 @@ public final class WaveIMessageHost implements PushClient.Listener {
                 }
             }
         });
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // Screen on/off power-aware listener for Direct on-device core
+
+    private final BroadcastReceiver screenReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getAction();
+            boolean interactive;
+            if (Intent.ACTION_SCREEN_ON.equals(action)) {
+                interactive = true;
+            } else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                interactive = false;
+            } else {
+                return;
+            }
+            WaveLocalCore lc = localCore;
+            if (lc != null && lc.isRunning()) {
+                lc.setScreenInteractive(interactive);
+            }
+        }
+    };
+
+    private boolean isScreenInteractiveNow() {
+        try {
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) return pm.isInteractive();
+        } catch (Throwable ignored) {}
+        return true;
+    }
+
+    private void ensureScreenReceiverRegistered() {
+        if (screenReceiverRegistered) return;
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction(Intent.ACTION_SCREEN_ON);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            ctx.registerReceiver(screenReceiver, f);
+            screenReceiverRegistered = true;
+        } catch (Throwable t) {
+            Log.w(TAG, "registerReceiver screen", t);
+        }
+    }
+
+    private void unregisterScreenReceiver() {
+        if (!screenReceiverRegistered) return;
+        try {
+            ctx.unregisterReceiver(screenReceiver);
+        } catch (Throwable ignored) {}
+        screenReceiverRegistered = false;
     }
 
     // -----------------------------------------------------------------------------------------
@@ -1646,6 +2009,10 @@ public final class WaveIMessageHost implements PushClient.Listener {
             StringBuilder sb = new StringBuilder();
             sb.append("configured=").append(config.isConfigured()).append('\n');
             sb.append("enabled=").append(config.isEnabled()).append('\n');
+            sb.append("imsg_mode=").append(WaveIMessageConfig.modeLabel(config.getIMessageMode())).append('\n');
+            sb.append("rcs_mode=").append(WaveIMessageConfig.modeLabel(config.getRcsMode())).append('\n');
+            sb.append("local_core_available=").append(WaveLocalCore.isAvailable()).append('\n');
+            sb.append("local_core_running=").append(isLocalCoreRunning()).append('\n');
             sb.append("server=").append(config.getHost()).append(':').append(config.getPort()).append('\n');
             sb.append("status=").append(status).append('\n');
             sb.append("detail=").append(statusDetail).append('\n');
