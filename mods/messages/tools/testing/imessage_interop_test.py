@@ -11,7 +11,7 @@ reconnect and resend, taking back a send the server never got).
 
 Needs ffmpeg/ffprobe (server conversions) and an mm-server binary:
     MM_SERVER=/path/to/mm-server tools/testing/imessage_interop_test.py
-(default: ../mm-server/target/debug/mm-server next to this repository).
+(default: ../modern-messages/target/debug/mm-server next to this repository).
 """
 import hashlib
 import os
@@ -26,10 +26,10 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MM_DIR = ROOT / "apps" / "BMms" / "java" / "com" / "android" / "mms" / "wave" / "mm"
-# The checkout next to this repository (it was called imsg-server before the rename).
+# The modern-messages checkout next to this repository (under its older names too).
 DEFAULT_SERVER = next((p for p in (ROOT.parents[2] / d / "target" / "debug" / "mm-server"
-                                   for d in ("mm-server", "imsg-server")) if p.exists()),
-                      ROOT.parents[2] / "mm-server" / "target" / "debug" / "mm-server")
+                                   for d in ("modern-messages", "mm-server", "imsg-server")) if p.exists()),
+                      ROOT.parents[2] / "modern-messages" / "target" / "debug" / "mm-server")
 # Host-JVM code, kept out of tools/testing/*.java (push.sh compiles those for the phone).
 HARNESSES = [pathlib.Path(__file__).parent / "interop" / n
              for n in ("IMessageInteropTest.java", "PushClientInteropTest.java")]
