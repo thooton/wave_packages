@@ -64,5 +64,8 @@
 
     invoke-direct {v0, p0, v1}, Lcom/android/mms/ui/ChipsRecipientAdapter$ContactFilter;-><init>(Lcom/android/mms/ui/ChipsRecipientAdapter;Lcom/android/mms/ui/ChipsRecipientAdapter$ContactFilter;)V
 
+    # PERF(typing): debounce autocomplete queries (one per pause instead of per key press)
+    invoke-static {v0}, Lcom/android/mms/ui/WaveComposeTyping;->debounceFilter(Landroid/widget/Filter;)V
+
     return-object v0
 .end method

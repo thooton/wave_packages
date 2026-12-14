@@ -1,6 +1,6 @@
 id=messages_improved
 name=Messages Improved
-version=1.10.1
-versionCode=110
+version=1.10.2
+versionCode=111
 author=thooton
 description=System overlay for the Sonim XP3800 messages stack.

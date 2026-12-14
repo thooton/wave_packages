@@ -2,9 +2,12 @@ package com.android.mms.ui;
 
 import android.telephony.SmsMessage;
 import android.util.Log;
+import android.widget.Filter;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -149,6 +152,40 @@ public final class WaveComposeTyping {
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < n; i++) b.append(s);
             return b.toString();
+        }
+    }
+
+    // Debounce the recipient autocomplete: Filter.filter() already drops queued requests, so a
+    // posting delay turns it into one contacts query pair per pause instead of per key press.
+    // The adapter is QUERY_TYPE_PHONE, so RecipientEditTextView.commitDefault never commits the
+    // first (possibly stale) adapter entry; suggestions just appear FILTER_DELAY_MS later.
+
+    private static final long FILTER_DELAY_MS = 250L;
+
+    public static void debounceFilter(Filter f) {
+        if (f == null) return;
+        try {
+            final Class<?> delayer = Class.forName("android.widget.Filter$Delayer");
+            Method set = Filter.class.getDeclaredMethod("setDelayer", delayer);
+            set.setAccessible(true);
+            Object proxy = Proxy.newProxyInstance(WaveComposeTyping.class.getClassLoader(),
+                    new Class<?>[] {delayer}, new InvocationHandler() {
+                        @Override
+                        public Object invoke(Object p, Method m, Object[] args) {
+                            String name = m.getName();
+                            if ("getPostingDelay".equals(name)) {
+                                CharSequence c = (args != null && args.length > 0) ? (CharSequence) args[0] : null;
+                                return (c == null || c.length() == 0) ? 0L : FILTER_DELAY_MS;
+                            }
+                            if ("hashCode".equals(name)) return System.identityHashCode(p);
+                            if ("equals".equals(name)) return args != null && args.length == 1 && args[0] == p;
+                            if ("toString".equals(name)) return "WaveFilterDelayer";
+                            return null;
+                        }
+                    });
+            set.invoke(f, proxy);
+        } catch (Throwable t) {
+            Log.w(TAG, "filter debounce unavailable", t);
         }
     }
 }

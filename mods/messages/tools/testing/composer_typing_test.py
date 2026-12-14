@@ -16,6 +16,13 @@ MOCKS = {
             public static boolean isLoggable(String t, int l) { return true; }
             public static int d(String t, String m) { return 0; }
             public static int w(String t, String m, Throwable e) { return 0; } }''',
+    'android/widget/Filter.java': '''package android.widget;
+        public class Filter {
+            private interface Delayer { long getPostingDelay(CharSequence text); }
+            private Delayer delayer;
+            public void setDelayer(Delayer d) { delayer = d; }
+            public long delay(CharSequence text) { return delayer.getPostingDelay(text); }
+        }''',
     'com/android/internal/telephony/GsmAlphabet.java': '''package com.android.internal.telephony;
         public class GsmAlphabet { public static class TextEncodingDetails {
             public int msgCount, codeUnitCount, codeUnitsRemaining, codeUnitSize; } }''',
@@ -71,6 +78,7 @@ MOCKS = {
         }''',
     'com/android/mms/ui/CheckComposeTyping.java': '''package com.android.mms.ui;
 import android.telephony.SmsMessage;
+import android.widget.Filter;
 import java.util.*;
 
 public class CheckComposeTyping {
@@ -82,6 +90,12 @@ public class CheckComposeTyping {
     public static void main(String[] args) throws Exception {
         WaveComposeTyping.background = bg::add;
         ComposeMessageActivity a = new ComposeMessageActivity();
+
+        // Contacts filter requests wait for a pause, but clearing the field is immediate.
+        Filter filter = new Filter();
+        WaveComposeTyping.debounceFilter(filter);
+        assert filter.delay("555") == 250L : "recipient query was not delayed";
+        assert filter.delay("") == 0L && filter.delay(null) == 0L : "filter clear was delayed";
 
         // Outside typing: stock, and no probe check is started.
         int stock = SmsMessage.stockCalls;

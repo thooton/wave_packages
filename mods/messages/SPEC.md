@@ -36,6 +36,10 @@ This supplements the stock Messages behavior and the features listed in [README.
 - The inbox and the open conversation reflect incoming messages without rebuilding the list for each overlapping notification from the message database. Returning to either screen refreshes changes made while it was stopped.
 - The existing delivery, unread and seen state, notification sound, and popup behavior are unchanged, including when the receiving conversation is already open.
 
+## Composer
+
+- Contact suggestions in the To field start updating after a short typing pause. Clearing the field does not wait for that pause.
+
 ## Send feedback
 
 - An ordinary successful SMS or MMS send is reflected in the conversation without a separate success toast.

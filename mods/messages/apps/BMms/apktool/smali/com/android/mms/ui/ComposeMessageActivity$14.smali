@@ -69,6 +69,21 @@
 
     if-nez v0, :cond_0
 
+    # PERF(typing): mTextBefore is only read by onTextChanged when there is an attachment
+    iget-object v0, p0, Lcom/android/mms/ui/ComposeMessageActivity$14;->this$0:Lcom/android/mms/ui/ComposeMessageActivity;
+
+    invoke-static {v0}, Lcom/android/mms/ui/ComposeMessageActivity;->-get57(Lcom/android/mms/ui/ComposeMessageActivity;)Lcom/android/mms/data/WorkingMessage;
+
+    move-result-object v0
+
+    if-eqz v0, :cond_0
+
+    invoke-virtual {v0}, Lcom/android/mms/data/WorkingMessage;->hasAttachment()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_0
+
     .line 6533
     invoke-interface {p1}, Ljava/lang/CharSequence;->length()I
 

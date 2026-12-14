@@ -14206,13 +14206,10 @@
 
     move-result-object v3
 
-    invoke-virtual {v3}, Landroid/content/Context;->getResources()Landroid/content/res/Resources;
-
-    move-result-object v3
-
     const v4, 0x7f09003c
 
-    invoke-virtual {v3, v4}, Landroid/content/res/Resources;->getBoolean(I)Z
+    # PERF(typing): cached enable_send_blank_message
+    invoke-static {v3, v4}, Lcom/android/mms/wave/WaveInit;->getBoolResCached(Landroid/content/Context;I)Z
 
     move-result v3
 
@@ -21540,13 +21537,10 @@
 
     .line 1173
     :cond_2
-    invoke-virtual {p0}, Lcom/android/mms/ui/ComposeMessageActivity;->getResources()Landroid/content/res/Resources;
-
-    move-result-object v0
-
     const v4, 0x7f090023
 
-    invoke-virtual {v0, v4}, Landroid/content/res/Resources;->getBoolean(I)Z
+    # PERF(typing): cached config_message_signature
+    invoke-static {p0, v4}, Lcom/android/mms/wave/WaveInit;->getBoolResCached(Landroid/content/Context;I)Z
 
     move-result v0
 
