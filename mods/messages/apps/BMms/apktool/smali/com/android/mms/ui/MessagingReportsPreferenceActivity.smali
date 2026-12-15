@@ -201,6 +201,19 @@
     return-void
 .end method
 
+# FEAT(modern-messaging): refresh the existing settings hub after returning from setup
+.method protected onResume()V
+    .locals 1
+
+    invoke-super {p0}, Landroid/preference/PreferenceActivity;->onResume()V
+
+    iget-object v0, p0, Lcom/android/mms/ui/MessagingReportsPreferenceActivity;->mMsgType:Ljava/lang/String;
+
+    invoke-static {p0, v0}, Lcom/android/mms/ui/WaveMmSettings;->onResume(Landroid/preference/PreferenceActivity;Ljava/lang/String;)V
+
+    return-void
+.end method
+
 .method protected onDestroy()V
     .locals 0
 

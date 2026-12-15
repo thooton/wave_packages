@@ -63,12 +63,14 @@ This supplements the stock Messages behavior and the features listed in [README.
 - A media attachment selected for iMessage stays iMessage-only, including after saving a draft, changing recipients, a connection loss or restarting Messages. If it cannot be sent via iMessage, the composer keeps it or the conversation shows a failed send. Neither automatic retry nor retrying the failed message sends it by carrier. Delete the attachment or start a new MMS to choose the carrier instead.
 - Ordinary carrier attachments still use the stock carrier size limit, resizing and send flow. Text-only fallback is unchanged.
 
-## Modern messaging status
+## Modern messaging settings and setup
 
-- Settings and the connection notification summarize both services as `iMessage: <state>; RCS: <state>`, separated by a semicolon. Each state is one of `Not configured` (never set up), `Disabled` (set up, turned off), `Offline` (set up, not connected), `Connected` or `Error`. Error details, numbers and renewal times are on the Modern messaging screen and in its details views, not in the summary.
-- The bridge server's keepalive interval appears under Server connection (`Connected (keepalive 4m)`, or `Connected (optimizing keepalive...)` while it is being tuned).
-- Set up RCS reads `Initiate Google Jibe RCS registration for your current phone number`.
-- The bridge server is mm-server (Modern Messages, formerly imsg-server); pairing says `Run mm-server pair on your server` and suggests `mm.example.com`. Updating from a version before the rename keeps the server pairing, Direct mode setup, cached attachments and messages still waiting to be stored: their files move to the new names the first time they are used.
+- Settings and the connection notification show `iMessage: <state>; RCS: <state>`. States are `Not configured`, `Disabled`, `Offline`, `Connected` and `Error`. A connected service adds `(keepalive 4m)` when its current interval is known. Services using the bridge share its interval; Direct iMessage can report its APNs interval. Direct RCS sleep polling is not reported as a keepalive.
+- Both mode pickers offer `Off`, `Direct (no bridge)` and `Via bridge server`. Picking a mode changes the setting without opening setup. `Set up RCS` and `Set up iMessage` are disabled when their mode is Off or when bridge mode is selected but no bridge is paired. Direct iMessage requires a validation relay; its `Validation relay` dialog has a server and an optional code.
+- The only way to pair is through the `Bridge server` section (`Pair with bridge server`, or `Pair again` when already paired). The single page has `Server` (`mm.example.com`), `Pairing code` (`6-digit code (mm-server pair)`), `Pair` and `Cancel`. A failure leaves the form open with an error. Success returns to the same settings list without changing modes or starting initial iMessage registration.
+- `Set up iMessage` starts registration separately and shows `Setting up iMessage` with an Apple icon and a connection, registration and verification checklist. `iMessage is ready` shows only `Done`. Existing registrations continue renewing without opening setup.
+- `Set up RCS` is the only entry point to RCS setup. RCS status only opens details; it does not open setup. A successful setup shows `RCS is ready`, the phone number if known and `Done`.
+- The bridge server is mm-server (Modern Messages, formerly imsg-server). Updates from before the rename keep the server pairing, Direct mode setup, cached attachments and messages still waiting to be stored: their files move to the new names the first time they are used.
 
 ## Sending with iMessage and RCS
 

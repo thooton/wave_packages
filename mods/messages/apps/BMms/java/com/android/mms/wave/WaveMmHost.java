@@ -115,6 +115,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     private volatile PushClient.Status status = PushClient.Status.OFFLINE;
     private volatile String statusDetail = "Off";
     private volatile int currentIntervalS = 60;
+    private volatile int localApnsIntervalS;
     private volatile String activeNetworkKey = "";
 
     private final Map<String, Object> sendWaiters = new HashMap<String, Object>();
@@ -386,6 +387,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (!config.isIMessageSetupRequested()) return;
                 if (config.isIMessageDirect()) {
                     WaveLocalCore lc = localCore;
                     if (lc != null && lc.isAppleEnabled()) {
@@ -409,6 +411,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (!config.isIMessageSetupRequested()) return;
                 if (config.isIMessageDirect()) {
                     WaveLocalCore lc = localCore;
                     if (lc != null && lc.isAppleEnabled()) {
@@ -509,7 +512,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
 
         // 2. Optional on-device Direct core (`libmm_core.so`) when iMessage and/or RCS is Direct
         if (config.needsLocalCore()) {
-            boolean wantApple = config.isIMessageDirect();
+            boolean wantApple = config.isIMessageDirect() && config.isIMessageSetupRequested();
             boolean wantRcs = config.isRcsDirect();
             WaveLocalCore lc = localCore;
             if (lc == null || !lc.isRunning()
@@ -578,18 +581,22 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         wakeupClock.releaseAllWakeLocks();
         status = PushClient.Status.OFFLINE;
         statusDetail = config.isConfigured() ? "Off" : "Not set up";
-        if (!config.isIMessageActive()) {
-            hasRegInfo = false;
-            authExpiresAtMs = 0L;
-            nextReregAtMs = 0L;
-            renewAtMs = 0L;
-            providerConnected = false;
-            regState = -1;
-            regDetail = "";
-        }
-        if (!config.isRcsActive()) {
-            rcsConnected = false;
-        }
+        setupState = -1;
+        setupDetail = "";
+        hasRegInfo = false;
+        authExpiresAtMs = 0L;
+        nextReregAtMs = 0L;
+        renewAtMs = 0L;
+        providerConnected = false;
+        regState = -1;
+        regDetail = "";
+        localApnsIntervalS = 0;
+        hasRcsStatus = false;
+        rcsConnected = false;
+        rcsMsisdn = "";
+        rcsExpiresAtMs = 0L;
+        rcsState = -1;
+        rcsDetail = "";
         WaveMmUi.refreshActiveComposeHint();
     }
 
@@ -769,7 +776,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     public String formatStatusSummary() {
         if (!config.isServerPaired()) {
             if (config.needsLocalCore()) {
-                return isLocalCoreRunning() ? "Direct (on phone)" : "Starting on-device core...";
+                return isLocalCoreRunning() ? "Direct (no bridge)" : "Starting on-device core...";
             }
             return "Not set up";
         }
@@ -779,7 +786,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         switch (status) {
             case CONNECTED: {
                 int st = setupState;
-                boolean initialSetup = config.getHandles().isEmpty();
+                boolean initialSetup = config.isIMessageServer() && config.getHandles().isEmpty();
                 if (initialSetup) {
                     if (st == Body.SETUP_FAILED) {
                         return "Setup failed: " + setupDetail;
@@ -1218,19 +1225,27 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
             Log.i(TAG, "local core " + body);
             return;
         }
-        onBody(0L, body);
+        onTransportBody(0L, body, true);
     }
 
     @Override
     public void onLocalScheduleWakeup(String key, long delayMs) {
         String k = TextUtils.isEmpty(key) ? "local:tick" : ("local:" + key);
         wakeupClock.scheduleWakeup(k, delayMs);
+        if ("apns".equals(key)) {
+            localApnsIntervalS = (int) (delayMs / 1000L);
+            updateForegroundNotification();
+        }
     }
 
     @Override
     public void onLocalCancelWakeup(String key) {
         String k = TextUtils.isEmpty(key) ? "local:tick" : ("local:" + key);
         wakeupClock.cancelWakeup(k);
+        if ("apns".equals(key)) {
+            localApnsIntervalS = 0;
+            updateForegroundNotification();
+        }
     }
 
     @Override
@@ -1268,8 +1283,9 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         // (which also tell us setup is done) once per process and then at most every 6 h:
         // a reconnect after each network change needn't fetch what hasn't changed.
         long now = SystemClock.elapsedRealtime();
-        if (lastHandlesRequestElapsed == 0L || now - lastHandlesRequestElapsed > HANDLES_REFRESH_MS
-                || config.getHandles().isEmpty() /* not set up: its answer drives setup */) {
+        if (config.isIMessageServer() && config.isIMessageSetupRequested()
+                && (lastHandlesRequestElapsed == 0L || now - lastHandlesRequestElapsed > HANDLES_REFRESH_MS
+                    || setupState != Body.SETUP_READY)) {
             lastHandlesRequestElapsed = now;
             refreshHandles();
         }
@@ -1329,7 +1345,25 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
 
     @Override
     public void onBody(long seq, Body body) {
+        onTransportBody(seq, body, false);
+    }
+
+    private void onTransportBody(long seq, Body body, boolean local) {
         if (body == null) return;
+        switch (body.kind) {
+            case Body.KIND_HANDLES:
+            case Body.KIND_SETUP_STATUS:
+            case Body.KIND_SEND_REG_SMS:
+            case Body.KIND_REG_INFO:
+                if (!(local ? config.isIMessageDirect() : config.isIMessageServer())
+                        || !config.isIMessageSetupRequested()) return;
+                break;
+            case Body.KIND_RCS_STATUS:
+                if (!(local ? config.isRcsDirect() : config.isRcsServer())) return;
+                break;
+            default:
+                break;
+        }
         Log.i(TAG, "rx seq=" + seq + " " + body);
         if (com.android.mms.transaction.WaveMmInbox.handles(body.kind)) {
             // Stored in order by the inbox worker (attachments can take a while to download).
@@ -1348,6 +1382,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                     setupState = Body.SETUP_READY;
                     setupDetail = WaveMmConfig.stripHandlePrefix(body.handles.get(0));
                 }
+                updateForegroundNotification();
                 writeStatusFile();
                 break;
             case Body.KIND_SEND_RESULT:
@@ -1394,6 +1429,35 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         return setupDetail;
     }
 
+    public boolean isIMessageSetupTransportReady() {
+        if (config.isIMessageDirect()) {
+            WaveLocalCore lc = localCore;
+            return lc != null && lc.isRunning() && lc.isAppleEnabled();
+        }
+        return config.isIMessageServer() && isBridgeConnected();
+    }
+
+    public boolean hasIMessageSetupConnectionError() {
+        return config.isIMessageDirect() ? !WaveLocalCore.isAvailable()
+                : status == PushClient.Status.AUTH_FAILED || status == PushClient.Status.ERROR;
+    }
+
+    public void startIMessageSetup(boolean retry) {
+        if (!config.isIMessageActive()) return;
+        config.requestIMessageSetup();
+        handler.post(() -> {
+            if (!isIMessageSetupTransportReady()) {
+                if (retry) reconnectNow();
+                startHostService(null);
+            } else if (setupState == Body.SETUP_NEED_SIM || setupState == Body.SETUP_FAILED || retry) {
+                sendSimInfo();
+            } else {
+                refreshHandles();
+                refreshRegInfo();
+            }
+        });
+    }
+
     private void handleRegInfo(Body body) {
         hasRegInfo = true;
         authExpiresAtMs = body.authExpiresAtMs;
@@ -1410,7 +1474,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         setupState = state;
         setupDetail = detail == null ? "" : detail;
         if (state == Body.SETUP_NEED_SIM) {
-            // Start registration automatically, but don't re-text Apple on every reconnect.
+            // A requested setup or an existing registration may proceed. Throttle reconnects.
             if (lastSimInfoElapsedMs < 0 || SystemClock.elapsedRealtime() - lastSimInfoElapsedMs > 5L * 60L * 1000L) {
                 sendSimInfo();
             }
@@ -1422,10 +1486,11 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     }
 
     /** Sends this phone's SIM details so the server can start (or retry) registration. */
-    public void sendSimInfo() {
+    private void sendSimInfo() {
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (!config.isIMessageSetupRequested() || !isIMessageSetupTransportReady()) return;
                 String mccmnc = "";
                 String number = null;
                 try {
@@ -1489,7 +1554,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     }
 
     private boolean captureRegResp(String text) {
-        if (text == null) return false;
+        if (text == null || !config.isIMessageSetupRequested()) return false;
         int i = text.indexOf("REG-RESP?");
         if (i < 0) return false;
         final String resp = text.substring(i).trim();
@@ -1714,14 +1779,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
      * connected and, once Apple's state is known, Apple is connected too.
      */
     public boolean isIMessageUp() {
-        if (config.isIMessageDirect()) {
-            if (!isLocalCoreRunning()) return false;
-        } else if (config.isIMessageServer()) {
-            PushClient c = client;
-            if (c == null || !c.isConnected()) return false;
-        } else {
-            return false;
-        }
+        if (!config.isIMessageSetupRequested() || !isIMessageSetupTransportReady()) return false;
         return !hasRegInfo || providerConnected;
     }
 
@@ -1789,7 +1847,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         if (rcsMode == WaveMmConfig.MODE_OFF) {
             return localConfigured ? "Off (token saved)" : "Off";
         }
-        if (rcsConnected) {
+        if (rcsConnected && isRcsTransportReady()) {
             String exp = formatDaysUntil(getRcsExpiresAtMs());
             String num = TextUtils.isEmpty(getRcsMsisdn()) ? "" : (" " + getRcsMsisdn());
             return "Connected" + num + modeTag + (exp != null ? (" \u00b7 " + exp) : "");
@@ -1825,14 +1883,33 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     static final String STATE_CONNECTED = "Connected";
     static final String STATE_ERROR = "Error";
 
-    /**
-     * Compact one-line summary for Settings -> Modern messaging and the connection notification:
-     * {@code iMessage: <state>; RCS: <state>}, each Not configured, Disabled (set up, turned off),
-     * Offline (set up, not connected), Connected or Error. Details (keepalive, numbers, errors)
-     * are on the Modern messaging screen and its details views.
-     */
+    /** Settings and the connection notification share this service-by-service summary. */
     public String formatModernMessagingSummary() {
-        return "iMessage: " + formatIMessageState() + "; RCS: " + formatRcsState();
+        int bridgeInterval = isBridgeConnected() ? getCurrentIntervalSeconds() : 0;
+        int imInterval = config.isIMessageServer() ? bridgeInterval : localApnsIntervalS;
+        // Direct RCS uses sleep polling, not a known keepalive. Both services on the bridge
+        // share its one phone-to-server connection and therefore its keepalive interval.
+        int rcsInterval = config.isRcsServer() ? bridgeInterval : 0;
+        return "iMessage: " + withKeepalive(formatIMessageState(), imInterval)
+                + "; RCS: " + withKeepalive(formatRcsState(), rcsInterval);
+    }
+
+    static String withKeepalive(String state, int seconds) {
+        return STATE_CONNECTED.equals(state) && seconds > 0
+                ? state + " (keepalive " + formatInterval(seconds) + ")" : state;
+    }
+
+    private boolean isBridgeConnected() {
+        PushClient c = client;
+        return c != null && c.isConnected();
+    }
+
+    private boolean isRcsTransportReady() {
+        if (config.isRcsDirect()) {
+            WaveLocalCore lc = localCore;
+            return lc != null && lc.isRunning() && lc.isRcsEnabled();
+        }
+        return config.isRcsServer() && isBridgeConnected();
     }
 
     /** iMessage's state, as in {@link #formatModernMessagingSummary()}. */
@@ -1841,16 +1918,17 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         boolean configured = !config.getHandles().isEmpty() || providerConnected;
         if (mode == WaveMmConfig.MODE_OFF) return configured ? STATE_DISABLED : STATE_NOT_CONFIGURED;
         if (mode == WaveMmConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) return STATE_ERROR;
+        if (!config.isIMessageSetupRequested()) return STATE_NOT_CONFIGURED;
         if (setupState == Body.SETUP_FAILED || regState == Body.REG_STATE_FAILED) return STATE_ERROR;
         boolean transportUp;
         if (mode == WaveMmConfig.MODE_DIRECT) {
-            transportUp = isLocalCoreRunning();
+            transportUp = isIMessageSetupTransportReady();
         } else {
             if (config.isServerPaired()
                     && (status == PushClient.Status.AUTH_FAILED || status == PushClient.Status.ERROR)) {
                 return STATE_ERROR;
             }
-            transportUp = config.isServerPaired() && status == PushClient.Status.CONNECTED;
+            transportUp = config.isServerPaired() && isBridgeConnected();
         }
         if (!configured) return STATE_NOT_CONFIGURED;
         if (!transportUp || (hasRegInfo && !providerConnected)) return STATE_OFFLINE;
@@ -1862,7 +1940,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         int mode = config.getRcsMode();
         boolean configured = WaveRcsAcsClient.isConfigured(ctx) || rcsConnected;
         if (mode == WaveMmConfig.MODE_OFF) return configured ? STATE_DISABLED : STATE_NOT_CONFIGURED;
-        if (rcsConnected) return STATE_CONNECTED;
+        if (rcsConnected && isRcsTransportReady()) return STATE_CONNECTED;
         if (mode == WaveMmConfig.MODE_DIRECT && !WaveLocalCore.isAvailable()) return STATE_ERROR;
         if (hasRcsStatus && rcsState == Body.REG_STATE_FAILED) return STATE_ERROR;
         if (!configured) return STATE_NOT_CONFIGURED;

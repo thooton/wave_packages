@@ -179,7 +179,43 @@ public class IMessageLookupTest {
         check(cfg2.wasEverRegistered("tel:+16025550004"),
                 "everRegistered survives expiry");
 
-        System.out.println("PASS: iMessage target filtering, capability TTLs (7d/14d/12h), and everRegistered tracking");
+        // Bridge pairing does not pick modes or authorize initial iMessage registration.
+        WaveMmConfig settings = new WaveMmConfig(new Context(new File(args[0])));
+        int off = WaveMmConfig.MODE_OFF, direct = WaveMmConfig.MODE_DIRECT, bridge = WaveMmConfig.MODE_SERVER;
+        settings.setRcsMode(bridge);
+        check(!settings.isRcsActive(), "bridge RCS waits for pairing");
+        settings.savePairing("mm.example.com", 443, "phone", "aabb");
+        check(settings.getIMessageMode() == off && settings.getRcsMode() == bridge, "pair preserves both modes");
+        check(settings.isRcsActive() && !settings.isIMessageSetupRequested(), "RCS-only pairing");
+        settings.setIMessageMode(bridge);
+        check(!settings.isIMessageSetupRequested(), "bridge mode alone does not register iMessage");
+        settings.requestIMessageSetup();
+        check(settings.isIMessageSetupRequested(), "explicit bridge setup");
+        settings.setIMessageMode(direct);
+        check(!settings.isIMessageSetupRequested() && !settings.needsLocalCore(), "bridge setup does not authorize Direct");
+        settings.requestIMessageSetup();
+        check(settings.needsLocalCore(), "explicit Direct setup starts the local core");
+        settings.setIMessageMode(bridge);
+        settings.savePairing("mm.example.com", 443, "new-phone", "ccdd");
+        check(settings.isIMessageSetupRequested(), "same bridge can keep renewing after pairing again");
+        settings.setIMessageMode(bridge);
+        settings.savePairing("other.example.com", 443, "phone", "eeff");
+        check(!settings.isIMessageSetupRequested(), "a different bridge requires its own iMessage setup");
+        settings.setIMessageMode(direct);
+        check(settings.isIMessageSetupRequested(), "pairing did not revoke Direct setup");
+
+        Context legacy = new Context(new File(args[0]));
+        legacy.getSharedPreferences("wave_imessage", 0).edit().putBoolean("enabled", true)
+                .putBoolean("configured", true).putString("host", "mm.example.com").putString("token_hex", "aabb")
+                .putString("handles_csv", "tel:+12025550123").apply();
+        WaveMmConfig migrated = new WaveMmConfig(legacy);
+        check(migrated.isIMessageSetupRequested(), "existing iMessage registration can renew");
+        migrated.setIMessageMode(direct);
+        check(!migrated.isIMessageSetupRequested(), "legacy bridge registration does not authorize Direct");
+        migrated.setIMessageMode(bridge);
+        check(migrated.isIMessageSetupRequested(), "legacy permission survives switching back");
+
+        System.out.println("PASS: iMessage target filtering, capability TTLs (7d/14d/12h), everRegistered tracking, and explicit iMessage setup");
     }
 }
 """

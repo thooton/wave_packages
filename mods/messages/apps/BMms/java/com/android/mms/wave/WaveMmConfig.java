@@ -46,6 +46,8 @@ public final class WaveMmConfig {
     private static final String K_HANDLES = "handles_csv";
     private static final String K_PREFERRED = "preferred_handle";
     private static final String K_IMESSAGE_MODE = "imsg_mode";
+    private static final String K_IMESSAGE_SETUP_DIRECT = "imsg_setup_direct";
+    private static final String K_IMESSAGE_SETUP_SERVER = "imsg_setup_server";
     private static final String K_RCS_MODE = "rcs_mode";
     private static final String K_DIRECT_RELAY_HOST = "direct_relay_host";
     private static final String K_DIRECT_RELAY_CODE = "direct_relay_code";
@@ -58,7 +60,7 @@ public final class WaveMmConfig {
 
     public static String modeLabel(int mode) {
         switch (mode) {
-            case MODE_DIRECT: return "Direct (on phone)";
+            case MODE_DIRECT: return "Direct (no bridge)";
             case MODE_SERVER: return "Via bridge server";
             default: return "Off";
         }
@@ -151,7 +153,7 @@ public final class WaveMmConfig {
 
     public void setIMessageMode(int mode) {
         int clamped = (mode == MODE_DIRECT || mode == MODE_SERVER) ? mode : MODE_OFF;
-        SharedPreferences.Editor e = sp.edit().putInt(K_IMESSAGE_MODE, clamped);
+        SharedPreferences.Editor e = rememberLegacyIMessageSetup(sp.edit()).putInt(K_IMESSAGE_MODE, clamped);
         if (clamped == MODE_SERVER) e.putBoolean(K_ENABLED, true);
         e.apply();
     }
@@ -210,7 +212,32 @@ public final class WaveMmConfig {
 
     /** True when at least one service is configured to run natively on-device via libmm_core.so. */
     public boolean needsLocalCore() {
-        return getIMessageMode() == MODE_DIRECT || getRcsMode() == MODE_DIRECT;
+        return (isIMessageDirect() && isIMessageSetupRequested()) || isRcsDirect();
+    }
+
+    /** Initial registration is explicit, but existing registrations can still renew unattended. */
+    public boolean isIMessageSetupRequested() {
+        if (!isIMessageActive()) return false;
+        return sp.getBoolean(isIMessageDirect() ? K_IMESSAGE_SETUP_DIRECT : K_IMESSAGE_SETUP_SERVER,
+                !getHandles().isEmpty());
+    }
+
+    public void requestIMessageSetup() {
+        if (!isIMessageActive()) return;
+        rememberLegacyIMessageSetup(sp.edit())
+                .putBoolean(isIMessageDirect() ? K_IMESSAGE_SETUP_DIRECT : K_IMESSAGE_SETUP_SERVER, true)
+                .apply();
+    }
+
+    // Scope the one legacy handle list to the route it belonged to before a mode change or pairing.
+    private SharedPreferences.Editor rememberLegacyIMessageSetup(SharedPreferences.Editor e) {
+        if (!sp.contains(K_IMESSAGE_SETUP_DIRECT)) {
+            e.putBoolean(K_IMESSAGE_SETUP_DIRECT, isIMessageDirect() && !getHandles().isEmpty());
+        }
+        if (!sp.contains(K_IMESSAGE_SETUP_SERVER)) {
+            e.putBoolean(K_IMESSAGE_SETUP_SERVER, isIMessageServer() && !getHandles().isEmpty());
+        }
+        return e;
     }
 
     public String getDirectRelayHost() {
@@ -327,35 +354,28 @@ public final class WaveMmConfig {
      * preserving any Direct on-device mode settings (e.g. Direct RCS alongside Server iMessage).
      */
     public void savePairing(String host, int port, String clientId, String tokenHex) {
-        int prevImMode = getIMessageMode();
-        int prevRcsMode = getRcsMode();
-        String prevRelayHost = getDirectRelayHost();
-        String prevRelayCode = getDirectRelayCode();
-        int prevPollSecs = getRcsSleepPollSecs();
-        String prevBootUrl = getBootstrapBaseUrl();
-
+        int imMode = getIMessageMode();
+        int rcsMode = getRcsMode();
+        boolean sameBridge = isServerPaired() && host.equalsIgnoreCase(getHost()) && port == getPort();
         clearServerStateOnly();
 
-        int nextImMode = (prevImMode == MODE_OFF) ? MODE_SERVER : prevImMode;
-        sp.edit()
-                .putBoolean(K_CONFIGURED, true)
+        SharedPreferences.Editor e = rememberLegacyIMessageSetup(sp.edit());
+        if (!sameBridge) e.putBoolean(K_IMESSAGE_SETUP_SERVER, false);
+        e.putBoolean(K_CONFIGURED, true)
                 .putBoolean(K_ENABLED, true)
                 .putString(K_HOST, host.trim())
                 .putInt(K_PORT, port)
                 .putString(K_CLIENT_ID, clientId)
                 .putString(K_TOKEN, tokenHex)
-                .putInt(K_IMESSAGE_MODE, nextImMode)
-                .putInt(K_RCS_MODE, prevRcsMode)
-                .putString(K_DIRECT_RELAY_HOST, prevRelayHost)
-                .putString(K_DIRECT_RELAY_CODE, prevRelayCode)
-                .putInt(K_RCS_SLEEP_POLL_SECS, prevPollSecs)
-                .putString(K_BOOTSTRAP_BASE_URL, prevBootUrl)
+                .putInt(K_IMESSAGE_MODE, imMode)
+                .putInt(K_RCS_MODE, rcsMode)
                 .commit();
     }
 
     /** Disconnects and forgets only the bridge server while preserving Direct mode preferences. */
     public void clearServerPairing() {
-        SharedPreferences.Editor e = sp.edit()
+        SharedPreferences.Editor e = rememberLegacyIMessageSetup(sp.edit())
+                .putBoolean(K_IMESSAGE_SETUP_SERVER, false)
                 .putBoolean(K_CONFIGURED, false)
                 .putBoolean(K_ENABLED, false)
                 .remove(K_HOST)

@@ -85,7 +85,7 @@ public class ParseTest {
         eq("implicit", WaveSvgIcon.parse("m1 1 2 0 0 2zm1 1h1s1 1 2 2").log.toString(),
            "M1,1 L3,1 L3,3 Z M2,2 L3,2 C3,2,4,3,5,4");
         for (String p : new String[]{WaveSvgIcon.WARNING, WaveSvgIcon.CHAT, WaveSvgIcon.SYNC,
-                WaveSvgIcon.CHECK_CIRCLE, WaveSvgIcon.CLOSE}) {
+                WaveSvgIcon.CHECK_CIRCLE, WaveSvgIcon.CLOSE, WaveSvgIcon.APPLE}) {
             WaveSvgIcon.parse(p); // every icon the screens use parses
         }
         System.out.println("icon paths OK");
