@@ -27,6 +27,7 @@ public final class WaveRcsCredSync {
     private static final long MIN_AUTO_REFRESH_GAP_MS = 15L * 60L * 1000L;
 
     private static volatile long sLastAutoRefreshMs = 0L;
+    private static final WaveRcsRecoveryGate RECOVERY = new WaveRcsRecoveryGate();
 
     private WaveRcsCredSync() {}
 
@@ -75,6 +76,39 @@ public final class WaveRcsCredSync {
     }
 
     /**
+     * The active core rejected the token, which can happen before its local validity expires
+     * (provider revocation, for example). Try an ACS renewal at most every 15 minutes, even when
+     * local timing says the token is still fresh, and resend once after a transport restart.
+     */
+    public static boolean recoverRejectedToken(Context ctx, WaveMmHost host) {
+        if (ctx == null || host == null) return false;
+        try {
+            if (WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx)) {
+                if (!RECOVERY.claim(System.currentTimeMillis())) return false;
+                String scrubbed = null;
+                try {
+                    scrubbed = WaveRcsAcsClient.refreshViaHttps(ctx);
+                } catch (Throwable t) {
+                    Log.w(TAG, "ACS refresh after token rejection failed: " + t.getMessage());
+                }
+                if (TextUtils.isEmpty(scrubbed)) {
+                    scrubbed = WaveRcsAcsClient.buildScrubbedJsonForServer(ctx);
+                }
+                if (TextUtils.isEmpty(scrubbed)) return false;
+                host.pushRcsCredentials(scrubbed, false, true);
+                return true;
+            }
+            String minimal = readLegacyCredentials(ctx);
+            if (TextUtils.isEmpty(minimal)) return false;
+            host.pushRcsCredentials(minimal, true, true);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "RCS token recovery skipped: " + t.getMessage());
+            return false;
+        }
+    }
+
+    /**
      * Triggers an immediate pure-HTTPS ACS renewal and pushes the fresh token to mm-server.
      * Throws on network/ACS failure so the UI can report the exact error.
      */
@@ -84,6 +118,7 @@ public final class WaveRcsCredSync {
             throw new IllegalStateException("HTTPS refresh produced empty credentials");
         }
         sLastAutoRefreshMs = System.currentTimeMillis();
+        RECOVERY.reset();
         if (host != null) host.pushRcsCredentials(scrubbed);
     }
 
@@ -93,6 +128,7 @@ public final class WaveRcsCredSync {
     public static void disconnectAndClear(Context ctx, WaveMmHost host) {
         WaveRcsAcsClient.clearAll(ctx);
         sLastAutoRefreshMs = 0L;
+        RECOVERY.reset();
         try {
             File f = new File(ctx.getFilesDir(), SYNC_FILE);
             if (f.exists()) f.delete();

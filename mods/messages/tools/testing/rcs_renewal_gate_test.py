@@ -6,7 +6,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 WAVE = ROOT / 'apps/BMms/java/com/android/mms/wave'
-SOURCES = [WAVE / f'{name}.java' for name in ('WaveRcsRenewalGate', 'WaveRcsUploadState')]
+SOURCES = [WAVE / f'{name}.java' for name in ('WaveRcsRenewalGate', 'WaveRcsUploadState', 'WaveRcsRecoveryGate')]
 
 HARNESS = r'''package com.android.mms.wave;
 
@@ -66,6 +66,16 @@ public final class RenewalGateTest {
         assert upload.shouldSend(new Object(), "new", "new", false);
         upload.reset();
         assert upload.shouldSend(bridge, "new", "new", false);
+
+        WaveRcsRecoveryGate recovery = new WaveRcsRecoveryGate();
+        long now = 100_000L;
+        assert recovery.claim(now) : "first rejection should try recovery";
+        assert !recovery.claim(now + 1) : "repeated rejection must not hammer ACS";
+        assert !recovery.claim(now + WaveRcsRecoveryGate.INTERVAL_MS - 1);
+        assert recovery.claim(now + WaveRcsRecoveryGate.INTERVAL_MS);
+        assert recovery.claim(now) : "a clock set backwards must not stick recovery off";
+        recovery.reset();
+        assert recovery.claim(now);
     }
 }
 '''

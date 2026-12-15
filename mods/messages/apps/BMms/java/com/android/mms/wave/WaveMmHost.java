@@ -1916,7 +1916,14 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         if (rcsState == Body.REG_STATE_NEEDS_PHONE
                 && WaveRcsAcsClient.isConfigured(ctx)
                 && WaveRcsAcsClient.isEnabled(ctx)) {
-            syncRcsInBackground(false);
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    WaveRcsCredSync.recoverRejectedToken(ctx, WaveMmHost.this);
+                }
+            }, "wave-rcs-recover");
+            t.setDaemon(true);
+            t.start();
         }
         scheduleRcsAutoRefresh();
     }
