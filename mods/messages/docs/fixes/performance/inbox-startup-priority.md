@@ -133,6 +133,22 @@ The candidate was slower cold in both rounds, exceeded the cold cursor guardrail
 not ship. The standalone timing from immediately after module installation is not comparable
 with these speed-compiled A/B numbers.
 
+## Follow-up: delaying MMS helper initialization (1.11.9 candidate)
+
+On XP3800, `deferDownloadAndRateInit` started before first cold display in four of ten
+speed-compiled baseline runs. We compared the existing 350 ms delay with 750 ms, keeping
+all other code identical. Two interleaved rounds (A B, B A), ten matched cold and ten warm
+launches per arm, no FATAL/ANR in the sampled windows.
+
+| Metric | 350 ms delay | 750 ms delay | Difference, 90% interval |
+|---|---:|---:|---:|
+| Cold displayed | 799 ms | 786 ms | -13 ms [-16, +8] |
+| Cold inbox rows | 694 ms | 688 ms | -7 ms [-13, +7] |
+| Warm displayed | 236 ms | 245 ms | +9 ms [-8, +15] |
+
+Neither cold win met the predeclared threshold; warm display and `am` total missed their
+guardrails. No change shipped.
+
 ## Tooling notes
 
 * `swap_bmms.sh` used to write `cat staged > BMms.apk`: when an A/B was stopped during a swap,
