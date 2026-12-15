@@ -1,7 +1,6 @@
 package com.android.mms.wave;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -25,7 +24,6 @@ import java.nio.charset.StandardCharsets;
 public final class WaveRcsCredSync {
     private static final String TAG = "WaveMm";
     private static final String SYNC_FILE = "rcs_creds_sync.json";
-    private static final String K_LAST_PUSHED = "rcs_last_pushed_update_secs";
     private static final long MIN_AUTO_REFRESH_GAP_MS = 15L * 60L * 1000L;
 
     private static volatile long sLastAutoRefreshMs = 0L;
@@ -61,16 +59,15 @@ public final class WaveRcsCredSync {
                     scrubbed = WaveRcsAcsClient.buildScrubbedJsonForServer(ctx);
                 }
                 if (!TextUtils.isEmpty(scrubbed)) {
-                    return pushIfNewer(ctx, host, scrubbed, force);
+                    host.pushRcsCredentials(scrubbed, false, force);
+                    return true;
                 }
             }
 
-            String raw = readLocalSyncFile(ctx);
-            if (TextUtils.isEmpty(raw)) return false;
-
-            String minimal = scrubToMinimalJson(raw);
+            String minimal = readLegacyCredentials(ctx);
             if (TextUtils.isEmpty(minimal)) return false;
-            return pushIfNewer(ctx, host, minimal, force);
+            host.pushRcsCredentials(minimal, true, force);
+            return true;
         } catch (Throwable t) {
             Log.w(TAG, "RCS cred sync skipped: " + t.getMessage());
             return false;
@@ -87,17 +84,7 @@ public final class WaveRcsCredSync {
             throw new IllegalStateException("HTTPS refresh produced empty credentials");
         }
         sLastAutoRefreshMs = System.currentTimeMillis();
-        if (host != null) {
-            host.pushRcsCredentials(scrubbed);
-            long updateSecs = new JSONObject(scrubbed).optLong("mLastUpdateSecs", 0L);
-            if (updateSecs > 0L) {
-                ctx.getApplicationContext()
-                        .getSharedPreferences("wave_imessage", Context.MODE_PRIVATE)
-                        .edit()
-                        .putLong(K_LAST_PUSHED, updateSecs)
-                        .apply();
-            }
-        }
+        if (host != null) host.pushRcsCredentials(scrubbed);
     }
 
     /**
@@ -110,32 +97,12 @@ public final class WaveRcsCredSync {
             File f = new File(ctx.getFilesDir(), SYNC_FILE);
             if (f.exists()) f.delete();
         } catch (Throwable ignored) {}
-        try {
-            ctx.getApplicationContext()
-                    .getSharedPreferences("wave_imessage", Context.MODE_PRIVATE)
-                    .edit()
-                    .remove(K_LAST_PUSHED)
-                    .apply();
-        } catch (Throwable ignored) {}
-        if (host != null) {
-            host.clearRcsOnServer();
-        }
+        if (host != null) host.clearRcsOnServer();
     }
 
-    private static boolean pushIfNewer(Context ctx, WaveMmHost host, String minimal, boolean force)
-            throws Exception {
-        long updateSecs = new JSONObject(minimal).optLong("mLastUpdateSecs", 0L);
-        SharedPreferences sp = ctx.getApplicationContext()
-                .getSharedPreferences("wave_imessage", Context.MODE_PRIVATE);
-        long lastPushed = sp.getLong(K_LAST_PUSHED, 0L);
-        if (!force && updateSecs > 0L && updateSecs <= lastPushed) {
-            return false;
-        }
-        host.pushRcsCredentials(minimal);
-        if (updateSecs > 0L) {
-            sp.edit().putLong(K_LAST_PUSHED, updateSecs).apply();
-        }
-        return true;
+    static String readLegacyCredentials(Context ctx) throws Exception {
+        String raw = readLocalSyncFile(ctx);
+        return TextUtils.isEmpty(raw) ? null : scrubToMinimalJson(raw);
     }
 
     /** Strips everything except the minimal fields needed for Tachygram + Copper FT + KDS. */

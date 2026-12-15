@@ -5,7 +5,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'apps/BMms/java/com/android/mms/wave/WaveRcsRenewalGate.java'
+WAVE = ROOT / 'apps/BMms/java/com/android/mms/wave'
+SOURCES = [WAVE / f'{name}.java' for name in ('WaveRcsRenewalGate', 'WaveRcsUploadState')]
 
 HARNESS = r'''package com.android.mms.wave;
 
@@ -51,6 +52,20 @@ public final class RenewalGateTest {
         assert !gate.isCurrent(old);
         assert gate.isCurrent(next) : "late cleanup released a newer renewal";
         gate.finish(next);
+
+        WaveRcsUploadState upload = new WaveRcsUploadState();
+        Object bridge = new Object();
+        assert !upload.shouldSend(null, "new", "new", true);
+        assert !upload.shouldSend(bridge, "old", "new", true);
+        assert !upload.shouldSend(bridge, "new", null, true);
+        assert upload.shouldSend(bridge, "new", "new", false);
+        assert upload.shouldSend(bridge, "new", "new", false) : "failed queue must not deduplicate";
+        upload.recordQueued(bridge, "new");
+        assert !upload.shouldSend(bridge, "new", "new", false);
+        assert upload.shouldSend(bridge, "newer", "newer", false);
+        assert upload.shouldSend(new Object(), "new", "new", false);
+        upload.reset();
+        assert upload.shouldSend(bridge, "new", "new", false);
     }
 }
 '''
@@ -58,6 +73,6 @@ public final class RenewalGateTest {
 with tempfile.TemporaryDirectory(prefix='rcs-renewal-') as temp:
     test = Path(temp) / 'RenewalGateTest.java'
     test.write_text(HARNESS)
-    subprocess.run(['javac', '-d', temp, str(SOURCE), str(test)], check=True)
+    subprocess.run(['javac', '-d', temp, *map(str, SOURCES), str(test)], check=True)
     subprocess.run(['java', '-ea', '-cp', temp, 'com.android.mms.wave.RenewalGateTest'], check=True)
 print('PASS: RCS renewals serialize and late replies cannot undo disconnect')

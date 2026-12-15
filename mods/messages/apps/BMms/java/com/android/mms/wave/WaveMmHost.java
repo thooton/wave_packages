@@ -114,6 +114,9 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     private volatile int rcsState = -1;
     private volatile String rcsDetail = "";
 
+    // Owned by handler; only advance after the selected transport queues the exact payload.
+    private final WaveRcsUploadState rcsUpload = new WaveRcsUploadState();
+
     private volatile PushClient.Status status = PushClient.Status.OFFLINE;
     private volatile String statusDetail = "Off";
     private volatile int currentIntervalS = 60;
@@ -540,7 +543,8 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                     }
                     if (wantRcs) {
                         lc.sendBody(Body.rcsStatusReq());
-                        syncRcsInBackground(true);
+                        rcsUpload.reset();
+                        syncRcsInBackground(false);
                         scheduleRcsAutoRefresh();
                     }
                     com.android.mms.transaction.WaveMmInbox.get(ctx).kick();
@@ -1310,6 +1314,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         handler.post(new Runnable() {
             @Override
             public void run() {
+                if (config.isRcsServer()) rcsUpload.reset();
                 syncRcsInBackground(false);
                 scheduleRcsAutoRefresh();
             }
@@ -2088,6 +2093,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         handler.post(new Runnable() {
             @Override
             public void run() {
+                rcsUpload.reset();
                 WaveLocalCore lc = localCore;
                 if (lc != null && lc.isRcsEnabled()) {
                     lc.sendBody(Body.rcsCreds("{\"clear\":true}"));
@@ -2095,7 +2101,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                 }
                 PushClient c = client;
                 try {
-                    if (c != null && c.isConnected()) {
+                    if (c != null) {
                         c.sendBody(Body.rcsCreds("{\"clear\":true}"));
                         Log.i(TAG, "sent RCS clear/deregister to server");
                     }
@@ -2155,26 +2161,39 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         wakeupClock.scheduleWakeup(WakeupClock.WAKE_RCS, delayMs);
     }
 
-    /** Pushes refreshed Google RCS provisioning JSON to the active RCS backend (Direct core or bridge server). */
-    public void pushRcsCredentials(final String rcsJson) {
+    /** Pushes refreshed transport credentials without resurrecting a cleared configuration. */
+    public void pushRcsCredentials(String rcsJson) {
+        pushRcsCredentials(rcsJson, false, true);
+    }
+
+    void pushRcsCredentials(final String rcsJson, final boolean legacy, final boolean force) {
         if (TextUtils.isEmpty(rcsJson)) return;
         handler.post(new Runnable() {
             @Override
             public void run() {
-                if (config.isRcsDirect()) {
-                    WaveLocalCore lc = localCore;
-                    if (lc != null && lc.isRcsEnabled()) {
-                        lc.sendBody(Body.rcsCreds(rcsJson));
-                        Log.i(TAG, "pushed RCS credentials (" + rcsJson.length() + " chars) to local core");
-                    }
-                    return;
-                }
-                PushClient c = client;
                 try {
-                    if (c != null && c.isConnected()) {
+                    boolean configured = WaveRcsAcsClient.isConfigured(ctx);
+                    // Read the store on the host handler, not on the worker that posted the task.
+                    // A user disconnect or a newer renewal may have happened in between.
+                    String current = configured
+                            ? (WaveRcsAcsClient.isEnabled(ctx)
+                                    ? WaveRcsAcsClient.buildScrubbedJsonForServer(ctx) : null)
+                            : (legacy ? WaveRcsCredSync.readLegacyCredentials(ctx) : null);
+                    boolean direct = config.isRcsDirect();
+                    WaveLocalCore lc = localCore;
+                    PushClient c = client;
+                    Object transport = direct ? (lc != null && lc.isRcsEnabled() ? lc : null)
+                            : (config.isRcsServer() ? c : null);
+                    if (!rcsUpload.shouldSend(transport, rcsJson, current, force)) return;
+                    if (direct) {
+                        if (!lc.sendBody(Body.rcsCreds(rcsJson))) return;
+                    } else {
+                        // PushClient persists to its outbox even before the socket reconnects.
                         c.sendBody(Body.rcsCreds(rcsJson));
-                        Log.i(TAG, "pushed RCS credentials (" + rcsJson.length() + " chars) to server");
                     }
+                    rcsUpload.recordQueued(transport, rcsJson);
+                    Log.i(TAG, direct ? "queued RCS credentials for local core"
+                            : "queued RCS credentials for bridge server");
                 } catch (Throwable t) {
                     Log.w(TAG, "pushRcsCredentials failed", t);
                 }
