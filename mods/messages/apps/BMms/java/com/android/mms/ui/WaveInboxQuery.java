@@ -151,11 +151,16 @@ public final class WaveInboxQuery {
     public static boolean consumeEarly(ConversationList act) {
         if (act == null) return false;
         Pending p = PENDING.get(act);
-        if (p != null && !p.cancelled && !p.consumedByStartAsync) {
-            p.consumedByStartAsync = true;
-            return true;
+        if (p == null || p.cancelled) return false;
+        if (p.consumedByStartAsync) {
+            // A refresh came in after the early query had been adopted. Do not let the
+            // older snapshot overwrite the fresh query (or run its secondary queries twice).
+            cancelExisting(act);
+            DEFERRED.remove(act);
+            return false;
         }
-        return false;
+        p.consumedByStartAsync = true;
+        return true;
     }
 
     /** Called at the very end of ConversationList.onResume() before WindowManager.addView(). */
@@ -237,6 +242,13 @@ public final class WaveInboxQuery {
             if (c != null) {
                 try { c.close(); } catch (Throwable ignored) {}
             }
+            return;
+        }
+        if (c == null) {
+            // A failed speculative query is not an empty inbox. Retry through the regular
+            // query handler if onStart had skipped that query in favor of this one.
+            DEFERRED.remove(act);
+            if (p.consumedByStartAsync) act.startAsyncQuery();
             return;
         }
         act.waveDeliverInboxQuery(TOKEN_MAIN_INBOX, null, c);
