@@ -7,12 +7,13 @@ set -u
 S=$1; shift
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=8099
-ALL=(otp_empty200 otp_511 otp_custom otp_needs_msisdn network_auth disabled wrong_otp renewal_fail no_sms)
+ALL=(otp_empty200 otp_511 otp_custom otp_needs_msisdn network_auth disabled wrong_otp renewal_fail no_sms google_active google_token_only google_inactive)
 SCEN=("$@"); if [ "$#" -eq 0 ]; then SCEN=("${ALL[@]}"); fi
 declare -A WANT=(
   [otp_empty200]=ok [otp_511]=ok [otp_custom]=ok [otp_needs_msisdn]=ok [network_auth]=ok
   [disabled]="disabled config" [wrong_otp]="rejected the code" [no_sms]="no verification SMS arrived"
-  [renewal_fail]="disabled config")
+  [renewal_fail]="disabled config" [google_active]=ok [google_token_only]=ok
+  [google_inactive]="not active and has no rotating ACS token")
 a() { adb -s "$S" shell "$@"; }
 if ! a "su -c 'test -f /data/adb/modules/messages_improved/rcs-mock-build'"; then
   echo 'Install and boot the -mock module on the test phone first.' >&2; exit 1
@@ -27,7 +28,7 @@ python3 "$HERE/rcs_mock_acs.py" --serial "$S" --port $PORT > /tmp/rcs_mock_acs.l
 MOCK=$!
 cleanup() {
   kill "$MOCK" 2>/dev/null || true
-  a "su -c 'setprop persist.wave.rcs_mock_acs \"\"; setprop persist.wave.rcs_mock_otp_pattern \"\"'" >/dev/null
+  a "su -c 'setprop persist.wave.rcs_mock_acs \"\"; setprop persist.wave.rcs_mock_otp_pattern \"\"; setprop persist.wave.rcs_mock_google \"\"'" >/dev/null
   adb -s "$S" reverse --remove tcp:$PORT >/dev/null
 }
 trap cleanup EXIT
@@ -44,6 +45,8 @@ for sc in "${SCEN[@]}"; do
   curl -s "http://127.0.0.1:$PORT/_scenario?name=$sc" >/dev/null
   if [ "$sc" = otp_custom ]; then pat='MyCarrier chat: PIN ([0-9]{6}) - promo 2024 code ignored'; else pat=''; fi
   a "su -c \"setprop persist.wave.rcs_mock_otp_pattern '$pat'\""
+  case "$sc" in google_*) fixture=${sc#google_};; *) fixture='';; esac
+  a "su -c \"setprop persist.wave.rcs_mock_google '$fixture'\"" || exit 1
   # logcat's own clock (local time); `date` in adb shell may print UTC.
   T=$(a 'log -t WaveRcsE2E mark; logcat -d -v time -s WaveRcsE2E:I | tail -1' | tr -d '\r' | cut -c1-18)
   a "su -c 'am force-stop com.android.mms; am start -n com.android.mms/.ui.MessagingReportsPreferenceActivity --es msg_type wave_rcs_wizard'" >/dev/null

@@ -137,6 +137,56 @@ public final class WaveRcsAcsClient {
         }
     }
 
+    /** A cancelled or failed setup must not appear configured or replace an existing line. */
+    static final class BootstrapStore implements AutoCloseable {
+        final Context stage;
+        private final Context owner;
+        private final java.util.Map<String, ?> before;
+
+        BootstrapStore(Context context) {
+            owner = context.getApplicationContext();
+            stage = new android.content.ContextWrapper(owner) {
+                @Override public Context getApplicationContext() { return this; }
+                @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                    return owner.getSharedPreferences(PREFS.equals(name) ? name + "_setup" : name, mode);
+                }
+            };
+            synchronized (RENEWAL) {
+                before = prefs(owner).getAll();
+                prefs(stage).edit().clear().apply();
+            }
+        }
+
+        String publish() throws IOException {
+            synchronized (RENEWAL) {
+                String result = buildScrubbedJsonForServer(stage);
+                if (!isConfigured(stage) || TextUtils.isEmpty(result)) {
+                    throw new IOException("No usable transport credentials from RCS setup");
+                }
+                SharedPreferences target = prefs(owner);
+                if (!before.equals(target.getAll())) {
+                    throw new IOException("RCS settings changed during setup");
+                }
+                SharedPreferences.Editor edit = target.edit().clear();
+                for (java.util.Map.Entry<String, ?> entry : prefs(stage).getAll().entrySet()) {
+                    String key = entry.getKey();
+                    Object value = entry.getValue();
+                    if (value instanceof String) edit.putString(key, (String) value);
+                    else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+                    else if (value instanceof Integer) edit.putInt(key, (Integer) value);
+                    else if (value instanceof Long) edit.putLong(key, (Long) value);
+                }
+                RENEWAL.invalidate();
+                if (!edit.commit()) throw new IOException("Could not save RCS credentials");
+                return result;
+            }
+        }
+
+        @Override public void close() {
+            prefs(stage).edit().clear().apply();
+        }
+    }
+
     /**
      * Imports initial credentials extracted from a one-time bootstrap provisioning config JSON.
      * Saves the rotating ACS token locally and returns scrubbed transport JSON for mm-server.

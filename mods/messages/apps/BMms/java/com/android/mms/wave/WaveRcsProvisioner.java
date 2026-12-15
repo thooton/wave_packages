@@ -155,7 +155,28 @@ public final class WaveRcsProvisioner {
         if (t != null) t.interrupt();
     }
 
+    // Setup changes system-wide state (default SMS app, packages and access gates).
+    // A recreated wizard must not start a second worker while the first is cleaning up.
+    private static final java.util.concurrent.Semaphore SETUP_SLOT = new java.util.concurrent.Semaphore(1);
+
     public void start(final ProgressListener listener) {
+        if (!SETUP_SLOT.tryAcquire()) {
+            if (listener != null) {
+                listener.onComplete(new Result(false, "", false, false, false,
+                        "RCS setup is already running. Wait for it to finish before trying again."));
+            }
+            return;
+        }
+        boolean started = false;
+        try {
+            startWorker(listener);
+            started = true;
+        } finally {
+            if (!started) SETUP_SLOT.release();
+        }
+    }
+
+    private void startWorker(final ProgressListener listener) {
         WaveMmConfig cfg = host != null ? host.config() : new WaveMmConfig(ctx);
         log().begin(WaveSetupLog.deviceHeader(ctx, "RCS setup")
                 + "\nMode: " + WaveMmConfig.modeLabel(cfg.getRcsMode())
@@ -165,9 +186,15 @@ public final class WaveRcsProvisioner {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                Result r = runInternal(listener);
-                record("Result: " + (r.ok ? "ready" : "failed")
-                        + (TextUtils.isEmpty(r.error) ? "" : " — " + r.error));
+                final Result r;
+                try {
+                    r = runInternal(listener);
+                    record("Result: " + (r.ok ? "ready" : "failed")
+                            + (TextUtils.isEmpty(r.error) ? "" : " — " + r.error));
+                } finally {
+                    worker = null;
+                    SETUP_SLOT.release();
+                }
                 if (listener != null) {
                     listener.onComplete(r);
                 }
@@ -194,6 +221,7 @@ public final class WaveRcsProvisioner {
         boolean serverConnected = false;
         String msisdn = "";
         String failReason = null;
+        WaveRcsAcsClient.BootstrapStore credentials = null;
 
         try {
             // --- Step 1: Check prerequisites ---
@@ -242,7 +270,6 @@ public final class WaveRcsProvisioner {
             // download it on demand from the paired mm-server over authenticated TLS and
             // delete the cached downloads automatically during cleanup.
             if (TextUtils.isEmpty(gsfApk) || TextUtils.isEmpty(gmsApk) || TextUtils.isEmpty(bugleApk)) {
-                touchedSystem = true;
                 if (TextUtils.isEmpty(gsfApk)) {
                     gsfApk = downloadBootstrapApk(cb, "gsf.apk", SHA256_GSF, "Google Services Framework");
                 }
@@ -333,6 +360,8 @@ public final class WaveRcsProvisioner {
                         : "Using the known fallback RCS server for this SIM.");
             }
 
+            credentials = new WaveRcsAcsClient.BootstrapStore(ctx);
+            Context stage = credentials.stage;
             String scrubbed = null;
             boolean haveConfig = false;
             String googlePathError = null;
@@ -355,7 +384,7 @@ public final class WaveRcsProvisioner {
 
                 if (extracted != null && !TextUtils.isEmpty(extracted.configJson)) {
                     scrubbed = WaveRcsAcsClient.saveFromBootstrapJson(
-                            ctx, extracted.configJson, TextUtils.isEmpty(extracted.acsUrl)
+                            stage, extracted.configJson, TextUtils.isEmpty(extracted.acsUrl)
                                     ? carrierAcsUrl : extracted.acsUrl);
                     haveConfig = true;
                 } else {
@@ -378,7 +407,7 @@ public final class WaveRcsProvisioner {
                     if (TextUtils.isEmpty(carrierAcsUrl)) {
                         throw new java.io.IOException("No RCS configuration server was provided for this SIM");
                     }
-                    scrubbed = runCarrierOtpBootstrap(carrierAcsUrl, flags);
+                    scrubbed = runCarrierOtpBootstrap(stage, carrierAcsUrl, flags);
                 } catch (java.io.IOException e) {
                     // For a carrier that verifies through Google, the fallback failing is
                     // expected; the Google path's failure is the one worth reporting.
@@ -398,20 +427,20 @@ public final class WaveRcsProvisioner {
                         "Saving token locally and fetching Tachygram token over HTTPS...");
                 checkCancelled();
 
-                msisdn = WaveRcsAcsClient.getMsisdn(ctx);
+                msisdn = WaveRcsAcsClient.getMsisdn(stage);
 
                 try {
-                    String refreshed = WaveRcsAcsClient.refreshViaHttps(ctx);
+                    String refreshed = WaveRcsAcsClient.refreshViaHttps(stage);
                     if (!TextUtils.isEmpty(refreshed)) {
                         scrubbed = refreshed;
                         httpsVerified = true;
-                        msisdn = WaveRcsAcsClient.getMsisdn(ctx);
+                        msisdn = WaveRcsAcsClient.getMsisdn(stage);
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "post-bootstrap HTTPS verification warning: " + t.getMessage());
                     record("Post-bootstrap HTTPS verification warning", t);
                     if (TextUtils.isEmpty(scrubbed)
-                            || WaveRcsAcsClient.getAcsVersion(ctx) <= 0) {
+                            || WaveRcsAcsClient.getAcsVersion(stage) <= 0) {
                         throw new IllegalStateException("HTTPS token renewal failed for disabled server config: "
                                 + t.getMessage());
                     }
@@ -423,6 +452,9 @@ public final class WaveRcsProvisioner {
                 cleanupTemporaryPackages();
                 touchedSystem = false;
                 googleRemoved = !hasAnyGooglePackagesInstalled();
+
+                checkCancelled();
+                scrubbed = credentials.publish();
 
                 // --- Step 6: Connect RCS (Direct on-device or Bridge server) ---
                 boolean useDirect = host != null && (host.config().isRcsDirect()
@@ -460,6 +492,7 @@ public final class WaveRcsProvisioner {
             failReason = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
             record("RCS bootstrap failed", t);
         } finally {
+            if (credentials != null) credentials.close();
             if (touchedSystem) {
                 emit(cb, 5, CLEANUP_TITLE,
                         "Removing temporary Google apps and restoring Messages...");
@@ -469,6 +502,7 @@ public final class WaveRcsProvisioner {
                 try { suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
                         + "setprop persist.gmscompat.rcs_setup_active 0"); } catch (Throwable ignored) {}
             }
+            deleteDownloadCache();
             googleRemoved = !hasAnyGooglePackagesInstalled();
             record("Cleanup finished; temporary Google packages "
                     + (googleRemoved ? "removed." : "may still be installed."));
@@ -517,8 +551,6 @@ public final class WaveRcsProvisioner {
         try {
             setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
         } catch (Throwable ignored) {}
-        // Delete any temporary bootstrap APKs downloaded from mm-server
-        deleteDownloadCache();
     }
 
     private void runHeadlessCheckin() throws Exception {
@@ -700,25 +732,48 @@ public final class WaveRcsProvisioner {
                 return ctx.getSharedPreferences(name + "_mock", mode);
             }
         };
-        try {
-            String otpPattern = suOut("getprop persist.wave.rcs_mock_otp_pattern").trim();
-            emit(cb, 3, "Registering RCS", "Verifying your number with the carrier by text message...");
-            WaveRcsOtpSmsWatcher watcher = new WaveRcsOtpSmsWatcher(ctx, otpPattern, 0);
-            otpWatcher = watcher;
-            watcher.start();
-            try {
-                WaveRcsAcsClient.bootstrapViaOtp(mockCtx, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
-                    @Override
-                    public void note(String message) {
-                        Log.i(TAG, message);
-                        record(message);
-                    }
-                });
-            } finally {
-                watcher.stop();
+        try (WaveRcsAcsClient.BootstrapStore credentials = new WaveRcsAcsClient.BootstrapStore(mockCtx)) {
+            Context stage = credentials.stage;
+            String googleFixture = suOut("getprop persist.wave.rcs_mock_google").trim();
+            if (!TextUtils.isEmpty(googleFixture)) {
+                // Simulate the config handed off by the Google helper after verification.
+                // This tests import and renewal, not Google/Constellation's live attestation.
+                emit(cb, 3, "Registering RCS", "Importing a simulated carrier configuration...");
+                JSONObject fixture = new JSONObject();
+                fixture.put("msisdn", "+12025550123");
+                fixture.put("mVersion", "active".equals(googleFixture) ? 1 : 0);
+                if ("active".equals(googleFixture)) fixture.put("mTachyonAuthToken", "MOCK_UPI_AUTH");
+                if (!"inactive".equals(googleFixture)) {
+                    fixture.put("mToken", new JSONObject().put("mValue", "MOCK_UPI_TOKEN"));
+                }
+                WaveRcsAcsClient.saveFromBootstrapJson(stage, fixture.toString(), acsUrl);
+            } else {
+                String otpPattern = suOut("getprop persist.wave.rcs_mock_otp_pattern").trim();
+                emit(cb, 3, "Registering RCS", "Verifying your number with the carrier by text message...");
+                WaveRcsOtpSmsWatcher watcher = new WaveRcsOtpSmsWatcher(ctx, otpPattern, 0);
+                otpWatcher = watcher;
+                watcher.start();
+                try {
+                    WaveRcsAcsClient.bootstrapViaOtp(stage, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
+                        @Override
+                        public void note(String message) {
+                            Log.i(TAG, message);
+                            record(message);
+                        }
+                    });
+                } finally {
+                    watcher.stop();
+                }
             }
             emit(cb, 4, "Verifying HTTPS renewal", "Renewing the config with the stored token...");
-            WaveRcsAcsClient.refreshViaHttps(mockCtx);
+            String renewed = WaveRcsAcsClient.refreshViaHttps(stage);
+            if (TextUtils.isEmpty(renewed) || !WaveRcsAcsClient.isConfigured(stage)) {
+                throw new java.io.IOException("Mock renewal produced no transport credentials");
+            }
+            if (WaveRcsAcsClient.isConfigured(mockCtx)) {
+                throw new IllegalStateException("RCS credentials became visible before publishing");
+            }
+            credentials.publish();
             String msisdn = WaveRcsAcsClient.getMsisdn(mockCtx);
             String done = "TEST MODE: provisioning and renewal succeeded (version "
                     + WaveRcsAcsClient.getAcsVersion(mockCtx) + ").";
@@ -738,7 +793,7 @@ public final class WaveRcsProvisioner {
     }
 
     /** Carrier SMS one-time-password provisioning (GSMA RCC.14) straight against the ACS. */
-    private String runCarrierOtpBootstrap(String acsUrl, WaveRcsCarrierFlags flags) throws Exception {
+    private String runCarrierOtpBootstrap(Context stage, String acsUrl, WaveRcsCarrierFlags flags) throws Exception {
         // Google Messages also reacts to the carrier's code: it restarts its own provisioning
         // and asks the server for a new session. Stop it and keep texts away from it meanwhile.
         suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
@@ -751,7 +806,7 @@ public final class WaveRcsProvisioner {
         otpWatcher = watcher;
         watcher.start();
         try {
-            return WaveRcsAcsClient.bootstrapViaOtp(ctx, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
+            return WaveRcsAcsClient.bootstrapViaOtp(stage, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
                 @Override
                 public void note(String message) {
                     Log.i(TAG, message);

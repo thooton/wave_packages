@@ -17,6 +17,9 @@ Scenarios (how real carriers answer a first request from a client they cannot id
   wrong_otp        OTP flow, but the code is rejected
   no_sms           OTP flow, but the text never arrives
   renewal_fail     provisioning works, token renewal returns a disabled config
+  google_active    import a simulated verified helper config, then renew its rotating token
+  google_token_only import a version-zero helper config with only the rotating token, then renew
+  google_inactive  reject a helper config with neither an active version nor a rotating token
 The OTP text is inserted into the phone's SMS inbox through adb (root) a moment after the
 request, the way a delivered text would appear. Every request is logged to stdout.
 """
@@ -98,6 +101,8 @@ class H(http.server.BaseHTTPRequestHandler):
             with LOCK:
                 STATE.update(scenario=q.get('name', 'otp_empty200'), otp=None, cookie=None,
                              requests=[], token=None)
+                if STATE['scenario'] in ('google_active', 'google_token_only'):
+                    STATE['token'] = 'MOCK_UPI_TOKEN'
             return self.reply(200)
         if u.path == '/_log':
             data = '\n'.join(STATE['requests']).encode()
@@ -125,6 +130,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.reply(200, config_xml(0, None))
             STATE['token'] = 'MOCKTOKEN' + str(random.randint(10**6, 10**7))
             return self.reply(200, config_xml(int(q.get('vers', '1') or 1) + 1, STATE['token']))
+        if sc.startswith('google_'):
+            return self.reply(400)
         if 'OTP' in q:
             if not cookie or cookie != STATE['cookie']:
                 return self.reply(403)
