@@ -83,8 +83,10 @@ public final class WaveRcsCredSync {
     public static boolean recoverRejectedToken(Context ctx, WaveMmHost host) {
         if (ctx == null || host == null) return false;
         try {
+            long now = System.currentTimeMillis();
+            if (!RECOVERY.claim(now)) return false;
             if (WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx)) {
-                if (!RECOVERY.claim(System.currentTimeMillis())) return false;
+                sLastAutoRefreshMs = now;
                 String scrubbed = null;
                 try {
                     scrubbed = WaveRcsAcsClient.refreshViaHttps(ctx);
