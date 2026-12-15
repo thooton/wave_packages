@@ -185,25 +185,16 @@ public final class WaveRcsAcsClient {
         if (TextUtils.isEmpty(msisdn) && ims != null) {
             msisdn = ims.optString("mUserName", "");
         }
+        msisdn = normalizeE164(ctx, msisdn);
         if (TextUtils.isEmpty(msisdn)) {
             TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
             if (tm != null) {
-                try {
-                    String rawNum = tm.getLine1Number();
-                    if (!TextUtils.isEmpty(rawNum)) {
-                        String digits = rawNum.replaceAll("[^0-9+]", "");
-                        if (digits.startsWith("+")) msisdn = digits;
-                        else if (digits.length() == 10) msisdn = "+1" + digits;
-                        else if (digits.length() == 11 && digits.startsWith("1")) msisdn = "+" + digits;
-                        else if (!digits.isEmpty()) msisdn = "+" + digits;
-                    }
-                } catch (Throwable ignored) {}
+                try { msisdn = normalizeE164(ctx, tm.getLine1Number()); } catch (RuntimeException ignored) {}
             }
         }
         if (TextUtils.isEmpty(msisdn)) {
-            throw new IOException("Missing phone number in bootstrap config");
+            throw new IOException("Missing or invalid phone number in bootstrap config");
         }
-        msisdn = normalizeE164(msisdn);
 
         String tachyonUrl = src.optString("tachyonUrl", DEFAULT_TACHYON_URL);
         if (TextUtils.isEmpty(tachyonUrl)) tachyonUrl = DEFAULT_TACHYON_URL;
@@ -397,7 +388,7 @@ public final class WaveRcsAcsClient {
                 throw new IOException("ACS config has no renewal token");
             }
             String msisdn = !TextUtils.isEmpty(parsed.msisdn)
-                    ? normalizeE164(parsed.msisdn)
+                    ? normalizeE164(ctx, parsed.msisdn)
                     : sp.getString(K_MSISDN, "");
             if (TextUtils.isEmpty(msisdn)) {
                 throw new IOException("ACS XML missing phone number");
@@ -493,7 +484,7 @@ public final class WaveRcsAcsClient {
         if (TextUtils.isEmpty(imsi)) {
             throw new IOException("SIM subscriber ID (IMSI) is unavailable");
         }
-        String msisdn = TextUtils.isEmpty(line1) ? "" : normalizeE164(line1);
+        String msisdn = normalizeE164(ctx, line1);
 
         String vendor = makeVendorCode();
         String model = safeStr(Build.MODEL);
@@ -812,26 +803,13 @@ public final class WaveRcsAcsClient {
         return u;
     }
 
-    private static String normalizeE164(String raw) {
-        String s = safeStr(raw);
-        if (s.regionMatches(true, 0, "tel:", 0, 4)) s = s.substring(4).trim();
-        if (s.startsWith("+")) {
-            StringBuilder sb = new StringBuilder("+");
-            for (int i = 1; i < s.length(); i++) {
-                char c = s.charAt(i);
-                if (c >= '0' && c <= '9') sb.append(c);
-            }
-            return sb.toString();
-        }
-        StringBuilder d = new StringBuilder();
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c >= '0' && c <= '9') d.append(c);
-        }
-        String digits = d.toString();
-        if (digits.length() == 10) return "+1" + digits;
-        if (digits.length() == 11 && digits.startsWith("1")) return "+" + digits;
-        return digits.isEmpty() ? s : ("+" + digits);
+    private static String normalizeE164(Context ctx, String raw) {
+        String country = "";
+        try {
+            TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm != null) country = tm.getSimCountryIso();
+        } catch (RuntimeException ignored) {}
+        return WaveRcsPhoneNumber.toE164(raw, country);
     }
 
     private static void appendParam(StringBuilder sb, String k, String v) throws Exception {
