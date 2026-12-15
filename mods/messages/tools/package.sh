@@ -15,7 +15,9 @@ cp "$ROOT/module/service.sh" "$ROOT/module/module.prop" "$Z/"
 [ -f "$ROOT/module/system.prop" ] && cp "$ROOT/module/system.prop" "$Z/"
 ver=$(sed -n 's/^version=//p' "$Z/module.prop")
 [[ $ver =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $(sed -n 's/^id=//p' "$Z/module.prop") == "$MODULE_ID" ]]
-cat >"$Z/customize.sh" <<INSTALL
+# Embed the same on-device compiler used by deploy.sh.
+cat "$ROOT/tools/lib/compile_services.sh" >"$Z/customize.sh"
+cat >>"$Z/customize.sh" <<INSTALL
 # Module handover; never touch app data. Magisk handles the overlay at boot.
 for old in $LEGACY_MODULE_IDS gmsp; do
     [ ! -d /data/adb/modules/\$old ] || touch /data/adb/modules/\$old/remove
@@ -27,12 +29,8 @@ if [ -f "\$MODPATH/system/framework/services.jar" ]; then
     CUR_SDK=\$(getprop ro.build.version.sdk)
     case "\$CUR_FP:\$CUR_SDK" in
         Sonim/*/XP3800:8.1.0/*:27)
-            ui_print "- Compiling GmsCompatShim services.jar..."
-            mkdir -p "\$MODPATH/system/framework/oat/arm"
-            rm -f "\$MODPATH/system/framework/oat/arm/services.art"
-            mknod "\$MODPATH/system/framework/oat/arm/services.art" c 0 0 2>/dev/null || true
-            if dex2oat --dex-file="\$MODPATH/system/framework/services.jar" --dex-location="/system/framework/services.jar" --oat-file="\$MODPATH/system/framework/oat/arm/services.odex" --boot-image=/system/framework/boot.art --instruction-set=arm --compiler-filter=quicken >/dev/null 2>&1; then
-                rm -f /data/dalvik-cache/*/system@framework@services.jar*
+            ui_print "- Optimizing GmsCompatShim services.jar (once per update)..."
+            if compile_services_oat "\$MODPATH/system/framework"; then
                 ui_print "- GmsCompatShim compiled cleanly"
             else
                 ui_print "! dex2oat failed for services.jar; skipping OS shim to keep boot safe"

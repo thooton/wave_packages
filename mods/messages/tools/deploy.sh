@@ -23,21 +23,19 @@ author=local
 description=Modified Messages and providers for the Sonim XP3800 (dev build)
 EOF
 adb shell "rm -rf $STAGE; mkdir -p $STAGE"
-adb push "$ROOT/build/module.prop" "$ROOT/module/service.sh" "$ROOT/out/system" $STAGE/ >/dev/null
+adb push "$ROOT/build/module.prop" "$ROOT/module/service.sh" \
+    "$ROOT/tools/lib/compile_services.sh" "$ROOT/out/system" $STAGE/ >/dev/null
 [ -f "$ROOT/module/system.prop" ] && adb push "$ROOT/module/system.prop" $STAGE/ >/dev/null
 adb shell su -c "'
 set -e
+if [ -f $STAGE/system/framework/services.jar ]; then
+    . $STAGE/compile_services.sh
+    compile_services_oat $STAGE/system/framework
+fi
 for old in $LEGACY_MODULE_IDS gmsp; do rm -rf /data/adb/modules/\$old; done
 M=/data/adb/modules/$MODULE_ID
 rm -rf \$M; mkdir -p \$M; cp -r $STAGE/module.prop $STAGE/service.sh $STAGE/system \$M/
 [ -f $STAGE/system.prop ] && cp $STAGE/system.prop \$M/system.prop
-if [ -f \$M/system/framework/services.jar ]; then
-    mkdir -p \$M/system/framework/oat/arm
-    rm -f \$M/system/framework/oat/arm/services.art
-    mknod \$M/system/framework/oat/arm/services.art c 0 0 2>/dev/null || true
-    dex2oat --dex-file=\$M/system/framework/services.jar --dex-location=/system/framework/services.jar --oat-file=\$M/system/framework/oat/arm/services.odex --boot-image=/system/framework/boot.art --instruction-set=arm --compiler-filter=quicken
-    rm -f /data/dalvik-cache/*/system@framework@services.jar*
-fi
 chown -R 0:0 \$M; find \$M -type d -exec chmod 755 {} +; find \$M -type f -exec chmod 644 {} +; chmod 755 \$M/service.sh
 chcon -R u:object_r:system_file:s0 \$M/system
 for a in \$(ls \$M/system/priv-app/ 2>/dev/null); do rm -f /data/dalvik-cache/*/system@*@\$a@*; done

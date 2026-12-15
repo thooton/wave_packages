@@ -29,7 +29,16 @@ RCS setup on the Sonim XP3800 without granting permanent privileged or signature
      return safe single-user/no-op values solely for callers matching `ro.gmscompat.sys.packages`,
      and strip `FLAG_SINGLE_USER` during package scan so user-installed GMS starts cleanly.
 4. **On-device AOT compilation (`customize.sh`):**
-   - `services.jar` is compiled on the phone during Magisk module installation via `dex2oat`
-     against the device's own `/system/framework/boot.art` (gated on `Sonim/*/XP3800:8.1.0/*`
-     and SDK 27, with a single-file whiteout for stock `services.art` so sibling framework
-     `.odex` files are preserved, falling back safely if mismatched or if `dex2oat` fails).
+   - The installer and `tools/deploy.sh` use the same `speed` compiler configuration against
+     the phone's `/system/framework/boot.art`. This compiles the whole system server, not just
+     the shim. Using `quicken` here (as in 1.11.0/1.11.1) left ordinary ActivityManager and
+     WindowManager requests running mostly interpreted, even with Messages itself speed-compiled.
+   - The release installer gates the overlay on Sonim XP3800 Android 8.1 / SDK 27 and omits it
+     on compilation failure. It attempts a single-file whiteout of the stock `services.art`
+     without replacing the directory containing other framework OAT files.
+   - On the XP3800 (11.17.00), with the same `services.jar` and BMms APK in both runs, a batch
+     of two WindowManager calls (initial/base display density) and one ActivityManager call
+     (`getRunningAppProcesses`) took about 5.1 ms median with `quicken` and 3.3 ms with `speed`
+     in steady state. This measures Binder round trips, not screen rendering. After reboot,
+     `oatdump --oat-file=/system/framework/oat/arm/services.odex --header-only` should show
+     `compiler-filter = speed`; `/proc/<system_server-pid>/maps` should map that OAT as executable.
