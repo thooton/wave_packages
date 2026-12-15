@@ -65,6 +65,7 @@ public final class WaveRcsAcsClient {
     /** Refresh proactively when fewer than 36 hours remain on the 4-day Tachyon auth token. */
     public static final long REFRESH_LEAD_MS = 36L * 3600L * 1000L;
     private static final int HTTP_TIMEOUT_MS = 30_000;
+    private static final WaveRcsRenewalGate RENEWAL = new WaveRcsRenewalGate();
 
     private WaveRcsAcsClient() {}
 
@@ -77,7 +78,10 @@ public final class WaveRcsAcsClient {
     }
 
     public static void setEnabled(Context ctx, boolean on) {
-        prefs(ctx).edit().putBoolean(K_ENABLED, on).apply();
+        synchronized (RENEWAL) {
+            RENEWAL.invalidate();
+            prefs(ctx).edit().putBoolean(K_ENABLED, on).apply();
+        }
     }
 
     public static boolean isConfigured(Context ctx) {
@@ -128,7 +132,10 @@ public final class WaveRcsAcsClient {
     }
 
     public static void clearAll(Context ctx) {
-        prefs(ctx).edit().clear().commit();
+        synchronized (RENEWAL) {
+            RENEWAL.invalidate();
+            prefs(ctx).edit().clear().commit();
+        }
     }
 
     /**
@@ -220,27 +227,30 @@ public final class WaveRcsAcsClient {
 
         String acsUrl = normalizeAcsUrl(!TextUtils.isEmpty(acsUrlHint) ? acsUrlHint : resolveDefaultAcsUrl(ctx));
 
-        prefs(ctx).edit()
-                .putBoolean(K_ENABLED, true)
-                .putBoolean(K_CONFIGURED, true)
-                .putString(K_ACS_URL, acsUrl)
-                .putString(K_ACS_TOKEN, acsToken)
-                .putInt(K_ACS_VERSION, version)
-                .putString(K_MSISDN, msisdn)
-                .putString(K_TACHYON_URL, tachyonUrl)
-                .putString(K_FT_URL, ftUrl)
-                .putString(K_KDS_URL, kdsUrl)
-                .putString(K_TACHYON_AUTH_TOKEN, tachyonTok)
-                .putLong(K_LAST_UPDATE_SECS, lastUpdateSecs)
-                .putLong(K_VALIDITY_SECS, validitySecs)
-                .putLong(K_VALID_UNTIL_MS, validUntilMs)
-                .putLong(K_LAST_REFRESH_MS, System.currentTimeMillis())
-                .putString(K_LAST_METHOD, "bootstrap")
-                .putString(K_LAST_ERROR, "")
-                .commit();
+        synchronized (RENEWAL) {
+            RENEWAL.invalidate();
+            prefs(ctx).edit()
+                    .putBoolean(K_ENABLED, true)
+                    .putBoolean(K_CONFIGURED, true)
+                    .putString(K_ACS_URL, acsUrl)
+                    .putString(K_ACS_TOKEN, acsToken)
+                    .putInt(K_ACS_VERSION, version)
+                    .putString(K_MSISDN, msisdn)
+                    .putString(K_TACHYON_URL, tachyonUrl)
+                    .putString(K_FT_URL, ftUrl)
+                    .putString(K_KDS_URL, kdsUrl)
+                    .putString(K_TACHYON_AUTH_TOKEN, tachyonTok)
+                    .putLong(K_LAST_UPDATE_SECS, lastUpdateSecs)
+                    .putLong(K_VALIDITY_SECS, validitySecs)
+                    .putLong(K_VALID_UNTIL_MS, validUntilMs)
+                    .putLong(K_LAST_REFRESH_MS, System.currentTimeMillis())
+                    .putString(K_LAST_METHOD, "bootstrap")
+                    .putString(K_LAST_ERROR, "")
+                    .commit();
 
-        Log.i(TAG, "saved RCS bootstrap state (version=" + version + ", validity=" + validitySecs + "s)");
-        return buildScrubbedJsonForServer(ctx);
+            Log.i(TAG, "saved RCS bootstrap state (version=" + version + ", validity=" + validitySecs + "s)");
+            return buildScrubbedJsonForServer(ctx);
+        }
     }
 
     /**
@@ -251,12 +261,30 @@ public final class WaveRcsAcsClient {
      */
     public static String refreshViaHttps(Context ctx) throws Exception {
         SharedPreferences sp = prefs(ctx);
-        String acsToken = sp.getString(K_ACS_TOKEN, "");
-        if (TextUtils.isEmpty(acsToken)) {
-            throw new IOException("No ACS token stored; run RCS setup first");
+        final String acsToken;
+        final String acsUrl;
+        final WaveRcsRenewalGate.Ticket ticket;
+        synchronized (RENEWAL) {
+            acsToken = sp.getString(K_ACS_TOKEN, "");
+            if (TextUtils.isEmpty(acsToken) || !sp.getBoolean(K_ENABLED, false)) {
+                throw new IOException("No active ACS token; run RCS setup first");
+            }
+            acsUrl = normalizeAcsUrl(getAcsUrl(ctx));
+            ticket = RENEWAL.begin();
+            if (ticket == null) {
+                throw new IOException("RCS renewal is already running");
+            }
         }
-        String acsUrl = normalizeAcsUrl(getAcsUrl(ctx));
+        try {
+            return refreshViaHttps(ctx, sp, acsUrl, acsToken, ticket);
+        } finally {
+            RENEWAL.finish(ticket);
+        }
+    }
 
+    private static String refreshViaHttps(Context ctx, SharedPreferences sp, String acsUrl,
+                                          String acsToken, WaveRcsRenewalGate.Ticket ticket)
+            throws Exception {
         TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
         String imsi = "";
         String imei = "";
@@ -323,23 +351,32 @@ public final class WaveRcsAcsClient {
             String body = in != null ? readAllUtf8(in) : "";
             if (code != 200) {
                 String err = "ACS HTTP " + code;
-                sp.edit().putString(K_LAST_ERROR, err).apply();
                 throw new IOException(err);
             }
 
             ParsedAcs parsed = parseProvisioningXml(body);
             if (parsed.version <= 0 || TextUtils.isEmpty(parsed.authToken)) {
                 String err = "ACS returned disabled config (ver=" + parsed.version + ")";
-                sp.edit().putString(K_LAST_ERROR, err).apply();
                 throw new IOException(err);
             }
 
-            String scrubbed = saveParsedConfig(ctx, parsed, acsUrl, acsToken, "https");
+            String scrubbed;
+            synchronized (RENEWAL) {
+                if (!RENEWAL.isCurrent(ticket)) {
+                    throw new IOException("RCS settings changed during renewal");
+                }
+                scrubbed = saveParsedConfig(ctx, parsed, acsUrl, acsToken, "https");
+            }
             Log.i(TAG, "HTTPS ACS refresh succeeded (ver=" + parsed.version
                     + ", validity=" + sp.getLong(K_VALIDITY_SECS, 0L) + "s, xmlBytes=" + body.length() + ")");
             return scrubbed;
         } catch (Exception e) {
-            sp.edit().putString(K_LAST_ERROR, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()).apply();
+            synchronized (RENEWAL) {
+                if (RENEWAL.isCurrent(ticket)) {
+                    sp.edit().putString(K_LAST_ERROR,
+                            e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()).apply();
+                }
+            }
             throw e;
         } finally {
             if (conn != null) conn.disconnect();
@@ -349,50 +386,53 @@ public final class WaveRcsAcsClient {
     /** Stores an active ACS config (version > 0 with a Tachygram auth token) and returns scrubbed JSON. */
     private static String saveParsedConfig(Context ctx, ParsedAcs parsed, String acsUrl,
                                            String fallbackAcsToken, String method) throws IOException {
-        SharedPreferences sp = prefs(ctx);
-        long nowSecs = System.currentTimeMillis() / 1000L;
-        long validity = parsed.validitySecs > 0 ? parsed.validitySecs : 345600L;
-        long validUntilMs = (nowSecs + validity) * 1000L;
+        synchronized (RENEWAL) {
+            SharedPreferences sp = prefs(ctx);
+            long nowSecs = System.currentTimeMillis() / 1000L;
+            long validity = parsed.validitySecs > 0 ? parsed.validitySecs : 345600L;
+            long validUntilMs = (nowSecs + validity) * 1000L;
 
-        String newAcsToken = !TextUtils.isEmpty(parsed.token) ? parsed.token : safeStr(fallbackAcsToken);
-        if (TextUtils.isEmpty(newAcsToken)) {
-            throw new IOException("ACS config has no renewal token");
-        }
-        String msisdn = !TextUtils.isEmpty(parsed.msisdn)
-                ? normalizeE164(parsed.msisdn)
-                : sp.getString(K_MSISDN, "");
-        if (TextUtils.isEmpty(msisdn)) {
-            throw new IOException("ACS XML missing phone number");
-        }
-        String tachyonUrl = !TextUtils.isEmpty(parsed.imUrl)
-                ? parsed.imUrl
-                : sp.getString(K_TACHYON_URL, DEFAULT_TACHYON_URL);
-        String ftUrl = !TextUtils.isEmpty(parsed.ftUri)
-                ? parsed.ftUri
-                : sp.getString(K_FT_URL, DEFAULT_FT_URL);
-        String kdsUrl = !TextUtils.isEmpty(parsed.kdsUrl)
-                ? parsed.kdsUrl
-                : sp.getString(K_KDS_URL, DEFAULT_KDS_URL);
+            String newAcsToken = !TextUtils.isEmpty(parsed.token) ? parsed.token : safeStr(fallbackAcsToken);
+            if (TextUtils.isEmpty(newAcsToken)) {
+                throw new IOException("ACS config has no renewal token");
+            }
+            String msisdn = !TextUtils.isEmpty(parsed.msisdn)
+                    ? normalizeE164(parsed.msisdn)
+                    : sp.getString(K_MSISDN, "");
+            if (TextUtils.isEmpty(msisdn)) {
+                throw new IOException("ACS XML missing phone number");
+            }
+            String tachyonUrl = !TextUtils.isEmpty(parsed.imUrl)
+                    ? parsed.imUrl
+                    : sp.getString(K_TACHYON_URL, DEFAULT_TACHYON_URL);
+            String ftUrl = !TextUtils.isEmpty(parsed.ftUri)
+                    ? parsed.ftUri
+                    : sp.getString(K_FT_URL, DEFAULT_FT_URL);
+            String kdsUrl = !TextUtils.isEmpty(parsed.kdsUrl)
+                    ? parsed.kdsUrl
+                    : sp.getString(K_KDS_URL, DEFAULT_KDS_URL);
 
-        sp.edit()
-                .putBoolean(K_ENABLED, true)
-                .putBoolean(K_CONFIGURED, true)
-                .putString(K_ACS_URL, acsUrl)
-                .putString(K_ACS_TOKEN, newAcsToken)
-                .putInt(K_ACS_VERSION, parsed.version)
-                .putString(K_MSISDN, msisdn)
-                .putString(K_TACHYON_URL, tachyonUrl)
-                .putString(K_FT_URL, ftUrl)
-                .putString(K_KDS_URL, kdsUrl)
-                .putString(K_TACHYON_AUTH_TOKEN, parsed.authToken)
-                .putLong(K_LAST_UPDATE_SECS, nowSecs)
-                .putLong(K_VALIDITY_SECS, validity)
-                .putLong(K_VALID_UNTIL_MS, validUntilMs)
-                .putLong(K_LAST_REFRESH_MS, System.currentTimeMillis())
-                .putString(K_LAST_METHOD, method)
-                .putString(K_LAST_ERROR, "")
-                .commit();
-        return buildScrubbedJsonForServer(ctx);
+            RENEWAL.invalidate();
+            sp.edit()
+                    .putBoolean(K_ENABLED, true)
+                    .putBoolean(K_CONFIGURED, true)
+                    .putString(K_ACS_URL, acsUrl)
+                    .putString(K_ACS_TOKEN, newAcsToken)
+                    .putInt(K_ACS_VERSION, parsed.version)
+                    .putString(K_MSISDN, msisdn)
+                    .putString(K_TACHYON_URL, tachyonUrl)
+                    .putString(K_FT_URL, ftUrl)
+                    .putString(K_KDS_URL, kdsUrl)
+                    .putString(K_TACHYON_AUTH_TOKEN, parsed.authToken)
+                    .putLong(K_LAST_UPDATE_SECS, nowSecs)
+                    .putLong(K_VALIDITY_SECS, validity)
+                    .putLong(K_VALID_UNTIL_MS, validUntilMs)
+                    .putLong(K_LAST_REFRESH_MS, System.currentTimeMillis())
+                    .putString(K_LAST_METHOD, method)
+                    .putString(K_LAST_ERROR, "")
+                    .commit();
+            return buildScrubbedJsonForServer(ctx);
+        }
     }
 
     /** Supplies the one-time password the carrier's ACS sends by SMS (GSMA RCC.14). */
@@ -602,33 +642,35 @@ public final class WaveRcsAcsClient {
      * Builds the minimal scrubbed JSON for mm-server (ZERO SIM/IMEI/IMSI/acs_token fields).
      */
     public static String buildScrubbedJsonForServer(Context ctx) {
-        SharedPreferences sp = prefs(ctx);
-        String token = sp.getString(K_TACHYON_AUTH_TOKEN, "");
-        String msisdn = sp.getString(K_MSISDN, "");
-        if (TextUtils.isEmpty(token) || TextUtils.isEmpty(msisdn)) return null;
-        try {
-            JSONObject clean = new JSONObject();
-            clean.put("msisdn", msisdn);
-            clean.put("tachyonUrl", sp.getString(K_TACHYON_URL, DEFAULT_TACHYON_URL));
-            clean.put("mTachyonAuthToken", token);
-            clean.put("mLastUpdateSecs", sp.getLong(K_LAST_UPDATE_SECS, System.currentTimeMillis() / 1000L));
-            clean.put("mValiditySecs", sp.getLong(K_VALIDITY_SECS, 345600L));
+        synchronized (RENEWAL) {
+            SharedPreferences sp = prefs(ctx);
+            String token = sp.getString(K_TACHYON_AUTH_TOKEN, "");
+            String msisdn = sp.getString(K_MSISDN, "");
+            if (TextUtils.isEmpty(token) || TextUtils.isEmpty(msisdn)) return null;
+            try {
+                JSONObject clean = new JSONObject();
+                clean.put("msisdn", msisdn);
+                clean.put("tachyonUrl", sp.getString(K_TACHYON_URL, DEFAULT_TACHYON_URL));
+                clean.put("mTachyonAuthToken", token);
+                clean.put("mLastUpdateSecs", sp.getLong(K_LAST_UPDATE_SECS, System.currentTimeMillis() / 1000L));
+                clean.put("mValiditySecs", sp.getLong(K_VALIDITY_SECS, 345600L));
 
-            JSONObject cleanIm = new JSONObject();
-            cleanIm.put("mFtHttpContentServerUri", sp.getString(K_FT_URL, DEFAULT_FT_URL));
-            cleanIm.put("mFtHttpContentServerUser", msisdn);
-            clean.put("mInstantMessageConfiguration", cleanIm);
+                JSONObject cleanIm = new JSONObject();
+                cleanIm.put("mFtHttpContentServerUri", sp.getString(K_FT_URL, DEFAULT_FT_URL));
+                cleanIm.put("mFtHttpContentServerUser", msisdn);
+                clean.put("mInstantMessageConfiguration", cleanIm);
 
-            String kdsUrl = sp.getString(K_KDS_URL, DEFAULT_KDS_URL);
-            if (!TextUtils.isEmpty(kdsUrl)) {
-                JSONObject mls = new JSONObject();
-                mls.put("kdsUrl", kdsUrl);
-                clean.put("mMlsConfiguration", mls);
+                String kdsUrl = sp.getString(K_KDS_URL, DEFAULT_KDS_URL);
+                if (!TextUtils.isEmpty(kdsUrl)) {
+                    JSONObject mls = new JSONObject();
+                    mls.put("kdsUrl", kdsUrl);
+                    clean.put("mMlsConfiguration", mls);
+                }
+                return clean.toString();
+            } catch (Throwable t) {
+                Log.w(TAG, "buildScrubbedJsonForServer failed", t);
+                return null;
             }
-            return clean.toString();
-        } catch (Throwable t) {
-            Log.w(TAG, "buildScrubbedJsonForServer failed", t);
-            return null;
         }
     }
 
