@@ -15,18 +15,5 @@ admit() {
         "$BT/zipalign" -c -p 4 "$candidate" || { rm -rf "$stage"; return 1; }
         dest="$stage/$(system_path "$app")"; mkdir -p "$(dirname "$dest")"; cp "$candidate" "$dest"
     done
-    if [ -f "$ROOT/build/framework/services.jar" ]; then
-        python3 -c 'import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); assert "classes.dex" in z.namelist()' \
-            "$ROOT/build/framework/services.jar" || { rm -rf "$stage"; return 1; }
-        mkdir -p "$stage/system/framework"
-        cp "$ROOT/build/framework/services.jar" "$stage/system/framework/services.jar"
-    fi
-    if [ -f "$ROOT/build/native/arm/libmm_core.so" ]; then
-        mkdir -p "$stage/system/priv-app/BMms/lib/arm"
-        cp "$ROOT/build/native/arm/libmm_core.so" "$stage/system/priv-app/BMms/lib/arm/libmm_core.so"
-    elif [ -f "$ROOT/native/arm/libmm_core.so" ]; then
-        mkdir -p "$stage/system/priv-app/BMms/lib/arm"
-        cp "$ROOT/native/arm/libmm_core.so" "$stage/system/priv-app/BMms/lib/arm/libmm_core.so"
-    fi
     rm -rf "$ROOT/out/system"; mv "$stage/system" "$ROOT/out/system"; rmdir "$stage"
 }

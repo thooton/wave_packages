@@ -16,13 +16,15 @@
 !system/priv-app/BMusic/BMusic.apk
 
 !sqlite-inputs.sha256
-!framework-inputs.sha256
-!system/framework/
-!system/framework/services-stock.jar
 !system/lib/
 !system/lib/libsqlite.so
 !system/lib/libicuuc.so
 !system/lib/libicui18n.so
+
+!messages/
+!messages/framework-inputs.sha256
+!messages/framework/
+!messages/framework/services-stock.jar
 
 !gallery/
 !gallery/BorqsGallery.apk

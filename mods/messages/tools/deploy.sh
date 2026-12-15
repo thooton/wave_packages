@@ -9,7 +9,9 @@ if [ "${1:-}" = --remove ]; then
     exit 0
 fi
 source "$SHARED/admit.sh"
+source "$ROOT/tools/lib/admit_extras.sh"
 admit
+admit_extras
 [ -d "$ROOT/out/system" ] || { echo "nothing in out/system: run tools/build.sh"; exit 1; }
 STAGE=/data/local/tmp/$MODULE_ID
 cat > "$ROOT/build/module.prop" <<EOF

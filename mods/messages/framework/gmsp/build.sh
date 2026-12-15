@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # Build the privacy-preserving GmsCompatShim services.jar reproducibly from stock
-# mods/firmware/system/framework/services-stock.jar + framework/gmsp/java/GmsCompatShim.java.
+# mods/firmware/messages/framework/services-stock.jar + framework/gmsp/java/GmsCompatShim.java.
 set -euo pipefail
 GMSP_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$GMSP_DIR/../../tools/lib/env.sh"
 
-STOCK_JAR="$FIRMWARE/system/framework/services-stock.jar"
-SHA_FILE="$FIRMWARE/framework-inputs.sha256"
+STOCK_JAR="$FIRMWARE/messages/framework/services-stock.jar"
+SHA_FILE="$FIRMWARE/messages/framework-inputs.sha256"
 OUT_DIR="$ROOT/build/framework"
 
 [ -r "$STOCK_JAR" ] || { echo "Missing $STOCK_JAR" >&2; exit 1; }
 
 # Verify pinned stock services-stock.jar digest.
-(cd "$FIRMWARE" && sha256sum -c "$SHA_FILE" >/dev/null)
+(cd "$FIRMWARE/messages" && sha256sum -c "$SHA_FILE" >/dev/null)
 
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR/stubs" "$OUT_DIR/classes" "$OUT_DIR/d8"
