@@ -39,6 +39,8 @@ for app in "${apps[@]}"; do
                       Lcom/android/mms/transaction/Wave Lcom/android/mms/ui/Wave Lcom/android/mms/util/Wave) ;;
         ContactsProvider) prefixes=(Lcom/android/providers/contacts/Wave) ;;
         TelephonyProvider) prefixes=(Lcom/android/providers/telephony/Wave Lcom/android/providers/telephony/ThreadIntegrity) ;;
+        SettingsProvider) prefixes=(Lcom/android/providers/settings/Wave) ;;
+        TeleService) prefixes=(Lcom/android/phone/Wave) ;;
         *) prefixes=() ;;
     esac
     if (( ${#prefixes[@]} )); then

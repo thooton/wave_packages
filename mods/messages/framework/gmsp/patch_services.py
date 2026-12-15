@@ -294,6 +294,36 @@ def patch_pms(smali_root: pathlib.Path) -> None:
     )
     patch_in_method(
         p,
+        ".method public getPackageInfo(Ljava/lang/String;II)Landroid/content/pm/PackageInfo;",
+        "    move-result p2\n\n    .line 4029\n    const/4 v2, -0x1\n\n    move-object v0, p0\n",
+        "    move-result p2\n\n"
+        "    # FEAT(rcs-gmsp): synthesize Play Store presence for sandboxed setup callers\n"
+        "    invoke-static {p1, p2, v4}, Lcom/android/server/pm/GmsCompatShim;->spoofPackageInfo(Ljava/lang/String;II)Landroid/content/pm/PackageInfo;\n"
+        "    move-result-object v0\n"
+        "    if-eqz v0, :cond_gmsp_gpi_spoof\n"
+        "    return-object v0\n"
+        "    :cond_gmsp_gpi_spoof\n\n"
+        "    .line 4029\n"
+        "    const/4 v2, -0x1\n\n"
+        "    move-object v0, p0\n",
+        "PMS.getPackageInfo.playstore",
+    )
+    patch_in_method(
+        p,
+        ".method public getPackageInfoVersioned(Landroid/content/pm/VersionedPackage;II)Landroid/content/pm/PackageInfo;",
+        "    move-result p2\n\n    move-object v0, p0\n",
+        "    move-result p2\n\n"
+        "    # FEAT(rcs-gmsp): synthesize Play Store presence for sandboxed setup callers\n"
+        "    invoke-static {v1, p2, v4}, Lcom/android/server/pm/GmsCompatShim;->spoofPackageInfo(Ljava/lang/String;II)Landroid/content/pm/PackageInfo;\n"
+        "    move-result-object v0\n"
+        "    if-eqz v0, :cond_gmsp_gpiv_spoof\n"
+        "    return-object v0\n"
+        "    :cond_gmsp_gpiv_spoof\n\n"
+        "    move-object v0, p0\n",
+        "PMS.getPackageInfoVersioned.playstore",
+    )
+    patch_in_method(
+        p,
         ".method public getPackageInfoVersioned(Landroid/content/pm/VersionedPackage;II)Landroid/content/pm/PackageInfo;",
         "    invoke-direct/range {v0 .. v5}, Lcom/android/server/pm/PackageManagerService;->getPackageInfoInternal(Ljava/lang/String;IIII)Landroid/content/pm/PackageInfo;\n\n"
         "    move-result-object v0\n\n"

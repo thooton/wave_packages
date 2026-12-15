@@ -1,7 +1,7 @@
 # FEAT(rcs-gmsp): Privacy-preserving sandboxed GMS compatibility shim.
 # Zero permanent privileged/signature permissions are granted.
-# Scopes synthetic single-user stubs and the temporary persist.gmscompat.allow_icc_auth
-# TS.43 SIM-auth gate strictly to these packages.
+# Scopes synthetic single-user stubs, the temporary persist.gmscompat.allow_icc_auth /
+# persist.gmscompat.rcs_setup_active setup gates, and Play Store presence for these packages.
 # Keep value <= 91 chars (Android 8.1 PROP_VALUE_MAX = 92 including NUL).
-ro.gmscompat.sys.packages=com.google.android.gms,com.google.android.gsf
+ro.gmscompat.sys.packages=com.google.android.gms,com.google.android.gsf,com.google.android.apps.messaging
 ro.control_privapp_permissions=log

@@ -23,12 +23,25 @@ RCS setup on the Sonim XP3800 without granting permanent privileged or signature
         in `finally`, and reset to `0` on every boot by `module/service.sh`).
      3. The calling app UID (`appId >= 10000`) belongs to a package listed in the read-only
         `ro.gmscompat.sys.packages` property (`module/system.prop`:
-        `com.google.android.gms,com.google.android.gsf`).
+        `com.google.android.gms,com.google.android.gsf,com.google.android.apps.messaging`).
 3. **Safe single-user compatibility stubs:**
    - `ActivityManagerService`, `UserController`, `UserManagerService`, and `PackageManagerService`
      return safe single-user/no-op values solely for callers matching `ro.gmscompat.sys.packages`,
      and strip `FLAG_SINGLE_USER` during package scan so user-installed GMS starts cleanly.
-4. **On-device AOT compilation (`customize.sh`):**
+4. **Setup-scoped SettingsProvider no-op, Play Store presence, and IMEI padding:**
+   - The module overlays the stock-signed `SettingsProvider.apk`; `WaveSettingsGuard` drops
+     Settings writes from sandboxed setup packages as no-ops while
+     `persist.gmscompat.rcs_setup_active` is set. GMS initialization therefore cannot crash on a
+     missing `WRITE_SECURE_SETTINGS` permission and cannot change settings.
+   - While the same property is set, `GmsCompatShim.spoofPackageInfo()` returns a synthetic
+     Google-signed `com.android.vending` `PackageInfo` to sandboxed setup callers, so Bugle's
+     `GooglePlayServicesUtil` does not reject sandboxed GMS with `SERVICE_INVALID` on a clean
+     phone without Play Store. No Play Store APK is installed.
+   - The stock-signed `TeleService.apk` overlay pads Sonim's raw 14-digit IMEI with its Luhn
+     check digit inside `PhoneInterfaceManager` for callers in `ro.gmscompat.sys.packages`, so
+     Check-In and ACS attestation see a GSMA-valid 15-digit IMEI without changing the device's
+     real IMEI.
+5. **On-device AOT compilation (`customize.sh`):**
    - The installer and `tools/deploy.sh` use the same `speed` compiler configuration against
      the phone's `/system/framework/boot.art`. This compiles the whole system server, not just
      the shim. Using `quicken` here (as in 1.11.0/1.11.1) left ordinary ActivityManager and

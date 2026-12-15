@@ -26,6 +26,10 @@ import java.util.List;
  *     (b) the caller is one of the packages in {@code ro.gmscompat.sys.packages}.
  * - All other hooks return safe single-user / no-op compatibility values so unprivileged GMS
  *   can complete Check-In, Phenotype, DroidGuard, and Constellation without crashing.
+ * - While {@code persist.gmscompat.rcs_setup_active} is set, returns a synthetic Google-signed
+ *   {@code com.android.vending} PackageInfo to sandboxed setup callers so Bugle's
+ *   GooglePlayServicesUtil does not reject sandboxed GMS with SERVICE_INVALID. No Play Store
+ *   package is installed or modified.
  */
 public final class GmsCompatShim {
     private static final int FLAG_MATCH_ANY_USER = 0x00400000;
@@ -136,6 +140,76 @@ public final class GmsCompatShim {
             return;
         }
         maybeAdjustApplicationInfo(info.applicationInfo, callingUid);
+    }
+
+    /**
+     * Bugle's GooglePlayServicesUtil refuses to use sandboxed GMS unless a Play Store package with
+     * the Google signature is installed. While the temporary RCS setup window is active, present
+     * a synthetic com.android.vending PackageInfo (with GMS's genuine Google signature) to
+     * sandboxed setup callers so the check passes without installing the Play Store.
+     */
+    public static PackageInfo spoofPackageInfo(String packageName, int flags, int callingUid) {
+        if (!"com.android.vending".equals(packageName)) {
+            return null;
+        }
+        if (!SystemProperties.getBoolean("persist.gmscompat.rcs_setup_active", false)) {
+            return null;
+        }
+        if (!isSandboxedGmsUid(callingUid)) {
+            return null;
+        }
+        boolean bugleCaller = false;
+        try {
+            PackageManagerService checkPms = sPms;
+            if (checkPms != null) {
+                long checkToken = Binder.clearCallingIdentity();
+                try {
+                    String[] cpkgs = checkPms.getPackagesForUid(callingUid);
+                    if (cpkgs != null) {
+                        for (int i = 0; i < cpkgs.length; i++) {
+                            if ("com.google.android.apps.messaging".equals(cpkgs[i])) {
+                                bugleCaller = true;
+                                break;
+                            }
+                        }
+                    }
+                } finally {
+                    Binder.restoreCallingIdentity(checkToken);
+                }
+            }
+        } catch (Throwable t) {
+            return null;
+        }
+        if (!bugleCaller) {
+            return null;
+        }
+        PackageManagerService pms = sPms;
+        if (pms == null) {
+            return null;
+        }
+        PackageInfo gms;
+        long token = Binder.clearCallingIdentity();
+        try {
+            gms = pms.getPackageInfo(GMS_PACKAGE, 64 /* GET_SIGNATURES */, 0);
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            Binder.restoreCallingIdentity(token);
+        }
+        if (gms == null || gms.signatures == null) {
+            return null;
+        }
+        PackageInfo fake = new PackageInfo();
+        fake.packageName = "com.android.vending";
+        fake.versionCode = 0x7fffffff;
+        fake.versionName = "26.0.0";
+        fake.signatures = gms.signatures;
+        ApplicationInfo ai = new ApplicationInfo();
+        ai.packageName = fake.packageName;
+        ai.enabled = true;
+        ai.flags = FLAG_SYSTEM_MASK;
+        fake.applicationInfo = ai;
+        return fake;
     }
 
     public static UserInfo makeSyntheticUserInfo(int userId) {

@@ -100,6 +100,10 @@ public final class WaveRcsAcsClient {
         return TextUtils.isEmpty(u) ? resolveDefaultAcsUrl(ctx) : u;
     }
 
+    public static int getAcsVersion(Context ctx) {
+        return prefs(ctx).getInt(K_ACS_VERSION, 0);
+    }
+
     public static long getValidUntilMs(Context ctx) {
         return prefs(ctx).getLong(K_VALID_UNTIL_MS, 0L);
     }
@@ -154,8 +158,9 @@ public final class WaveRcsAcsClient {
         if (TextUtils.isEmpty(acsToken)) {
             acsToken = src.optString("acsToken", "");
         }
-        if (version <= 0 || (TextUtils.isEmpty(tachyonTok) && TextUtils.isEmpty(acsToken))) {
-            throw new IOException("Provisioning config not active (version=" + version + ")");
+        if (version <= 0 && TextUtils.isEmpty(acsToken)) {
+            throw new IOException("Provisioning config not active and has no rotating ACS token (version="
+                    + version + ")");
         }
         if (TextUtils.isEmpty(acsToken)) {
             throw new IOException("Missing rotating ACS token in bootstrap config");
@@ -172,6 +177,21 @@ public final class WaveRcsAcsClient {
         }
         if (TextUtils.isEmpty(msisdn) && ims != null) {
             msisdn = ims.optString("mUserName", "");
+        }
+        if (TextUtils.isEmpty(msisdn)) {
+            TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm != null) {
+                try {
+                    String rawNum = tm.getLine1Number();
+                    if (!TextUtils.isEmpty(rawNum)) {
+                        String digits = rawNum.replaceAll("[^0-9+]", "");
+                        if (digits.startsWith("+")) msisdn = digits;
+                        else if (digits.length() == 10) msisdn = "+1" + digits;
+                        else if (digits.length() == 11 && digits.startsWith("1")) msisdn = "+" + digits;
+                        else if (!digits.isEmpty()) msisdn = "+" + digits;
+                    }
+                } catch (Throwable ignored) {}
+            }
         }
         if (TextUtils.isEmpty(msisdn)) {
             throw new IOException("Missing phone number in bootstrap config");
@@ -251,6 +271,7 @@ public final class WaveRcsAcsClient {
             }
             try { gid1 = safeStr(tm.getGroupIdLevel1()); } catch (Throwable ignored) {}
         }
+        imei = padImeiIfNeeded(imei);
 
         String vendor = makeVendorCode();
         String model = safeStr(Build.MODEL);
@@ -548,6 +569,24 @@ public final class WaveRcsAcsClient {
 
     private static String safeStr(String s) {
         return s == null ? "" : s.trim();
+    }
+
+    /** Sonim's raw IMEI is 14 digits; append its Luhn check digit for GSMA/ACS validity. */
+    private static String padImeiIfNeeded(String imei) {
+        String s = safeStr(imei);
+        if (s.length() != 14) return imei;
+        int sum = 0;
+        for (int i = 0; i < 14; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return imei;
+            int d = s.charAt(13 - i) - '0';
+            if ((i & 1) == 0) {
+                d *= 2;
+                if (d > 9) d -= 9;
+            }
+            sum += d;
+        }
+        return s + (char) ('0' + ((10 - (sum % 10)) % 10));
     }
 
     private static int parseIntSafe(String s, int def) {

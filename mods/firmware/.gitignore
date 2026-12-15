@@ -10,6 +10,10 @@
 !system/priv-app/TelephonyProvider/TelephonyProvider.apk
 !system/priv-app/ContactsProvider/
 !system/priv-app/ContactsProvider/ContactsProvider.apk
+!system/priv-app/SettingsProvider/
+!system/priv-app/SettingsProvider/SettingsProvider.apk
+!system/priv-app/TeleService/
+!system/priv-app/TeleService/TeleService.apk
 !system/priv-app/SonimLauncher/
 !system/priv-app/SonimLauncher/SonimLauncher.apk
 !system/priv-app/BMusic/

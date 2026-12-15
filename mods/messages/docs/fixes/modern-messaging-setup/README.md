@@ -12,6 +12,30 @@ provider status is taken only from the configured route for each service.
 
 Failed iMessage and RCS setup screens offer `View full logs` with a bounded,
 scrollable trail of steps, connection events, full exceptions and cleanup status.
+RCS setup seeds `Settings.Global.multi_cb=0` and sets the setup-scoped
+`persist.gmscompat.rcs_setup_active` property before launching the temporary RCS
+helper. Sandboxed GMS modules write `Settings.Secure`/`Settings.Global` during check-in and
+module initialization; without the gate the uncaught `SecurityException` kills the GMS
+process and Phenotype and RCS registration never start. The patched stock
+`SettingsProvider` drops those writes as no-ops while the property is set, so GMS gets no
+permission and no setting changes. While the same property is set, `GmsCompatShim` also
+presents a synthetic Google-signed `com.android.vending` package to setup callers so Bugle's
+`GooglePlayServicesUtil` does not fail with `SERVICE_INVALID` on a clean phone without Play
+Store. The property is reset on cleanup and on every boot.
+
+RCS setup uses the version-matched Google stack pinned on the `rcs-bootstrap` release:
+GMS `23.25.18`, GSF `8.0.0`, and the `20230529` RCS helper. Any locally staged bootstrap APKs
+are checked against the pinned SHA-256 before use; stale cached GMS builds are ignored and
+replaced from the verified source. During setup the module also disables GMS location/MDM
+components, grants setup-scoped app-ops for GMS phone/SMS access, fixes Bugle `shared_prefs`
+ownership/SELinux context and mode before triggering the SetupWizard and
+`ACTION_RCS_PROVISIONING` receivers, and clears stale WorkManager backoff and provisioning state.
+The stock `TeleService` overlay appends the Luhn check digit to Sonim's 14-digit IMEI only for
+sandboxed setup packages, so Check-In and ACS requests receive the GSMA-valid 15-digit IMEI.
+If the carrier/Google bootstrap returns a version 0 config that still carries a rotating ACS
+token, the setup accepts it and renews a valid configuration over HTTPS before restoring
+Messages. When Bugle stores an active config, its `shared_prefs` directory is created with the
+Bugle app's owner, mode and SELinux label so Phenotype is not blocked by unreadable prefs.
 Every setup screen keeps the display bright and awake until it closes. The
 settings and notification summary show the bridge's current keepalive for
 services using it, and the adaptive APNs interval for Direct iMessage when

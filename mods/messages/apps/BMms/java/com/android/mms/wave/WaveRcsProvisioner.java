@@ -30,15 +30,21 @@ import javax.net.ssl.HttpsURLConnection;
  * Lifecycle (runs completely in the background — never launches Google Play Services or
  * Google Messages UI):
  *   1. Verify SIM, root, network, and staged bootstrap APKs.
- *   2. Temporarily install sandboxed GSF + GMS (with READ_PHONE_STATE revoked so GMS cannot
- *      read raw IMEI and native Check-In succeeds cleanly on Sonim's 14-digit IMEI).
+ *   2. Temporarily install sandboxed GSF + GMS. The patched TeleService guard presents a
+ *      GSMA-valid 15-digit Luhn-padded IMEI to sandboxed packages (Sonim's raw IMEI is 14
+ *      digits), so GMS Check-In succeeds with SIM/carrier info once READ_PHONE_STATE is
+ *      granted. That lets Phenotype deliver carrier-specific RcsFlags to Google Messages for
+ *      any carrier. Open the narrow settings-write gate
+ *      (`persist.gmscompat.rcs_setup_active=1`) so GMS's initialization writes to
+ *      Settings.Secure/Global do not kill the sandboxed process.
  *   3. Temporarily install Google Messages, enable narrow SIM-auth gate
  *      (`persist.gmscompat.allow_icc_auth=1`), run headless RCS provisioning, and extract
  *      the rotating ACS token + Tachygram transport config.
  *   4. Persist the rotating ACS token locally in BMms private storage and verify pure-HTTPS
  *      re-provisioning works independently.
- *   5. Always (even on error or cancel) disable `persist.gmscompat.allow_icc_auth`, restore
- *      `com.android.mms` as the default SMS app, and uninstall all temporary Google packages.
+ *   5. Always (even on error or cancel) disable `persist.gmscompat.rcs_setup_active` and
+ *      `persist.gmscompat.allow_icc_auth`, restore `com.android.mms` as the default SMS app, and
+ *      uninstall all temporary Google packages.
  *   6. Push ONLY scrubbed Tachygram transport credentials to mm-server and arm automatic
  *      HTTPS renewal.
  */
@@ -59,7 +65,7 @@ public final class WaveRcsProvisioner {
     private static final String SHA256_GSF =
             "20a2ce3c44305a20c6d6c2d6805152083a15b15c5b1defc81dd64d4167806e69";
     private static final String SHA256_GMS =
-            "85a10559364093015b65fd7664c09bfed3a1295c3f76050356dc6c0e927d4f4c";
+            "400c1f4b34104547aec134037aeb5ba7ba4d842e6da2f0dac1d4f8b57df9375f";
     private static final String SHA256_BUGLE =
             "a3a63f77f74f4674da77ac279151452ee30ba43e1de767457047373879ea7b9d";
 
@@ -206,9 +212,10 @@ public final class WaveRcsProvisioner {
                         "No active SIM card detected.");
             }
 
-            String gsfApk = findApk("gsf.apk");
-            String gmsApk = findFirstApk("gms.apk", "gms26.apk", "gms2325.apk");
-            String bugleApk = findFirstApk("bugle_bootstrap.apk", "bugle23.apk", "bugle.apk");
+            String gsfApk = findVerifiedApk("gsf.apk", SHA256_GSF);
+            String gmsApk = findFirstVerifiedApk(SHA256_GMS, "gms.apk", "gms26.apk", "gms2325.apk");
+            String bugleApk = findFirstVerifiedApk(SHA256_BUGLE,
+                    "bugle_bootstrap.apk", "bugle23.apk", "bugle.apk");
             record("Bootstrap files: GSF=" + (TextUtils.isEmpty(gsfApk) ? "missing" : gsfApk)
                     + ", GMS=" + (TextUtils.isEmpty(gmsApk) ? "missing" : gmsApk)
                     + ", RCS helper=" + (TextUtils.isEmpty(bugleApk) ? "missing" : bugleApk));
@@ -242,17 +249,33 @@ public final class WaveRcsProvisioner {
             if (!isPackageInstalled(PKG_GMS)) {
                 installApkOrThrow(gmsApk, "Google Play Services");
             }
+            // Sandboxed GMS has no WRITE_SECURE_SETTINGS. Its modules write
+            // Settings.Secure/Global during initialization (usage reporting, nearby sharing,
+            // etc.); uncaught SecurityExceptions kill the GMS process and stop Phenotype and
+            // RCS provisioning. The patched stock SettingsProvider drops those writes as no-ops
+            // while this setup-scoped property is set, without granting GMS any permission.
+            suExec("settings put global multi_cb 0 >/dev/null 2>&1 || true; "
+                    + "setprop persist.gmscompat.rcs_setup_active 1");
+            record("Seeded Settings.Global.multi_cb=0 and enabled temporary no-op handling for sandboxed GMS settings writes.");
 
             // Privacy + Android 8.1 / XP3800 compatibility:
             // - Disable GMS MDM device admin (prevents uninstall lock) and GMS location services
             //   (prevents LOCATION_HARDWARE crash loop AND prevents location tracking).
             // - Add temporary Doze exemption (zero privacy permissions) so Android 8.1 allows
             //   background Check-In/Phenotype/DroidGuard services without launching any UI.
-            // - Phase 1 Check-In: keep READ_PHONE_STATE revoked on GMS so Check-In omits Sonim's
-            //   14-digit IMEI and succeeds natively.
+            // - Grant READ_PHONE_STATE before Check-In: GMS needs it to report the SIM carrier
+            //   and device info. The stock-signed TeleService guard pads Sonim's 14-digit IMEI
+            //   with its Luhn check digit for sandboxed Google packages so Check-In accepts it.
             disableGmsUnneededComponents();
             suExec("dumpsys deviceidle whitelist +" + PKG_GMS + " +" + PKG_GSF + " >/dev/null 2>&1 || true; "
-                    + "pm revoke " + PKG_GMS + " android.permission.READ_PHONE_STATE 2>/dev/null || true");
+                    + "cmd appops set " + PKG_GMS + " RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GSF + " RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " READ_PHONE_STATE allow >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " WRITE_SMS allow >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " SEND_SMS allow >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " READ_SMS allow >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " RECEIVE_SMS allow >/dev/null 2>&1 || true; "
+                    + "pm grant " + PKG_GMS + " android.permission.READ_PHONE_STATE 2>/dev/null || true");
             configureDenyList();
 
             emit(cb, 2, "Initializing Play Services",
@@ -267,7 +290,8 @@ public final class WaveRcsProvisioner {
             if (!isPackageInstalled(PKG_BUGLE)) {
                 installApkOrThrow(bugleApk, "RCS helper");
             }
-            suExec("dumpsys deviceidle whitelist +" + PKG_BUGLE + " >/dev/null 2>&1 || true");
+            suExec("dumpsys deviceidle whitelist +" + PKG_BUGLE + " >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_BUGLE + " RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true");
             configureDenyList();
             grantMinimalBuglePerms();
 
@@ -287,7 +311,8 @@ public final class WaveRcsProvisioner {
                     + "; setprop persist.gmscompat.allow_icc_auth 1");
 
             ExtractedConfig extracted = runHeadlessProvisioningAndPoll(cb);
-            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0");
+            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
+                    + "setprop persist.gmscompat.rcs_setup_active 0");
 
             if (extracted == null || TextUtils.isEmpty(extracted.configJson)) {
                 if (extracted != null && !TextUtils.isEmpty(extracted.error)) {
@@ -317,8 +342,10 @@ public final class WaveRcsProvisioner {
                 } catch (Throwable t) {
                     Log.w(TAG, "post-bootstrap HTTPS verification warning: " + t.getMessage());
                     record("Post-bootstrap HTTPS verification warning", t);
-                    if (TextUtils.isEmpty(scrubbed)) {
-                        throw new IllegalStateException("HTTPS token fetch failed: " + t.getMessage());
+                    if (TextUtils.isEmpty(scrubbed)
+                            || WaveRcsAcsClient.getAcsVersion(ctx) <= 0) {
+                        throw new IllegalStateException("HTTPS token renewal failed for disabled server config: "
+                                + t.getMessage());
                     }
                 }
 
@@ -371,7 +398,8 @@ public final class WaveRcsProvisioner {
                 cleanupTemporaryPackages();
             } else {
                 // Always double-check narrow gates are closed
-                try { suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0"); } catch (Throwable ignored) {}
+                try { suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
+                        + "setprop persist.gmscompat.rcs_setup_active 0"); } catch (Throwable ignored) {}
             }
             googleRemoved = !hasAnyGooglePackagesInstalled();
             record("Cleanup finished; temporary Google packages "
@@ -384,7 +412,8 @@ public final class WaveRcsProvisioner {
 
     private void cleanupTemporaryPackages() {
         try {
-            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0");
+            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
+                    + "setprop persist.gmscompat.rcs_setup_active 0");
         } catch (Throwable ignored) {}
         try {
             setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
@@ -394,6 +423,14 @@ public final class WaveRcsProvisioner {
         }
         try {
             suExec("pm disable " + PKG_GMS + "/com.google.android.gms.mdm.receivers.MdmDeviceAdminReceiver 2>/dev/null || true; "
+                    + "cmd appops set " + PKG_GMS + " RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GSF + " RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_BUGLE + " RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " READ_PHONE_STATE default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " WRITE_SMS default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " SEND_SMS default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " READ_SMS default >/dev/null 2>&1 || true; "
+                    + "cmd appops set " + PKG_GMS + " RECEIVE_SMS default >/dev/null 2>&1 || true; "
                     + "dumpsys deviceidle whitelist -" + PKG_GMS + " -" + PKG_GSF + " -" + PKG_BUGLE + " >/dev/null 2>&1 || true");
         } catch (Throwable ignored) {}
         String[] pkgs = new String[]{PKG_BUGLE, PKG_VENDING, PKG_GMS, PKG_GSF};
@@ -416,32 +453,40 @@ public final class WaveRcsProvisioner {
     }
 
     private void runHeadlessCheckin() throws Exception {
-        // If Checkin already succeeded with android_id, no need to wait long
-        String checkCmd = "grep -o '<string name=\"android_id\">[0-9]*</string>' "
-                + "/data/data/" + PKG_GMS + "/shared_prefs/Checkin.xml "
-                + "/data/data/" + PKG_GMS + "/shared_prefs/CheckinService.xml 2>/dev/null || true";
-        String existing = suOut(checkCmd);
-        if (!TextUtils.isEmpty(existing.trim())) {
+        String prefs = "/data/data/" + PKG_GMS + "/shared_prefs/Checkin.xml "
+                + "/data/data/" + PKG_GMS + "/shared_prefs/CheckinService.xml";
+        String androidCmd = "grep -o 'name=\"android_id\">[0-9][0-9]*<' " + prefs + " 2>/dev/null || true";
+        String simCmd = "grep -o 'name=\"CheckinService_lastSimOperator\">[0-9][0-9]*<' "
+                + prefs + " 2>/dev/null || true";
+        if (!TextUtils.isEmpty(suOut(androidCmd).trim()) && !TextUtils.isEmpty(suOut(simCmd).trim())) {
             return;
         }
         suExec("am broadcast -a android.server.checkin.CHECKIN -n " + PKG_GMS
                 + "/.checkin.CheckinServiceTriggerReceiver -f 0x01000020 >/dev/null 2>&1 || true");
-        for (int i = 0; i < 20; i++) {
+        // Cold-starting GMS on XP3800 can take 30-45s before the Check-In receiver runs,
+        // and carriers may take another 15-30s to answer. Keep the window open for 90s
+        // and re-send the Check-In trigger periodically instead of firing it only once.
+        for (int i = 0; i < 45; i++) {
             checkCancelled();
             sleepQuiet(2000L);
-            String chk = suOut(checkCmd);
-            if (!TextUtils.isEmpty(chk.trim())) {
-                Log.i(TAG, "headless GMS Check-In succeeded at " + ((i + 1) * 2) + "s");
-                record("Headless GMS Check-In succeeded at " + ((i + 1) * 2) + "s");
+            boolean hasId = !TextUtils.isEmpty(suOut(androidCmd).trim());
+            boolean hasCarrier = !TextUtils.isEmpty(suOut(simCmd).trim());
+            if (hasId && hasCarrier) {
+                Log.i(TAG, "headless GMS Check-In succeeded with carrier info at " + ((i + 1) * 2) + "s");
+                record("Headless GMS Check-In succeeded with carrier info at " + ((i + 1) * 2) + "s");
                 return;
             }
-            if (i == 6 || i == 13) {
+            if (i > 0 && i % 6 == 0) {
                 suExec("am broadcast -a android.server.checkin.CHECKIN -n " + PKG_GMS
                         + "/.checkin.CheckinServiceTriggerReceiver -f 0x01000020 >/dev/null 2>&1 || true");
             }
         }
-        Log.w(TAG, "GMS Check-In did not populate Checkin.xml within 40s; continuing anyway");
-        record("GMS Check-In did not populate Checkin.xml within 40s; continuing anyway.");
+        boolean hasId = !TextUtils.isEmpty(suOut(androidCmd).trim());
+        boolean hasCarrier = !TextUtils.isEmpty(suOut(simCmd).trim());
+        Log.w(TAG, "GMS Check-In incomplete within 90s (android_id=" + hasId
+                + ", carrier=" + hasCarrier + "); continuing anyway");
+        record("GMS Check-In incomplete within 90s (android_id=" + hasId
+                + ", carrier=" + hasCarrier + "); continuing anyway.");
     }
 
     private static final class ExtractedConfig {
@@ -459,8 +504,14 @@ public final class WaveRcsProvisioner {
         // Clear logcat marker so we can detect Constellation rate limits cleanly.
         try { suExec("logcat -c 2>/dev/null || true"); } catch (Throwable ignored) {}
 
-        // Trigger both modern (SetupWizard) and 2023 (DefaultSms + RcsProvisioningBroadcastReceiver)
-        // headless receivers so whichever bootstrap Bugle APK is staged initiates provisioning.
+        // Clear any stale WorkManager backoff and provisioning state from an earlier attempt
+        // before triggering, so a retry is never held behind a 15-minute backoff.
+        suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
+                + "rm -f /data/data/" + PKG_BUGLE + "/no_backup/androidx.work.workdb* "
+                + "/data/data/" + PKG_BUGLE + "/shared_prefs/provisioning_engine_state_cache_*.pref.xml");
+        // Trigger both modern (SetupWizard/ACTION_RCS_PROVISIONING) and 2023 (DefaultSms +
+        // RcsProvisioningBroadcastReceiver) headless receivers so whichever bootstrap Bugle APK
+        // is staged initiates provisioning.
         triggerBugleBroadcasts();
 
         boolean waitedPhenotype = false;
@@ -520,6 +571,8 @@ public final class WaveRcsProvisioner {
                 + "am broadcast -n " + PKG_BUGLE + "/.shared.rcsprovisioning.setupwizard.SetupWizardRcsProvisioningReceiver_Receiver "
                         + "-a com.google.android.apps.messaging.SETUP_WIZARD_RCS_PROVISIONING -f 0x01000020 >/dev/null 2>&1 || true; "
                 + "am broadcast -n " + PKG_BUGLE + "/.rcsprovisioning.RcsProvisioningBroadcastReceiver "
+                        + "-a com.google.android.apps.messaging.ACTION_RCS_PROVISIONING -f 0x01000020 >/dev/null 2>&1 || true; "
+                + "am broadcast -n " + PKG_BUGLE + "/.rcsprovisioning.RcsProvisioningBroadcastReceiver "
                         + "-a rcs.intent.action.rcsConfigRefresh -f 0x01000020 >/dev/null 2>&1 || true";
         suExec(cmd);
     }
@@ -559,6 +612,7 @@ public final class WaveRcsProvisioner {
                 + "set -- $(ls -Zd /data/data/" + PKG_BUGLE + " 2>/dev/null); CTX=\"$1\"; "
                 + "mkdir -p /data/data/" + PKG_BUGLE + "/shared_prefs; "
                 + "[ -n \"$UID\" ] && chown ${UID}:${GID} /data/data/" + PKG_BUGLE + "/shared_prefs; "
+                + "chmod 771 /data/data/" + PKG_BUGLE + "/shared_prefs; "
                 + "[ -n \"$CTX\" ] && chcon \"$CTX\" /data/data/" + PKG_BUGLE + "/shared_prefs 2>/dev/null || true; "
                 + "cat << 'EOF' > /data/data/" + PKG_BUGLE + "/shared_prefs/bugle.xml\n"
                 + "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
@@ -621,7 +675,11 @@ public final class WaveRcsProvisioner {
                 if (tokObj instanceof JSONObject) {
                     acsTok = ((JSONObject) tokObj).optString("mValue", "");
                 }
-                if (ver > 0 && (!TextUtils.isEmpty(tachyonTok) || !TextUtils.isEmpty(acsTok))) {
+                // Some servers return a disabled (version 0) bootstrap config that still
+                // contains a valid rotating ACS token; HTTPS renewal can upgrade it to an
+                // active config. Keep it when an ACS token is present.
+                if ((ver > 0 || !TextUtils.isEmpty(acsTok))
+                        && (!TextUtils.isEmpty(tachyonTok) || !TextUtils.isEmpty(acsTok))) {
                     String acsUrl = extractXmlStringPrefix(xml, "provisioning_engine_acs_url");
                     return new ExtractedConfig(cfgJson, acsUrl, null);
                 }
@@ -916,10 +974,25 @@ public final class WaveRcsProvisioner {
         }
     }
 
-    private String findFirstApk(String... names) {
+    private String findFirstVerifiedApk(String expectedSha, String... names) {
         for (String n : names) {
-            String p = findApk(n);
+            String p = findVerifiedApk(n, expectedSha);
             if (!TextUtils.isEmpty(p)) return p;
+        }
+        return null;
+    }
+
+    private String findVerifiedApk(String name, String expectedSha) {
+        String p = findApk(name);
+        if (TextUtils.isEmpty(p)) return null;
+        try {
+            String out = suOut("sha256sum '" + p.replace("'", "'\\''") + "' 2>/dev/null || true").trim();
+            int sep = out.indexOf(' ');
+            String actual = sep > 0 ? out.substring(0, sep) : out;
+            if (expectedSha.equalsIgnoreCase(actual)) return p;
+            Log.w(TAG, "Ignoring cached bootstrap " + p + " (sha256 mismatch: " + actual + ")");
+        } catch (Throwable t) {
+            Log.w(TAG, "Could not hash cached bootstrap " + p + ": " + t.getMessage());
         }
         return null;
     }
