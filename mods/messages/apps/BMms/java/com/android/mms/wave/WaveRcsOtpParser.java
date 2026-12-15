@@ -7,14 +7,16 @@ import java.util.regex.Pattern;
  * Finds the one-time password in a carrier RCS verification text (GSMA RCC.14). Pure Java so
  * it can be tested on the host.
  *
- * Order: the carrier's own pattern from Google's carrier settings (RcsFlags__otp_pattern),
- * then Google/Jibe's "G-123456" form, then any 4-8 digit run (or exactly the carrier's OTP
- * length) in a message that reads like a verification text.
+ * Only accept a full carrier template or an explicit RCS verification message. Never forward
+ * an unrelated login, banking, or generic Google verification code to the ACS.
  */
 final class WaveRcsOtpParser {
-    private static final Pattern GOOGLE_STYLE = Pattern.compile("\\bG-(\\d{4,10})\\b");
+    private static final Pattern GOOGLE_STYLE = Pattern.compile(
+            "Your\\s+(?:Messenger|Messages by Google)\\s+verification code is\\s+G-([0-9]{4,10})[.!]?");
+    private static final Pattern RCS_CONTEXT = Pattern.compile("(?i)\\b(?:RCS|chat features)\\b");
     private static final Pattern KEYWORDS = Pattern.compile(
-            "(?i)(code|verif|one[- ]time|otp|passcode|password|\\bpin\\b)");
+            "(?i)\\b(?:code|verification|one[- ]time|otp|passcode|pin)\\b");
+    private final int otpLength;
 
     private final Pattern carrierPattern;
     private final Pattern digits;
@@ -25,26 +27,40 @@ final class WaveRcsOtpParser {
             try { p = Pattern.compile(carrierOtpPattern); } catch (RuntimeException ignored) {}
         }
         carrierPattern = p;
-        String len = otpLength >= 4 && otpLength <= 10 ? String.valueOf(otpLength) : "4,8";
+        this.otpLength = otpLength >= 4 && otpLength <= 10 ? otpLength : 0;
+        String len = this.otpLength != 0 ? String.valueOf(this.otpLength) : "4,8";
         // Not part of a longer number, a phone number ("602-718-0316") or an amount ("$12.50").
         digits = Pattern.compile("(?<![0-9$.,-])([0-9]{" + len + "})(?![0-9]|[.,-][0-9])");
     }
 
     /** Returns the code (digits only), or null if the text is not a verification message. */
     String extract(String body) {
-        if (body == null || body.isEmpty()) return null;
+        if (body == null || body.length() > 1024) return null;
+        body = body.trim();
+        if (body.isEmpty()) return null;
+        Matcher google = GOOGLE_STYLE.matcher(body);
+        if (google.matches() && validCode(google.group(1))) return google.group(1);
         if (carrierPattern != null) {
             Matcher m = carrierPattern.matcher(body);
-            if (m.find()) {
-                String g = m.groupCount() >= 1 && m.group(1) != null ? m.group(1) : m.group();
-                String d = g.replaceAll("[^0-9]", "");
-                if (d.length() >= 4) return d;
+            if (m.matches()) {
+                for (int i = 1; i <= m.groupCount(); i++) {
+                    if (validCode(m.group(i))) return m.group(i);
+                }
             }
         }
-        Matcher g = GOOGLE_STYLE.matcher(body);
-        if (g.find()) return g.group(1);
-        if (!KEYWORDS.matcher(body).find()) return null;
+        if (!RCS_CONTEXT.matcher(body).find() || !KEYWORDS.matcher(body).find()) return null;
         Matcher d = digits.matcher(body);
-        return d.find() ? d.group(1) : null;
+        if (!d.find()) return null;
+        String code = d.group(1);
+        return d.find() ? null : code;
+    }
+
+    private boolean validCode(String s) {
+        if (s == null || s.length() < 4 || s.length() > 10
+                || (otpLength != 0 && s.length() != otpLength)) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) < '0' || s.charAt(i) > '9') return false;
+        }
+        return true;
     }
 }

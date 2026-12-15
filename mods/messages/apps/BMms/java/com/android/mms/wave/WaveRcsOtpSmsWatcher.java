@@ -10,11 +10,9 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.provider.Telephony;
 import android.telephony.SmsMessage;
-import android.text.TextUtils;
+import android.os.SystemClock;
 import android.util.Log;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -29,10 +27,21 @@ final class WaveRcsOtpSmsWatcher implements WaveRcsAcsClient.OtpSource {
 
     private final Context ctx;
     private final WaveRcsOtpParser parser;
-    private final LinkedBlockingQueue<String> codes = new LinkedBlockingQueue<String>();
-    private final List<String> matchedBodies = new ArrayList<String>();
-    private final long createdAtMs = System.currentTimeMillis();
-    private volatile long armedAtMs = System.currentTimeMillis();
+    private final LinkedBlockingQueue<Match> codes = new LinkedBlockingQueue<Match>(4);
+    private volatile long armedAtMs;
+    private Match selected;
+    private boolean accepted;
+
+    private static final class Match {
+        final String code, address, body;
+        final long since;
+        Match(String code, String address, String body, long since) {
+            this.code = code;
+            this.address = address;
+            this.body = body;
+            this.since = since;
+        }
+    }
     private HandlerThread thread;
     private BroadcastReceiver receiver;
 
@@ -49,12 +58,12 @@ final class WaveRcsOtpSmsWatcher implements WaveRcsAcsClient.OtpSource {
             public void onReceive(Context context, Intent intent) {
                 try {
                     SmsMessage[] msgs = Telephony.Sms.Intents.getMessagesFromIntent(intent);
-                    if (msgs == null) return;
+                    if (msgs == null || msgs.length == 0 || msgs[0] == null) return;
                     StringBuilder body = new StringBuilder();
                     for (SmsMessage m : msgs) {
                         if (m != null && m.getMessageBody() != null) body.append(m.getMessageBody());
                     }
-                    offer(body.toString());
+                    offer(msgs[0].getOriginatingAddress(), body.toString());
                 } catch (Throwable t) {
                     Log.w(TAG, "SMS parse failed: " + t);
                 }
@@ -73,80 +82,66 @@ final class WaveRcsOtpSmsWatcher implements WaveRcsAcsClient.OtpSource {
     }
 
     @Override
-    public void reset() {
+    public synchronized void reset() {
         codes.clear();
-        armedAtMs = System.currentTimeMillis() - 1000L;
+        selected = null;
+        accepted = false;
+        armedAtMs = System.currentTimeMillis();
     }
 
     @Override
     public String awaitOtp(long timeoutMs) throws InterruptedException {
-        long deadline = System.currentTimeMillis() + timeoutMs;
-        while (System.currentTimeMillis() < deadline) {
-            String c = codes.poll(2, TimeUnit.SECONDS);
-            if (c != null) return c;
-            String fromInbox = scanInbox();
-            if (fromInbox != null) return fromInbox;
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        long remaining;
+        while ((remaining = deadline - SystemClock.elapsedRealtime()) > 0) {
+            Match m = codes.poll(Math.min(remaining, 2000L), TimeUnit.MILLISECONDS);
+            if (m == null) m = scanInbox();
+            if (m != null && m.since == armedAtMs) {
+                selected = m;
+                return m.code;
+            }
         }
         return null;
     }
 
-    /**
-     * Removes the verification texts this setup caused, so they don't linger in the user's
-     * conversations. Only exact bodies matched during this run, received after it started.
-     */
+    @Override
+    public void accepted() { accepted = true; }
+
+    /** Only remove the text whose code the ACS accepted, never on a failed confirmation. */
     void deleteMatchedMessages() {
-        List<String> bodies;
-        synchronized (matchedBodies) {
-            bodies = new ArrayList<String>(matchedBodies);
-        }
-        for (String body : bodies) {
-            try {
-                int n = ctx.getContentResolver().delete(Uri.parse("content://sms"),
-                        "body = ? AND date >= ?", new String[]{body, String.valueOf(createdAtMs - 5000L)});
-                Log.i(TAG, "removed " + n + " verification SMS");
-            } catch (Throwable t) {
-                Log.w(TAG, "could not remove verification SMS: " + t);
+        Match m = selected;
+        if (!accepted || m == null || m.address == null) return;
+        Uri inbox = Uri.parse("content://sms/inbox");
+        String where = "address = ? AND body = ? AND date >= ?";
+        String[] args = new String[]{m.address, m.body, String.valueOf(m.since)};
+        try (Cursor c = ctx.getContentResolver().query(inbox, new String[]{"_id"}, where, args, "_id ASC")) {
+            if (c != null && c.moveToFirst()) {
+                ctx.getContentResolver().delete(Uri.parse("content://sms/" + c.getLong(0)), null, null);
             }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not remove accepted RCS verification SMS");
         }
     }
 
-    private String scanInbox() {
-        Cursor c = null;
-        try {
-            c = ctx.getContentResolver().query(Uri.parse("content://sms/inbox"),
-                    new String[]{"body"}, "date >= ?", new String[]{String.valueOf(armedAtMs)},
-                    "date DESC");
+    private Match scanInbox() {
+        long since = armedAtMs;
+        if (since == 0) return null;
+        try (Cursor c = ctx.getContentResolver().query(Uri.parse("content://sms/inbox"),
+                new String[]{"address", "body"}, "date >= ?", new String[]{String.valueOf(since)}, "_id ASC")) {
             while (c != null && c.moveToNext()) {
-                String code = extract(c.getString(0));
-                if (code != null) {
-                    remember(c.getString(0));
-                    return code;
-                }
+                String body = c.getString(1);
+                String code = parser.extract(body);
+                if (code != null) return new Match(code, c.getString(0), body, since);
             }
-        } catch (Throwable t) {
-            Log.w(TAG, "inbox scan failed: " + t);
-        } finally {
-            if (c != null) c.close();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Could not read the inbox for RCS verification");
         }
         return null;
     }
 
-    private void offer(String body) {
-        String code = extract(body);
-        if (code != null) {
-            remember(body);
-            codes.offer(code);
-        }
-    }
-
-    private void remember(String body) {
-        synchronized (matchedBodies) {
-            if (!matchedBodies.contains(body)) matchedBodies.add(body);
-        }
-    }
-
-    /** Returns the code (digits) in a carrier verification text, or null if it isn't one. */
-    String extract(String body) {
-        return parser.extract(body);
+    private synchronized void offer(String address, String body) {
+        if (armedAtMs == 0) return;
+        String code = parser.extract(body);
+        if (code != null) codes.offer(new Match(code, address, body, armedAtMs));
     }
 }

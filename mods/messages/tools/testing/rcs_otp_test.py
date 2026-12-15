@@ -22,11 +22,18 @@ public class CheckOtp {
         // T-Mobile US (Jibe-hosted ACS), captured on a real line.
         eq("185376", any.extract("Your Messenger verification code is G-185376"), "tmo");
         // Generic carrier forms.
-        eq("482913", any.extract("Your verification code is 482913"), "plain");
+        eq("482913", any.extract("Your RCS verification code is 482913"), "plain");
         eq("4829", any.extract("RCS: 4829 is your one-time passcode"), "4-digit");
         eq("12345678", any.extract("Chat features code: 12345678. Do not share it."), "8-digit");
-        eq("771204", any.extract("Votre code de vérification est 771204"), "french");
-        eq("551023", any.extract("Your OTP is 551023 (valid 10 min). Call 602-718-0316 for help."), "otp before phone");
+        eq("771204", any.extract("RCS : Votre code de vérification est 771204"), "french");
+        eq("551023", any.extract("Your RCS OTP is 551023 (valid 10 min). Call 602-718-0316 for help."), "otp before phone");
+        // Ignore generic authentication codes, even if they have the Jibe prefix, and ambiguity.
+        eq(null, any.extract("Your bank verification code is 123456"), "bank code");
+        eq(null, any.extract("Your Google verification code is G-123456"), "Google login code");
+        eq(null, any.extract("RCS code: 123456 or 654321"), "ambiguous");
+        WaveRcsOtpParser alternatives = new WaveRcsOtpParser("Alpha (\\d{6})|Beta (\\d{6})", 6);
+        eq("771204", alternatives.extract("Beta 771204"), "later capture group");
+        eq(null, alternatives.extract("Unrelated Alpha 771204"), "carrier template must match entire body");
         // Not codes.
         eq(null, any.extract("Your bill of $45.00 is due 12/20. Reply STOP to opt out"), "bill");
         eq(null, any.extract("Call me at 6027180316 when you can"), "no keyword");
@@ -35,12 +42,12 @@ public class CheckOtp {
         eq(null, any.extract(""), "empty");
         eq(null, any.extract(null), "null");
         // Carrier-provided pattern and length from Google's carrier settings win.
-        WaveRcsOtpParser pat = new WaveRcsOtpParser("PIN:\\s*(\\d+)", 0);
+        WaveRcsOtpParser pat = new WaveRcsOtpParser("Promo 123456 code! PIN:\\s*(\\d+)", 0);
         eq("9911", pat.extract("Promo 123456 code! PIN: 9911"), "carrier pattern group");
         WaveRcsOtpParser bad = new WaveRcsOtpParser("([", 6);
-        eq("123456", bad.extract("code 12 then 123456"), "invalid pattern falls back, length 6");
+        eq("123456", bad.extract("RCS code 12 then 123456"), "invalid pattern falls back, length 6");
         WaveRcsOtpParser six = new WaveRcsOtpParser("", 6);
-        eq(null, six.extract("Your code is 1234"), "length mismatch");
+        eq(null, six.extract("Your RCS code is 1234"), "length mismatch");
         if (fails > 0) System.exit(1);
         System.out.println("OK");
     }

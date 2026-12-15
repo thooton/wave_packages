@@ -27,9 +27,14 @@ DIR="${0%/*}"
   # (e.g. Google Messages left over from an interrupted RCS setup); a deliberately chosen,
   # installed SMS app is left alone.
   SMS_APP=$(settings get secure sms_default_application 2>/dev/null)
+  SMS_FIX=0
   case "$SMS_APP" in
     ""|null) SMS_FIX=1 ;;
-    *) pm path "$SMS_APP" >/dev/null 2>&1 && SMS_FIX=0 || SMS_FIX=1 ;;
+    *)
+      # Only call it missing when the package list itself came back (a pm hiccup must not
+      # override a user's chosen SMS app).
+      PKGS=$(pm list packages 2>/dev/null)
+      if [ -n "$PKGS" ] && ! echo "$PKGS" | grep -qx "package:$SMS_APP"; then SMS_FIX=1; fi ;;
   esac
   if [ "$SMS_FIX" = 1 ]; then
     settings put secure sms_default_application com.android.mms >/dev/null 2>&1

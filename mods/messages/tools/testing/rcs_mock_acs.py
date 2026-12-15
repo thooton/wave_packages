@@ -68,8 +68,8 @@ def send_sms(body, delay):
         ms = int(time.time() * 1000)
         quoted = body.replace("'", "")
         cmd = (f"cmd appops set com.android.shell WRITE_SMS allow; "
-               f"content insert --uri content://sms/inbox --bind address:s:3538 "
-               f"--bind body:s:'{quoted}' --bind date:l:{ms} --bind read:i:0")
+               f"content insert --uri content://sms/inbox --bind address:s:WaveRcsMock "
+               f"--bind body:s:'{quoted}' --bind date:l:{ms} --bind read:i:0; cmd appops set com.android.shell WRITE_SMS default")
         subprocess.run(['adb', '-s', ARGS.serial, 'shell', cmd], capture_output=True, timeout=30)
         print(f'  -> texted: {body}', flush=True)
     threading.Thread(target=go, daemon=True).start()
@@ -110,7 +110,7 @@ class H(http.server.BaseHTTPRequestHandler):
             k, _, v = part.strip().partition('=')
             if k == 'JIBE_ACS_COOKIE':
                 cookie = v
-        shown = {k: (v if k not in ('token', 'IMEI', 'IMSI') else v[:6] + '…') for k, v in q.items()}
+        shown = {k: (v if k not in ('token', 'IMEI', 'IMSI', 'OTP', 'msisdn') else '<redacted>') for k, v in q.items()}
         line = f'{STATE["scenario"]}: {sorted(shown.items())} cookie={"yes" if cookie else "no"} ua={self.headers.get("User-Agent")}'
         print('->', line, flush=True)
         with LOCK:

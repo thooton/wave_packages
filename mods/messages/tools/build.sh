@@ -17,11 +17,20 @@ for app in "${apps[@]}"; do
                 $(find "$A/stubs" -name '*.java')
         fi
         shared=()
+        java_filter=()
         if [[ $app == BMms ]]; then
             shared=("$ROOT/../../common/ui/src/main/java/com/xp3/common/ui/"{Card,CardGrant}.java)
+            mock=false
+            if [[ ${WAVE_RCS_MOCK_BUILD:-0} == 1 ]]; then
+                mock=true
+                java_filter=(! -name WaveRcsTestBuild.java)
+                printf 'package com.android.mms.wave; final class WaveRcsTestBuild { static final boolean ENABLED = true; }\n' > "$B/WaveRcsTestBuild.java"
+                shared+=("$B/WaveRcsTestBuild.java")
+            fi
+            printf '%s\n' "$mock" > "$B/rcs-mock-build"
         fi
         javac -nowarn -source 8 -target 8 -cp "$ANDROID_JAR:$B/stubs" -d "$B/classes" \
-            $(find "$A/java" -name '*.java') "${shared[@]}"
+            $(find "$A/java" -name '*.java' "${java_filter[@]}") "${shared[@]}"
         [ -n "$(find "$B/classes" -name '*.class')" ] || { echo "$app: javac failed"; exit 1; }
         jar cf "$B/classes.jar" -C "$B/classes" .
         "$BT/d8" --release --min-api $MIN_API --lib "$ANDROID_JAR" --classpath "$B/stubs" \

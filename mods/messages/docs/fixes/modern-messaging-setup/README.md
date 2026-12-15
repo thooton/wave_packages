@@ -63,12 +63,12 @@ that in seconds and reports it instead of waiting out Google Messages' 5-minute 
 lets Google Messages start provisioning once (when the carrier settings arrive) instead of
 restarting it, so a single run asks Google to verify the number only once.
 
-Carrier behaviour is tested end to end on a phone with `tools/testing/rcs_mock_e2e.sh <serial>`:
-a mock ACS (`rcs_mock_acs.py`, reached through `adb reverse`) plays T-Mobile-style empty 200,
-511, custom-format codes, phone-number-required, network-authenticated, disabled, wrong-code,
-missing-text and failed-renewal servers, and texts codes into the inbox. The root-only property
-`persist.wave.rcs_mock_acs` switches the real wizard to this test mode (no Google apps, no bridge
-server, config cleared afterwards). `rcs_otp_test.py` covers code extraction on the host.
+Carrier behaviour is tested end to end on a test phone with `tools/testing/rcs_mock_e2e.sh <serial>`.
+Build and package with `WAVE_RCS_MOCK_BUILD=1`, then install and reboot the resulting `-mock.zip`.
+The mock ACS (via `adb reverse`) exercises empty 200, 511, custom-format codes, phone-number-required,
+network-authenticated, disabled, wrong-code, missing-text and failed-renewal responses. Mock mode
+uses separate credentials and does not install Google apps or use a bridge. Release builds ignore
+the mock property and use HTTPS only. `rcs_otp_test.py` tests code extraction on the host.
 Every setup screen keeps the display bright and awake until it closes. The
 settings and notification summary show the bridge's current keepalive for
 services using it, and the adaptive APNs interval for Direct iMessage when

@@ -7,25 +7,42 @@ set -u
 S=$1; shift
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=8099
-ALL=(otp_empty200 otp_511 otp_custom otp_needs_msisdn network_auth disabled wrong_otp renewal_fail)
-SCEN=("${@:-${ALL[@]}}")
+ALL=(otp_empty200 otp_511 otp_custom otp_needs_msisdn network_auth disabled wrong_otp renewal_fail no_sms)
+SCEN=("$@"); if [ "$#" -eq 0 ]; then SCEN=("${ALL[@]}"); fi
 declare -A WANT=(
   [otp_empty200]=ok [otp_511]=ok [otp_custom]=ok [otp_needs_msisdn]=ok [network_auth]=ok
   [disabled]="disabled config" [wrong_otp]="rejected the code" [no_sms]="no verification SMS arrived"
   [renewal_fail]="disabled config")
 a() { adb -s "$S" shell "$@"; }
+if ! a "su -c 'test -f /data/adb/modules/messages_improved/rcs-mock-build'"; then
+  echo 'Install and boot the -mock module on the test phone first.' >&2; exit 1
+fi
+for sc in "${SCEN[@]}"; do
+  if [[ ! -v WANT[$sc] ]]; then echo "Unknown scenario: $sc" >&2; exit 1; fi
+done
+
 
 adb -s "$S" reverse tcp:$PORT tcp:$PORT >/dev/null
 python3 "$HERE/rcs_mock_acs.py" --serial "$S" --port $PORT > /tmp/rcs_mock_acs.log 2>&1 &
 MOCK=$!
-trap 'kill $MOCK 2>/dev/null; a "su -c \"setprop persist.wave.rcs_mock_acs \\\"\\\"; setprop persist.wave.rcs_mock_otp_pattern \\\"\\\"\""' EXIT
-until curl -s "http://127.0.0.1:$PORT/_log" >/dev/null; do sleep 0.3; done
-a "su -c 'setprop persist.wave.rcs_mock_acs http://127.0.0.1:$PORT/'"
+cleanup() {
+  kill "$MOCK" 2>/dev/null || true
+  a "su -c 'setprop persist.wave.rcs_mock_acs \"\"; setprop persist.wave.rcs_mock_otp_pattern \"\"'" >/dev/null
+  adb -s "$S" reverse --remove tcp:$PORT >/dev/null
+}
+trap cleanup EXIT
+w=$((SECONDS + 10))
+until curl -fsS --max-time 2 "http://127.0.0.1:$PORT/_log" >/dev/null; do
+  if ! kill -0 "$MOCK" 2>/dev/null || [ "$SECONDS" -ge "$w" ]; then exit 1; fi
+  sleep 0.3
+done
+a "su -c 'setprop persist.wave.rcs_mock_acs http://127.0.0.1:$PORT/'" || exit 1
+[[ $(a 'getprop persist.wave.rcs_mock_acs' | tr -d '\r') == "http://127.0.0.1:$PORT/" ]] || exit 1
 
 pass=0; fail=0
 for sc in "${SCEN[@]}"; do
   curl -s "http://127.0.0.1:$PORT/_scenario?name=$sc" >/dev/null
-  if [ "$sc" = otp_custom ]; then pat='PIN ([0-9]{6})'; else pat=''; fi
+  if [ "$sc" = otp_custom ]; then pat='MyCarrier chat: PIN ([0-9]{6}) - promo 2024 code ignored'; else pat=''; fi
   a "su -c \"setprop persist.wave.rcs_mock_otp_pattern '$pat'\""
   # logcat's own clock (local time); `date` in adb shell may print UTC.
   T=$(a 'log -t WaveRcsE2E mark; logcat -d -v time -s WaveRcsE2E:I | tail -1' | tr -d '\r' | cut -c1-18)
@@ -43,9 +60,8 @@ for sc in "${SCEN[@]}"; do
   if [ "$want" = ok ]; then ok=$(echo "$res" | grep -c "succeeded"); else ok=$(echo "$res" | grep -c "$want"); fi
   if [ "$ok" -gt 0 ]; then pass=$((pass+1)); echo "PASS $sc: ${res#*TEST MODE: }"
   else fail=$((fail+1)); echo "FAIL $sc (want: $want): ${res:-no result}"; curl -s "http://127.0.0.1:$PORT/_log"; echo; fi
-  left=$(a "su -c 'content query --uri content://sms/inbox --projection _id --where address=3538'" | grep -c _id)
-  [ "$left" -gt 0 ] && [ "$sc" != wrong_otp ] && [ "$sc" != disabled ] && echo "  note: $left verification text(s) left in inbox"
-  a "su -c 'cmd appops set com.android.shell WRITE_SMS allow; content delete --uri content://sms --where \"address=3538\"'" >/dev/null 2>&1
+  # Remove only the synthetic sender's messages, and restore shell's test-only app-op.
+  a "cmd appops set com.android.shell WRITE_SMS allow; content delete --uri content://sms --where \"address='WaveRcsMock'\"; cmd appops set com.android.shell WRITE_SMS default" >/dev/null 2>&1
 done
 echo "rcs_mock_e2e: $pass passed, $fail failed"
 [ $fail -eq 0 ]

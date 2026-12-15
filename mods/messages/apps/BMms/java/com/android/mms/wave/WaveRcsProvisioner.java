@@ -220,9 +220,14 @@ public final class WaveRcsProvisioner {
             // Test hook (root-only property): run the carrier SMS-code flow and HTTPS renewal
             // against a mock ACS instead of the carrier, without installing Google apps or
             // touching the bridge server. Used to exercise carrier behaviours end to end.
-            String mockAcs = suOut("getprop persist.wave.rcs_mock_acs").trim();
-            if (!TextUtils.isEmpty(mockAcs)) {
-                return runMockCarrier(cb, mockAcs);
+            if (WaveRcsTestBuild.ENABLED) {
+                String mockAcs = suOut("getprop persist.wave.rcs_mock_acs").trim();
+                if (!TextUtils.isEmpty(mockAcs)) {
+                    if (!WaveRcsAcsClient.isMockEndpoint(mockAcs)) {
+                        throw new IOException("The mock ACS must use an IPv4 loopback URL");
+                    }
+                    return runMockCarrier(cb, mockAcs);
+                }
             }
 
             String gsfApk = findVerifiedApk("gsf.apk", SHA256_GSF);
@@ -680,17 +685,21 @@ public final class WaveRcsProvisioner {
     private Result runMockCarrier(ProgressListener cb, String acsUrl) {
         record("TEST MODE: provisioning against mock carrier server " + acsUrl
                 + " (no Google apps, no bridge server).");
-        WaveRcsCarrierFlags flags = new WaveRcsCarrierFlags();
-        flags.acsUrl = acsUrl;
-        flags.upiKnown = true;
+        // Even if the app is killed mid-test, the real store is never touched.
+        Context mockCtx = new android.content.ContextWrapper(ctx) {
+            @Override public Context getApplicationContext() { return this; }
+            @Override public android.content.SharedPreferences getSharedPreferences(String name, int mode) {
+                return ctx.getSharedPreferences(name + "_mock", mode);
+            }
+        };
         try {
-            flags.otpPattern = suOut("getprop persist.wave.rcs_mock_otp_pattern").trim();
+            String otpPattern = suOut("getprop persist.wave.rcs_mock_otp_pattern").trim();
             emit(cb, 3, "Registering RCS", "Verifying your number with the carrier by text message...");
-            WaveRcsOtpSmsWatcher watcher = new WaveRcsOtpSmsWatcher(ctx, flags.otpPattern, 0);
+            WaveRcsOtpSmsWatcher watcher = new WaveRcsOtpSmsWatcher(ctx, otpPattern, 0);
             otpWatcher = watcher;
             watcher.start();
             try {
-                WaveRcsAcsClient.bootstrapViaOtp(ctx, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
+                WaveRcsAcsClient.bootstrapViaOtp(mockCtx, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
                     @Override
                     public void note(String message) {
                         Log.i(TAG, message);
@@ -701,10 +710,10 @@ public final class WaveRcsProvisioner {
                 watcher.stop();
             }
             emit(cb, 4, "Verifying HTTPS renewal", "Renewing the config with the stored token...");
-            WaveRcsAcsClient.refreshViaHttps(ctx);
-            String msisdn = WaveRcsAcsClient.getMsisdn(ctx);
+            WaveRcsAcsClient.refreshViaHttps(mockCtx);
+            String msisdn = WaveRcsAcsClient.getMsisdn(mockCtx);
             String done = "TEST MODE: provisioning and renewal succeeded (version "
-                    + WaveRcsAcsClient.getAcsVersion(ctx) + ").";
+                    + WaveRcsAcsClient.getAcsVersion(mockCtx) + ").";
             Log.i(TAG, done);
             record(done);
             return new Result(true, msisdn, true, true, false, "");
@@ -716,7 +725,7 @@ public final class WaveRcsProvisioner {
         } finally {
             removeVerificationTexts();
             // The mock config must never stand in for a real one.
-            WaveRcsAcsClient.clearAll(ctx);
+            WaveRcsAcsClient.clearAll(mockCtx);
         }
     }
 

@@ -4,12 +4,22 @@
 source "$(dirname "$0")/lib/env.sh"
 source "$SHARED/admit.sh"
 source "$ROOT/tools/lib/admit_extras.sh"
+mock_build=$(cat "$ROOT/build/BMms/rcs-mock-build" 2>/dev/null || true)
+if [[ $mock_build == true && ${WAVE_RCS_MOCK_BUILD:-0} != 1 ]]; then
+    echo 'Refusing to package a mock BMms APK as a release' >&2
+    exit 1
+fi
+if [[ ${WAVE_RCS_MOCK_BUILD:-0} == 1 && $mock_build != true ]]; then
+    echo 'Build BMms with WAVE_RCS_MOCK_BUILD=1 before packaging a mock build' >&2
+    exit 1
+fi
 admit
 admit_extras
 Z="$ROOT/build/zip"; rm -rf "$Z"; mkdir -p "$Z"
 mkdir -p "$Z/META-INF/com/google/android"
 install -m 0755 "$SHARED/magisk/update-binary" "$Z/META-INF/com/google/android/"
 cp "$SHARED/magisk/updater-script" "$Z/META-INF/com/google/android/"
+[[ $mock_build != true ]] || touch "$Z/rcs-mock-build"
 cp -r "$ROOT/out/system" "$Z/system"
 cp "$ROOT/module/service.sh" "$ROOT/module/module.prop" "$Z/"
 [ -f "$ROOT/module/system.prop" ] && cp "$ROOT/module/system.prop" "$Z/"
@@ -57,6 +67,8 @@ fi
 set_perm_recursive "\$MODPATH/system" 0 0 0755 0644 u:object_r:system_file:s0
 set_perm "\$MODPATH/service.sh" 0 0 0755
 INSTALL
-out="$ROOT/out/${MODULE_ID//_/-}-$ver.zip"; rm -f "$out"
+suffix=
+[[ $mock_build != true ]] || suffix=-mock
+out="$ROOT/out/${MODULE_ID//_/-}-$ver$suffix.zip"; rm -f "$out"
 (cd "$Z" && zip -qr -X "$out" .)
 printf 'Packaged %s\n' "$out"

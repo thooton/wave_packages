@@ -310,7 +310,7 @@ public final class WaveRcsAcsClient {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(HTTP_TIMEOUT_MS);
             conn.setReadTimeout(HTTP_TIMEOUT_MS);
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("User-Agent", ua);
             conn.setRequestProperty("Accept-Language", "en-US");
             conn.setRequestProperty("rcs_engine_session_id", UUID.randomUUID().toString());
@@ -401,6 +401,7 @@ public final class WaveRcsAcsClient {
         void reset();
         /** Waits for the next OTP SMS and returns the code, or null on timeout. */
         String awaitOtp(long timeoutMs) throws InterruptedException;
+        default void accepted() {}
     }
 
     /** Receives human-readable progress lines for the setup log (never secrets). */
@@ -513,6 +514,10 @@ public final class WaveRcsAcsClient {
                 continue;
             }
 
+            if (cookies.isEmpty()) {
+                lastProblem = "the RCS server did not establish an SMS verification session";
+                continue;
+            }
             trace.note("Waiting for the carrier's verification SMS...");
             String code = otp.awaitOtp(OTP_WAIT_MS);
             if (TextUtils.isEmpty(code)) {
@@ -531,7 +536,9 @@ public final class WaveRcsAcsClient {
                 if (p.version > 0 && !TextUtils.isEmpty(p.authToken)) {
                     trace.note("Carrier issued an active RCS config (version " + p.version
                             + ", valid " + (p.validitySecs / 86400L) + " days).");
-                    return saveParsedConfig(ctx, p, acsUrl, "", "otp");
+                    String config = saveParsedConfig(ctx, p, acsUrl, "", "otp");
+                    otp.accepted();
+                    return config;
                 }
                 lastProblem = "the carrier's RCS server rejected the code (config version " + p.version + ")";
             } else {
@@ -551,7 +558,7 @@ public final class WaveRcsAcsClient {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(HTTP_TIMEOUT_MS);
             conn.setReadTimeout(HTTP_TIMEOUT_MS);
-            conn.setInstanceFollowRedirects(true);
+            conn.setInstanceFollowRedirects(false);
             conn.setUseCaches(false);
             conn.setRequestProperty("User-Agent", ua);
             conn.setRequestProperty("Accept-Language", "en-US");
@@ -734,15 +741,25 @@ public final class WaveRcsAcsClient {
         return TextUtils.isEmpty(m) ? "Soni" : m;
     }
 
+    static boolean isMockEndpoint(String raw) {
+        if (!WaveRcsTestBuild.ENABLED) return false;
+        try {
+            URL url = new URL(raw);
+            return "http".equals(url.getProtocol()) && "127.0.0.1".equals(url.getHost())
+                    && url.getUserInfo() == null && url.getRef() == null
+                    && url.getPort() > 0 && url.getPort() <= 65535;
+        } catch (java.net.MalformedURLException e) {
+            return false;
+        }
+    }
+
     private static String normalizeAcsUrl(String url) {
         if (TextUtils.isEmpty(url)) return DEFAULT_JIBE_ACS_URL;
         String u = url.trim();
-        // Phenotype publishes some ACS URLs as http:// (meant for network header enrichment,
-        // which answers 511 off-path); Google Messages upgrades them to HTTPS, and so do we.
-        if (u.regionMatches(true, 0, "http://127.0.0.1", 0, 16)
-                || u.regionMatches(true, 0, "http://localhost", 0, 16)) {
-            // Loopback is only ever a local test server (adb reverse); keep plain HTTP.
-        } else if (u.regionMatches(true, 0, "http://", 0, 7)) {
+        // Carrier flag URLs may be http:// for network header enrichment. Our requests carry
+        // credentials, so upgrade to HTTPS except for the isolated on-device test build.
+        if (isMockEndpoint(u)) return u;
+        if (u.regionMatches(true, 0, "http://", 0, 7)) {
             u = "https://" + u.substring(7);
         } else if (!u.regionMatches(true, 0, "https://", 0, 8)) {
             u = "https://" + u;
