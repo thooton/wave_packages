@@ -17,6 +17,7 @@ Scenarios (how real carriers answer a first request from a client they cannot id
   wrong_otp        OTP flow, but the code is rejected
   no_sms           OTP flow, but the text never arrives
   renewal_fail     provisioning works, token renewal returns a disabled config
+  rate_limited     HTTP 429 on the first request, no retry with additional identifiers
   google_active    import a simulated verified helper config, then renew its rotating token
   google_token_only import a version-zero helper config with only the rotating token, then renew
   google_inactive  reject a helper config with neither an active version nor a rotating token
@@ -141,6 +142,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply(200, config_xml(1, STATE['token']))
         if sc == 'disabled':
             return self.reply(200, config_xml(0, None))
+        if sc == 'rate_limited':
+            return self.reply(429)
         if sc == 'network_auth':
             STATE['token'] = 'MOCKTOKEN' + str(random.randint(10**6, 10**7))
             return self.reply(200, config_xml(1, STATE['token']))

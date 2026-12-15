@@ -411,6 +411,11 @@ public final class WaveRcsProvisioner {
                             ? extracted.error
                             : "Google Messages did not return an active token within 90 seconds.";
                     googlePathError = why;
+                    if (extracted != null && flags.upiKnown && flags.upiEnabled) {
+                        // This SIM explicitly requires Google verification. A rate-limit response
+                        // cannot be fixed by immediately asking its carrier for another challenge.
+                        throw new IOException(why);
+                    }
                     record("Google phone-number verification did not produce a config: " + why
                             + " Trying the carrier's SMS verification instead.");
                 }
@@ -672,10 +677,9 @@ public final class WaveRcsProvisioner {
      * VerifyMsisdnState for minutes, so detect it and report it instead of waiting.
      */
     private ExtractedConfig checkVerificationRefused(String since) throws Exception {
-        String hit = suOut("logcat -d -T '" + since + "' 2>/dev/null | grep -iE "
-                + "'No challenge issued due to state: 1|resource_exhausted' | tail -n 1 || true").trim();
+        String hit = suOut("logcat -d -T '" + since + "' -s constellation:I 2>/dev/null | grep -iE "
+                + "'No challenge issued due to state: 1([^0-9]|$)|resource_exhausted' | tail -n 1 || true").trim();
         if (TextUtils.isEmpty(hit)) return null;
-        Log.w(TAG, "Google phone-number verification refused: " + hit);
         record("Google declined to verify this phone number right now ("
                 + (hit.toLowerCase(java.util.Locale.US).contains("resource_exhausted")
                         ? "rate-limited" : "no verification challenge issued") + ").");

@@ -68,7 +68,8 @@ restarting it, so a single run asks Google to verify the number only once.
 Carrier behaviour is tested end to end on a test phone with `tools/testing/rcs_mock_e2e.sh <serial>`.
 Build and package with `WAVE_RCS_MOCK_BUILD=1`, then install and reboot the resulting `-mock.zip`.
 The mock ACS (via `adb reverse`) exercises empty 200, 511, custom-format codes, phone-number-required,
-network-authenticated, disabled, wrong-code, missing-text and failed-renewal responses. It can also
+network-authenticated, disabled, wrong-code, missing-text, rate-limited and failed-renewal responses.
+The rate-limit case verifies that setup does not send a second request with the phone number. It can also
 simulate the Google helper handing back an active config, a config that needs renewal before use,
 or no usable config. Those cases exercise the import and renewal paths, not live Google attestation.
 Setup keeps provisional credentials separate until it has a usable transport token. Mock mode uses

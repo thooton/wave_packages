@@ -7,12 +7,12 @@ set -u
 S=$1; shift
 HERE=$(cd "$(dirname "$0")" && pwd)
 PORT=8099
-ALL=(otp_empty200 otp_511 otp_custom otp_needs_msisdn network_auth disabled wrong_otp renewal_fail no_sms google_active google_token_only google_inactive)
+ALL=(otp_empty200 otp_511 otp_custom otp_needs_msisdn network_auth disabled wrong_otp renewal_fail rate_limited no_sms google_active google_token_only google_inactive)
 SCEN=("$@"); if [ "$#" -eq 0 ]; then SCEN=("${ALL[@]}"); fi
 declare -A WANT=(
   [otp_empty200]=ok [otp_511]=ok [otp_custom]=ok [otp_needs_msisdn]=ok [network_auth]=ok
   [disabled]="disabled config" [wrong_otp]="rejected the code" [no_sms]="no verification SMS arrived"
-  [renewal_fail]="disabled config" [google_active]=ok [google_token_only]=ok
+  [renewal_fail]="disabled config" [rate_limited]="rate-limiting requests" [google_active]=ok [google_token_only]=ok
   [google_inactive]="not active and has no rotating ACS token")
 a() { adb -s "$S" shell "$@"; }
 if ! a "su -c 'test -f /data/adb/modules/messages_improved/rcs-mock-build'"; then
@@ -61,6 +61,13 @@ for sc in "${SCEN[@]}"; do
   done
   want=${WANT[$sc]}
   if [ "$want" = ok ]; then ok=$(echo "$res" | grep -c "succeeded"); else ok=$(echo "$res" | grep -c "$want"); fi
+  if [[ $sc == rate_limited && $ok -gt 0 ]]; then
+    requests=$(curl -fsS --max-time 3 "http://127.0.0.1:$PORT/_log") || requests=''
+    if [[ $requests != rate_limited:* || $requests == *$'\n'* ]]; then
+      ok=0
+      res='expected exactly one carrier request after HTTP 429'
+    fi
+  fi
   if [ "$ok" -gt 0 ]; then pass=$((pass+1)); echo "PASS $sc: ${res#*TEST MODE: }"
   else fail=$((fail+1)); echo "FAIL $sc (want: $want): ${res:-no result}"; curl -s "http://127.0.0.1:$PORT/_log"; echo; fi
   # Remove only the synthetic sender's messages, and restore shell's test-only app-op.

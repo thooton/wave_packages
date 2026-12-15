@@ -389,6 +389,7 @@ public final class WaveRcsAcsClient {
             int code = conn.getResponseCode();
             InputStream in = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
             String body = in != null ? readAllUtf8(in) : "";
+            if (code == 429 || code == 503) throw temporarilyUnavailable(code);
             if (code != 200) {
                 String err = "ACS HTTP " + code;
                 throw new IOException(err);
@@ -576,6 +577,9 @@ public final class WaveRcsAcsClient {
                     + (first.body.trim().isEmpty() ? " and no config" : " and " + first.body.length() + " bytes")
                     + (cookies.isEmpty() ? "" : " (session cookie set)") + ".");
 
+            if (first.code == 429 || first.code == 503) {
+                throw temporarilyUnavailable(first.code);
+            }
             if (first.code == 200 && !first.body.trim().isEmpty()) {
                 ParsedAcs p = parseProvisioningXml(first.body.trim());
                 if (p.version > 0 && !TextUtils.isEmpty(p.authToken)) {
@@ -609,6 +613,7 @@ public final class WaveRcsAcsClient {
             StringBuilder vq = new StringBuilder();
             appendParam(vq, "OTP", code);
             HttpResult verify = httpGet(acsUrl + (acsUrl.contains("?") ? "&" : "?") + vq, ua, cookies);
+            if (verify.code == 429 || verify.code == 503) throw temporarilyUnavailable(verify.code);
             trace.note("Code confirmation answered HTTP " + verify.code + " with "
                     + verify.body.trim().length() + " bytes.");
             if (verify.code == 200 && !verify.body.trim().isEmpty()) {
@@ -628,6 +633,12 @@ public final class WaveRcsAcsClient {
         }
         sp.edit().putString(K_LAST_ERROR, lastProblem).apply();
         throw new IOException("Carrier SMS verification failed: " + lastProblem + ".");
+    }
+
+    private static IOException temporarilyUnavailable(int status) {
+        String reason = status == 429 ? "is rate-limiting requests" : "is temporarily unavailable";
+        return new IOException("The carrier's RCS server " + reason + " (HTTP " + status
+                + "). Wait before trying again.");
     }
 
     private static HttpResult httpGet(String fullUrl, String ua, java.util.Map<String, String> cookies)
