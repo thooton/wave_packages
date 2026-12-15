@@ -10,7 +10,8 @@ registration on the chosen route and uses real setup status for its progress che
 with saved handles retain permission to renew. With two different routes active,
 provider status is taken only from the configured route for each service.
 
-The settings and notification summary show the bridge's current keepalive for
+Every setup screen keeps the display bright and awake until it closes. The
+settings and notification summary show the bridge's current keepalive for
 services using it, and the adaptive APNs interval for Direct iMessage when
 known. The Direct RCS sleep poll is not a keepalive.
 

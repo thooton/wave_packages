@@ -968,6 +968,10 @@ public final class WaveMmSettings {
 
         BaseSetupUi(PreferenceActivity activity) {
             this.activity = activity;
+            // Dictation holds SCREEN_BRIGHT_WAKE_LOCK while a session runs. A visible
+            // setup window with FLAG_KEEP_SCREEN_ON gets the same bright-screen wake
+            // lock from WindowManager, so an idle setup keeps progressing in view.
+            activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
 
         abstract void start();
