@@ -60,7 +60,6 @@ public final class WaveRcsAcsClient {
     private static final String DEFAULT_FT_URL = "https://rcs-copper-optimized-us.googleapis.com";
     private static final String DEFAULT_KDS_URL = "prod-rcs-us-keydelivery-pa.googleapis.com:443";
     private static final String DEFAULT_ATT_ACS_URL = "https://rcs-acs-att-carrier-us.jibe.google.com/";
-    private static final String DEFAULT_JIBE_ACS_URL = "https://rcs-acs-prod-us.sandbox.google.com/";
 
     /** Refresh proactively when fewer than 36 hours remain on the 4-day Tachyon auth token. */
     public static final long REFRESH_LEAD_MS = 36L * 3600L * 1000L;
@@ -670,21 +669,22 @@ public final class WaveRcsAcsClient {
             TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
             if (tm != null) {
                 String op = safeStr(tm.getSimOperator());
-                if (op.startsWith("310280") || op.startsWith("310410") || op.startsWith("310150")
-                        || op.startsWith("310170") || op.startsWith("310380") || op.startsWith("310560")
-                        || op.startsWith("310680") || op.startsWith("311180")) {
+                if (op.equals("310280") || op.equals("310410") || op.equals("310150")
+                        || op.equals("310170") || op.equals("310380") || op.equals("310560")
+                        || op.equals("310680") || op.equals("311180")) {
                     return DEFAULT_ATT_ACS_URL;
                 }
-                if (op.startsWith("310260") || op.startsWith("310240") || op.startsWith("310160")
-                        || op.startsWith("310490") || op.startsWith("310800")) {
+                if (op.equals("310260") || op.equals("310240") || op.equals("310160")
+                        || op.equals("310490") || op.equals("310800")) {
                     return "https://rcs-acs-tmo-us.jibe.google.com/";
                 }
-                if (op.startsWith("311480") || op.startsWith("310012")) {
+                if (op.equals("311480") || op.equals("310012")) {
                     return "https://rcs-acs-vzw-us.jibe.google.com/";
                 }
             }
         } catch (Throwable ignored) {}
-        return DEFAULT_ATT_ACS_URL;
+        // Unrecognized operators must obtain an endpoint from carrier provisioning.
+        return "";
     }
 
     private static final class ParsedAcs {
@@ -786,21 +786,9 @@ public final class WaveRcsAcsClient {
         }
     }
 
-    private static String normalizeAcsUrl(String url) {
-        if (TextUtils.isEmpty(url)) return DEFAULT_JIBE_ACS_URL;
-        String u = url.trim();
-        // Carrier flag URLs may be http:// for network header enrichment. Our requests carry
-        // credentials, so upgrade to HTTPS except for the isolated on-device test build.
-        if (isMockEndpoint(u)) return u;
-        if (u.regionMatches(true, 0, "http://", 0, 7)) {
-            u = "https://" + u.substring(7);
-        } else if (!u.regionMatches(true, 0, "https://", 0, 8)) {
-            u = "https://" + u;
-        }
-        if (!u.endsWith("/") && !u.contains("?")) {
-            u = u + "/";
-        }
-        return u;
+    private static String normalizeAcsUrl(String url) throws IOException {
+        String endpoint = safeStr(url);
+        return isMockEndpoint(endpoint) ? endpoint : WaveRcsAcsEndpoint.https(endpoint);
     }
 
     private static String normalizeE164(Context ctx, String raw) {

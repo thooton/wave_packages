@@ -328,7 +328,9 @@ public final class WaveRcsProvisioner {
             String carrierAcsUrl = flags.isReadyFor(simOperator)
                     ? flags.acsUrl : WaveRcsAcsClient.resolveDefaultAcsUrl(ctx);
             if (!flags.isReadyFor(simOperator)) {
-                record("Using the default RCS server for this SIM instead: " + carrierAcsUrl);
+                record(TextUtils.isEmpty(carrierAcsUrl)
+                        ? "No fallback RCS server is known for this SIM."
+                        : "Using the known fallback RCS server for this SIM.");
             }
 
             String scrubbed = null;
@@ -353,7 +355,8 @@ public final class WaveRcsProvisioner {
 
                 if (extracted != null && !TextUtils.isEmpty(extracted.configJson)) {
                     scrubbed = WaveRcsAcsClient.saveFromBootstrapJson(
-                            ctx, extracted.configJson, extracted.acsUrl);
+                            ctx, extracted.configJson, TextUtils.isEmpty(extracted.acsUrl)
+                                    ? carrierAcsUrl : extracted.acsUrl);
                     haveConfig = true;
                 } else {
                     String why = extracted != null && !TextUtils.isEmpty(extracted.error)
@@ -372,6 +375,9 @@ public final class WaveRcsProvisioner {
                 emit(cb, 3, "Registering RCS", "Verifying your number with the carrier by text message...");
                 checkCancelled();
                 try {
+                    if (TextUtils.isEmpty(carrierAcsUrl)) {
+                        throw new java.io.IOException("No RCS configuration server was provided for this SIM");
+                    }
                     scrubbed = runCarrierOtpBootstrap(carrierAcsUrl, flags);
                 } catch (java.io.IOException e) {
                     // For a carrier that verifies through Google, the fallback failing is

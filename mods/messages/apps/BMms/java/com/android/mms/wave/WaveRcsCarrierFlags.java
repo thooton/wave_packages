@@ -61,12 +61,8 @@ final class WaveRcsCarrierFlags {
     }
 
     String describe() {
-        String host = acsUrl;
-        int s = host.indexOf("://");
-        if (s >= 0) host = host.substring(s + 3);
-        int slash = host.indexOf('/');
-        if (slash >= 0) host = host.substring(0, slash);
-        return "ACS server " + (TextUtils.isEmpty(host) ? "unknown" : host)
+        String host = WaveRcsAcsEndpoint.hostForLog(acsUrl);
+        return "ACS server " + host
                 + ", RCS " + (rcsEnabledKnown ? (rcsEnabled ? "enabled" : "disabled") : "unknown")
                 + " for this carrier, number verification by "
                 + (upiKnown ? (upiEnabled ? "Google" : "carrier SMS code") : "unknown")
