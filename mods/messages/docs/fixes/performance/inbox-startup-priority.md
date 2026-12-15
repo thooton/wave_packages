@@ -115,6 +115,24 @@ inflation and the `wave-time-warm` worker each run ~110-170 ms of CPU in that wi
 start to `MmsApp.onCreate` is ~0.15-0.2 s. Session 1's -29 ms was within session-to-session drift;
 compare only paired, interleaved arms.
 
+## Follow-up: removing phone-snapshot timestamp warm-up (1.11.9 candidate)
+
+On XP3800, `inbox_launch_ab.sh` compared the same release candidate with and without
+`WaveTimeFormat.warm()` on the phone-snapshot worker. The dedicated timestamp worker was
+unchanged. Two interleaved rounds (A B, B A), five matched cold and warm launches per arm
+per round, with the same inbox. The APK swaps speed-compiled both arms before measuring.
+
+| Metric | Baseline median | Without warm-up | Difference, 90% interval |
+|---|---:|---:|---:|
+| Cold displayed | 776 ms | 800 ms | +24 ms [-1, +33] |
+| Cold inbox rows | 678 ms | 696 ms | +18 ms [-3, +36] |
+| Cold inbox cursor | 475 ms | 503 ms | +28 ms [+11, +43] |
+| Warm displayed | 236 ms | 237 ms | +0 ms [-14, +10] |
+
+The candidate was slower cold in both rounds, exceeded the cold cursor guardrail, and did
+not ship. The standalone timing from immediately after module installation is not comparable
+with these speed-compiled A/B numbers.
+
 ## Tooling notes
 
 * `swap_bmms.sh` used to write `cat staged > BMms.apk`: when an A/B was stopped during a swap,
