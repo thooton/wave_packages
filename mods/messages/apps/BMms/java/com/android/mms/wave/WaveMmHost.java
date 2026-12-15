@@ -829,6 +829,11 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         return renewAtMs;
     }
 
+    /** Whether a number has been registered, so the setup row can go away. */
+    public boolean isIMessageConfigured() {
+        return !config.getHandles().isEmpty() || providerConnected || setupState == Body.SETUP_READY;
+    }
+
     public String formatRenewalSummary() {
         if (!config.isIMessageActive()) {
             return config.getIMessageMode() == WaveMmConfig.MODE_SERVER ? "Pair server" : "Off";

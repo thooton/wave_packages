@@ -30,6 +30,14 @@ def matrix(kind):
     return [{'path': path, 'name': release_name(path), 'section': metadata(path)['section']} for path in paths]
 
 
+def check_apk_inventory(directory):
+    expected = {p['path'] + '.apk' for p in matrix('apk')}
+    actual = {p.name for p in Path(directory).glob('*.apk') if p.is_file()}
+    if actual != expected:
+        raise ValueError(f'incomplete legacy APK bundle: missing {sorted(expected - actual)}, '
+                         f'unexpected {sorted(actual - expected)}')
+
+
 def release_name(path):
     if path.startswith('mods/'):
         return path.split('/')[-1] + '-improved'
@@ -53,7 +61,9 @@ if __name__ == '__main__':
         print(' '.join(p['path'] for p in matrix('apk') if p['path'] not in EXTERNAL_APKS))
     elif command == 'external-apks':
         print(' '.join(p['path'] for p in matrix('apk') if p['path'] in EXTERNAL_APKS))
+    elif command == 'check-apk-inventory':
+        check_apk_inventory(sys.argv[2])
     elif command == 'check-bundled':
         check_bundled(sys.argv[2])
     else:
-        raise SystemExit('expected matrix <apk|mod>, gradle-apps, external-apks, or check-bundled <dir>')
+        raise SystemExit('expected matrix <apk|mod>, gradle-apps, external-apks, check-apk-inventory <dir>, or check-bundled <dir>')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release every app and mod in one CI job.
+"""Release the selected APKs or mods in their own CI lane.
 
 Runs release_package.py for each package, keeps going past a failure, and
 writes the releases to mirror into the catalog as JSON lines
@@ -30,12 +30,16 @@ def main():
     parser.add_argument('--aapt2', required=True)
     parser.add_argument('--retry-publish', action='store_true')
     parser.add_argument('--publish-list', type=Path, required=True)
-    parser.add_argument('--skip-mods', action='store_true', help='the mod build failed; release apps only')
+    parser.add_argument('--kind', choices=('apk', 'mod'), required=True)
+    parser.add_argument('paths', nargs='*', help='limit publication to these inventory paths')
     args = parser.parse_args()
 
-    packages = [(p, Path('apks', p['path'] + '.apk')) for p in matrix('apk')]
-    if not args.skip_mods:
-        packages += [(p, mod_zip(p['path'])) for p in matrix('mod')]
+    inventory = {p['path']: p for p in matrix(args.kind)}
+    paths = args.paths or list(inventory)
+    if not set(paths) <= inventory.keys() or len(set(paths)) != len(paths):
+        parser.error('paths must be distinct entries in the selected inventory')
+    packages = [(inventory[path], mod_zip(path) if args.kind == 'mod' else Path('apks', path + '.apk'))
+                for path in paths]
 
     failed, published = [], []
     for package, binary in packages:
@@ -59,8 +63,6 @@ def main():
 
     args.publish_list.write_text(''.join(json.dumps(p) + '\n' for p in published))
     lines = [f'Released or re-published: {", ".join(p["name"] for p in published) or "nothing new"}.']
-    if args.skip_mods:
-        lines.append('Mods were not released: their build failed.')
     if failed:
         lines.append(f'**Failed:** {", ".join(failed)}.')
     summary = os.environ.get('GITHUB_STEP_SUMMARY')

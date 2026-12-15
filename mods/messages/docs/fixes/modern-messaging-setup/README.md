@@ -5,8 +5,8 @@ independent one-page action. Selecting bridge mode before pairing leaves the
 service's setup row disabled and points to the bridge section. Pairing saves
 credentials but neither changes the modes nor starts initial iMessage setup.
 
-The iMessage setup action authorizes registration on the chosen route and uses
-real setup status for its progress checklist. Existing legacy registrations
+The iMessage setup action is shown until iMessage is configured. It authorizes
+registration on the chosen route and uses real setup status for its progress checklist. Existing legacy registrations
 with saved handles retain permission to renew. With two different routes active,
 provider status is taken only from the configured route for each service.
 

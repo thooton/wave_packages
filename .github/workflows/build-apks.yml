@@ -22,7 +22,33 @@ env:
   ANDROID_BUILD_TOOLS: '35.0.1'
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      apks: ${{ steps.plan.outputs.apks }}
+      gradle-changed: ${{ steps.plan.outputs.gradle-changed }}
+      localsend-changed: ${{ steps.plan.outputs.localsend-changed }}
+      mods: ${{ steps.plan.outputs.mods }}
+      gradle: ${{ steps.plan.outputs.gradle }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Release tooling tests
+        run: python3 -m unittest discover -s .github -p test_release.py
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/plan_builds.py
+
   build-apks:
+    needs: plan
+    # A LocalSend-only change still needs unchanged Gradle APKs for the full legacy bundle.
+    if: needs.plan.outputs.apks == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,35 +62,35 @@ jobs:
         with:
           packages: platforms;android-35 build-tools;35.0.1
       - uses: gradle/actions/setup-gradle@v4
-      - name: Release tooling tests
-        run: python3 -m unittest discover -s .github -p 'test_release.py'
-      - name: Read the pinned LocalSend toolchain
-        id: localsend
+      - name: Build and verify standard APKs
+        env:
+          GRADLE_APPS: ${{ needs.plan.outputs.gradle }}
         run: |
-          source localsend/toolchain.sh
-          echo "flutter=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
-          echo "rust=$RUST_VERSION" >> "$GITHUB_OUTPUT"
-          echo "ndk=$ANDROID_NDK" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
-        with:
-          flutter-version: ${{ steps.localsend.outputs.flutter }}
-      - name: Set up LocalSend's Android and Rust targets
-        run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;${{ steps.localsend.outputs.ndk }}'
-          rustup toolchain install '${{ steps.localsend.outputs.rust }}' --profile minimal --component clippy \
-            --target armv7-linux-androideabi,aarch64-linux-android,x86_64-linux-android
-      - name: Build APKs and legacy manifest with the checked-in keys
-        run: .github/build-apks.sh
+          read -ra packages <<< "$GRADLE_APPS"
+          (( ${#packages[@]} ))
+          .github/build-apks.sh "${packages[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: all-apks
-          path: apks/
+          name: gradle-apks
+          path: apks/*.apk
           if-no-files-found: error
+          compression-level: 0
+
+  build-localsend:
+    needs: plan
+    if: needs.plan.outputs.apks == 'true'
+    uses: ./.github/workflows/build-localsend.yml
+    with:
+      reuse: ${{ github.event_name != 'workflow_dispatch' || inputs.retry-publish }}
 
   build-mods:
+    needs: plan
+    if: needs.plan.outputs.mods != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -73,35 +99,72 @@ jobs:
         with:
           packages: platforms;android-35 build-tools;35.0.1
       - name: Host tests and module packages
+        env:
+          MODULES: ${{ needs.plan.outputs.mods }}
         run: |
-          mods/tools/setup.sh
-          mods/tools/test.sh
-          mkdir modules
-          for path in $(python3 -c 'import sys; sys.path.insert(0, ".github"); from packages import MODULES; print(*MODULES)'); do
-            echo "::group::$path"
-            rm -rf "$path/out"
-            # What mods/tools/build-module.sh does, for every mod.
-            "$path/tools/test.sh"
-            "$path/tools/build.sh"
-            "$path/tools/package.sh"
-            cp "$path"/out/*.zip modules/
-            echo "::endgroup::"
-          done
-          ls -l modules
+          read -ra paths <<< "$MODULES"
+          .github/build-mods.sh "${paths[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: mod-zips
           path: modules/*.zip
           if-no-files-found: error
+          compression-level: 0
 
-  # One job for every app and mod: an immutable release per new version, the
-  # legacy rolling release, then one catalog commit for everything new. A
-  # broken mod build holds back the mods, not the apps.
-  release:
-    needs: [build-apks, build-mods]
+  release-mods:
+    needs: [plan, build-mods]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/release-packages.yml
+    permissions:
+      contents: write
+    with:
+      kind: mod
+      artifact: mod-zips
+      paths: ${{ needs.plan.outputs.mods }}
+      retry-publish: ${{ inputs.retry-publish || false }}
+    secrets:
+      WAVE_REPOSITORY_TOKEN: ${{ secrets.WAVE_REPOSITORY_TOKEN }}
+
+  release-apks:
+    needs: [plan, build-apks]
     if: >-
-      !cancelled() && needs.build-apks.result == 'success'
+      needs.plan.outputs.gradle-changed == 'true'
       && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/release-packages.yml
+    permissions:
+      contents: write
+    with:
+      kind: apk
+      artifact: gradle-apks
+      paths: ${{ needs.plan.outputs.gradle }}
+      retry-publish: ${{ inputs.retry-publish || false }}
+    secrets:
+      WAVE_REPOSITORY_TOKEN: ${{ secrets.WAVE_REPOSITORY_TOKEN }}
+
+  release-localsend:
+    needs: [plan, build-localsend]
+    if: >-
+      needs.plan.outputs.localsend-changed == 'true'
+      && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/release-packages.yml
+    permissions:
+      contents: write
+    with:
+      kind: apk
+      artifact: localsend-apk
+      paths: localsend
+      retry-publish: ${{ inputs.retry-publish || false }}
+    secrets:
+      WAVE_REPOSITORY_TOKEN: ${{ secrets.WAVE_REPOSITORY_TOKEN }}
+
+  legacy-apks:
+    needs: [plan, build-apks, build-localsend, release-apks, release-localsend]
+    if: >-
+      always() && !cancelled() && needs.plan.outputs.apks == 'true'
+      && github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+      && needs.build-apks.result == 'success' && needs.build-localsend.result == 'success'
+      && (needs.release-apks.result == 'success' || needs.release-apks.result == 'skipped')
+      && (needs.release-localsend.result == 'success' || needs.release-localsend.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -111,17 +174,19 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
-          name: all-apks
+          name: gradle-apks
           path: apks
       - uses: actions/download-artifact@v4
-        if: needs.build-mods.result == 'success'
         with:
-          name: mod-zips
-          path: modules
+          name: localsend-apk
+          path: apks
       - uses: android-actions/setup-android@v3
         with:
           packages: build-tools;35.0.1
-
+      - name: Verify the complete legacy APK inventory and generate its manifest
+        run: |
+          python3 .github/packages.py check-apk-inventory apks
+          python3 .github/manifest.py apks "$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS/aapt2"
       - name: Publish legacy rolling release (do not retire before task 17)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,53 +200,3 @@ jobs:
           gh release view latest --json assets -q '.assets[].name' | while read -r name; do
             [ -f "apks/$name" ] || gh release delete-asset latest "$name" -y
           done
-
-      - name: Create immutable releases or verify existing ones
-        id: release
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RETRY_PUBLISH: ${{ inputs.retry-publish }}
-          SKIP_MODS: ${{ needs.build-mods.result != 'success' }}
-        run: |
-          opts=()
-          [[ "$RETRY_PUBLISH" != true ]] || opts+=(--retry-publish)
-          [[ "$SKIP_MODS" != true ]] || opts+=(--skip-mods)
-          python3 .github/release_all.py --publish-list publish.jsonl \
-            --aapt2 "$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS/aapt2" "${opts[@]}"
-
-      - name: Check out the catalog
-        if: vars.WAVE_PUBLISH_ENABLED == 'true' && hashFiles('publish.jsonl') != ''
-        uses: actions/checkout@v4
-        with:
-          repository: thooton/wave_repository
-          token: ${{ secrets.WAVE_REPOSITORY_TOKEN }}
-          path: .wavesrc-target
-      - name: Check out Wave's publishing tool
-        if: vars.WAVE_PUBLISH_ENABLED == 'true' && hashFiles('publish.jsonl') != ''
-        uses: actions/checkout@v4
-        with:
-          repository: thooton/wave
-          ref: v1
-          path: .wave-tools
-          sparse-checkout: |
-            tools/wavesrc
-            spec
-      - name: Mirror new releases into the catalog
-        if: vars.WAVE_PUBLISH_ENABLED == 'true' && hashFiles('publish.jsonl') != ''
-        run: |
-          .github/publish_all.sh .wavesrc-target .wave-tools/tools/wavesrc/wavesrc publish.jsonl \
-            "$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS/aapt2"
-      - name: Flag releases that are not yet in the catalog
-        if: vars.WAVE_PUBLISH_ENABLED != 'true' && hashFiles('publish.jsonl') != ''
-        run: |
-          [[ -s publish.jsonl ]] || exit 0
-          names=$(python3 -c 'import json; print(", ".join(json.loads(l)["name"] for l in open("publish.jsonl")))')
-          msg="Released $names, but CI did not publish them: WAVE_PUBLISH_ENABLED is off. Mirror them into thooton/wave_repository with Wave's wavesrc publish, then run Wave's tools/ship/ship check."
-          echo "::warning title=Not published to the catalog::$msg"
-          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
-      - name: Fail if any package failed to release
-        if: steps.release.outcome != 'success'
-        run: |
-          echo "::error::Some packages were not released; see the job summary and the release step's log."
-          exit 1

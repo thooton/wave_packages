@@ -164,7 +164,8 @@ public final class WaveMmSettings {
     }
 
     private static String hubState(Activity a, WaveMmHost host) {
-        return "modern_messaging/" + host.config().isServerPaired() + "/" + hasRcsSetup(a);
+        return "modern_messaging/" + host.config().isServerPaired() + "/" + host.isIMessageConfigured()
+                + "/" + hasRcsSetup(a);
     }
 
     private static boolean hasRcsSetup(Activity a) {
@@ -215,22 +216,25 @@ public final class WaveMmSettings {
             directRelayPref = null;
         }
 
-        final Preference imSetupPref = new Preference(a);
-        imSetupPref.setKey("im_setup");
-        imSetupPref.setPersistent(false);
-        imSetupPref.setTitle("Set up iMessage");
-        imSetupPref.setEnabled(imMode != WaveMmConfig.MODE_OFF && cfg.isIMessageActive()
-                && (imMode != WaveMmConfig.MODE_DIRECT || !TextUtils.isEmpty(cfg.getDirectRelayHost())));
-        if (imMode == WaveMmConfig.MODE_SERVER && !serverPaired) {
-            imSetupPref.setSummary("Pair with bridge server first");
-        } else if (imMode == WaveMmConfig.MODE_DIRECT && TextUtils.isEmpty(cfg.getDirectRelayHost())) {
-            imSetupPref.setSummary("Set the validation relay first");
+        final Preference imSetupPref = cfg.isIMessageActive() && !host.isIMessageConfigured()
+                ? new Preference(a) : null;
+        if (imSetupPref != null) {
+            imSetupPref.setKey("im_setup");
+            imSetupPref.setPersistent(false);
+            imSetupPref.setTitle("Set up iMessage");
+            imSetupPref.setEnabled(imMode != WaveMmConfig.MODE_OFF
+                    && (imMode != WaveMmConfig.MODE_DIRECT || !TextUtils.isEmpty(cfg.getDirectRelayHost())));
+            if (imMode == WaveMmConfig.MODE_SERVER && !serverPaired) {
+                imSetupPref.setSummary("Pair with bridge server first");
+            } else if (imMode == WaveMmConfig.MODE_DIRECT && TextUtils.isEmpty(cfg.getDirectRelayHost())) {
+                imSetupPref.setSummary("Set the validation relay first");
+            }
+            imSetupPref.setOnPreferenceClickListener(p -> {
+                launchSubScreen(a, MSG_TYPE_WIZARD);
+                return true;
+            });
+            imCat.addPreference(imSetupPref);
         }
-        imSetupPref.setOnPreferenceClickListener(p -> {
-            launchSubScreen(a, MSG_TYPE_WIZARD);
-            return true;
-        });
-        imCat.addPreference(imSetupPref);
 
         final Preference handlesPref;
         final Preference renewalPref;

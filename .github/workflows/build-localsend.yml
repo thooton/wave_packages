@@ -1,0 +1,80 @@
+name: Build or reuse the LocalSend APK
+
+on:
+  workflow_call:
+    inputs:
+      reuse:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  ANDROID_BUILD_TOOLS: '35.0.1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;35.0.1
+      - name: Look for a verified immutable APK with identical build inputs
+        if: inputs.reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export PATH="$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS:$PATH"
+          python3 .github/reuse_localsend.py apks/localsend.apk
+      - name: Read the pinned LocalSend toolchain
+        id: localsend
+        if: hashFiles('apks/localsend.apk') == ''
+        run: |
+          source localsend/toolchain.sh
+          echo "flutter=$FLUTTER_VERSION" >> "$GITHUB_OUTPUT"
+          echo "rust=$RUST_VERSION" >> "$GITHUB_OUTPUT"
+          echo "ndk=$ANDROID_NDK" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        if: steps.localsend.outcome == 'success'
+        with:
+          flutter-version: ${{ steps.localsend.outputs.flutter }}
+          cache: true
+          pub-cache: true
+          pub-cache-key: localsend-pub-:os:-:arch:-:version:-${{ hashFiles('localsend/toolchain.sh', 'localsend/foss-lock.patch') }}
+      - uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+        if: steps.localsend.outcome == 'success'
+        with:
+          version: v0.14.0
+      - name: Set up LocalSend's Android and Rust targets
+        if: steps.localsend.outcome == 'success'
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;${{ steps.localsend.outputs.ndk }}'
+          rustup toolchain install '${{ steps.localsend.outputs.rust }}' --profile minimal --component clippy \
+            --target armv7-linux-androideabi,aarch64-linux-android,x86_64-linux-android
+      - name: Build LocalSend for all three Android architectures
+        if: steps.localsend.outcome == 'success'
+        env:
+          RUSTC_WRAPPER: sccache
+          SCCACHE_GHA_ENABLED: 'on'
+          SCCACHE_GHA_VERSION: ${{ hashFiles('localsend/toolchain.sh', 'localsend/foss-lock.patch') }}
+          SCCACHE_BASEDIRS: ${{ runner.temp }}
+          TMPDIR: ${{ runner.temp }}
+        run: .github/build-apks.sh localsend
+      - name: Verify LocalSend APK identity and signer
+        run: |
+          export PATH="$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS:$PATH"
+          python3 .github/reuse_localsend.py --verify apks/localsend.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localsend-apk
+          path: apks/localsend.apk
+          if-no-files-found: error
+          compression-level: 0

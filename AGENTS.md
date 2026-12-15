@@ -200,21 +200,25 @@ Edit shared code here first and sync Wave separately.
 Push a version bump to master, rather than uploading an APK by hand. Follow
 all app `SPEC.md` behavior and version rules above. Each published package
 has fixed `wave/package.json` metadata and a 96×96 launcher icon.
-[Build and publish XP3800 packages](.github/workflows/build-apks.yml) has
-three jobs. `build-apks` and `build-mods` run host tests and build on PRs and
-master; APKs build without local credentials, with signatures and generated
-login constants verified. On master, `release` (`.github/release_all.py`) creates an
-immutable `<name>-<version>` release for each new app or mod version, keeps going
-past a failing package and lists failures in the job summary, then
-`.github/publish_all.sh` mirrors every new manifest and icon into
-`thooton/wave_repository` in one commit with Wave's `wavesrc publish` (the same
-tool as `thooton/wave/publish@v1`, at `v1`). A failed mod build holds back the
-mods but not the apps. The CI mirror is on: it needs the `WAVE_PUBLISH_ENABLED=true`
-Actions variable and the `WAVE_REPOSITORY_TOKEN` secret (a token that can write to
-`wave_repository`; publishing stops if it expires). If either is missing, CI warns
-and you update the catalog locally. A released asset is never overwritten. A source change without a
-version bump fails CI. After a successful immutable upload but failed mirror,
-use the `retry-publish` dispatch input to publish the original asset bytes.
+[Build and publish XP3800 packages](.github/workflows/build-apks.yml) plans from
+the last successful ancestor on master (or the PR base). It only tests and
+builds affected mods, and leaves the APK and legacy lanes alone on mod-only
+changes. Uncertain baselines and manual dispatches run the full inventory. The
+standard APK and LocalSend jobs run in parallel when needed; LocalSend's
+Flutter/Rust job reuses the signed immutable APK when build inputs match, or
+runs its own cached source build. A manual dispatch without `retry-publish`
+forces a source build.
+
+On master, the mod, standard APK, and LocalSend lanes publish independently.
+They use the same `.github/release_all.py` checks and release a new immutable
+`<name>-<version>` asset for each bumped package. The legacy rolling update
+alone joins the two APK lanes and verifies the full inventory. A failed
+mod or APK lane does not block immutable releases in the others.
+`.github/publish_all.sh` mirrors new manifests and icons into
+`thooton/wave_repository` using Wave's `wavesrc publish` (`wave/publish@v1`).
+The CI mirror needs `WAVE_PUBLISH_ENABLED=true` and the `WAVE_REPOSITORY_TOKEN`
+secret. A released asset is never overwritten. After a successful immutable
+upload but failed mirror, use `retry-publish` to mirror the original bytes.
 
 The legacy `latest` release is the rolling exception to immutable versioned
 assets. It carries the active public APKs for older clients. Source and Tablet

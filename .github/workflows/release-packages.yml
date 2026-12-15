@@ -1,0 +1,92 @@
+name: Release one XP3800 package lane
+
+on:
+  workflow_call:
+    inputs:
+      kind:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: string
+      paths:
+        type: string
+        default: ''
+      retry-publish:
+        type: boolean
+        default: false
+    secrets:
+      WAVE_REPOSITORY_TOKEN:
+        required: false
+
+env:
+  ANDROID_BUILD_TOOLS: '35.0.1'
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ inputs.kind == 'mod' && 'modules' || 'apks' }}
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;35.0.1
+
+      - name: Create immutable releases or verify existing ones
+        id: release
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RETRY_PUBLISH: ${{ inputs.retry-publish }}
+          KIND: ${{ inputs.kind }}
+          PACKAGE_PATHS: ${{ inputs.paths }}
+        run: |
+          opts=()
+          [[ "$RETRY_PUBLISH" != true ]] || opts+=(--retry-publish)
+          read -ra packages <<< "$PACKAGE_PATHS"
+          python3 .github/release_all.py --publish-list publish.jsonl \
+            --kind "$KIND" --aapt2 "$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS/aapt2" \
+            "${opts[@]}" "${packages[@]}"
+
+      - name: Check out the catalog
+        if: vars.WAVE_PUBLISH_ENABLED == 'true' && hashFiles('publish.jsonl') != ''
+        uses: actions/checkout@v4
+        with:
+          repository: thooton/wave_repository
+          token: ${{ secrets.WAVE_REPOSITORY_TOKEN }}
+          path: .wavesrc-target
+      - name: Check out Wave's publishing tool
+        if: vars.WAVE_PUBLISH_ENABLED == 'true' && hashFiles('publish.jsonl') != ''
+        uses: actions/checkout@v4
+        with:
+          repository: thooton/wave
+          ref: v1
+          path: .wave-tools
+          sparse-checkout: |
+            tools/wavesrc
+            spec
+      - name: Mirror new releases into the catalog
+        if: vars.WAVE_PUBLISH_ENABLED == 'true' && hashFiles('publish.jsonl') != ''
+        run: |
+          .github/publish_all.sh .wavesrc-target .wave-tools/tools/wavesrc/wavesrc publish.jsonl \
+            "$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS/aapt2"
+      - name: Flag releases that are not yet in the catalog
+        if: vars.WAVE_PUBLISH_ENABLED != 'true' && hashFiles('publish.jsonl') != ''
+        run: |
+          [[ -s publish.jsonl ]] || exit 0
+          names=$(python3 -c 'import json; print(", ".join(json.loads(l)["name"] for l in open("publish.jsonl")))')
+          msg="Released $names, but CI did not publish them: WAVE_PUBLISH_ENABLED is off. Mirror them into thooton/wave_repository with Wave's wavesrc publish, then run Wave's tools/ship/ship check."
+          echo "::warning title=Not published to the catalog::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail if any package failed to release
+        if: steps.release.outcome != 'success'
+        run: |
+          echo "::error::Some packages were not released; see the job summary and the release step's log."
+          exit 1

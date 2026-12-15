@@ -13,6 +13,9 @@ from pathlib import Path
 from manifest import badging
 from packages import RETIRED, metadata, release_name
 
+CARD_INPUTS = ['common/ui/src/main/java/com/xp3/common/ui/Card.java',
+               'common/ui/src/main/java/com/xp3/common/ui/CardGrant.java']
+
 VERSION = r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)'
 
 
@@ -44,24 +47,39 @@ def tags_for(path):
                   key=lambda pair: version_key(pair[0]))
 
 
-def release_state(path, tag, version):
-    matching = [v for v, _ in tags_for(path)]
-    if matching and version_key(version) < version_key(matching[-1]):
-        raise ValueError(f'{path}: {version} is older than an existing release')
-    if version not in matching:
-        return 'new'
+def build_scope(path):
     if path.startswith('mods/'):
         # System is the legacy shared firmware tree. New inputs go under a
         # mod-specific directory so adding one doesn't re-release the others.
         scope = [path, f'mods/firmware/{Path(path).name}', 'mods/firmware/system',
                  'mods/firmware/sqlite-inputs.sha256', 'mods/tools']
+    elif path == 'localsend':
+        scope = [path, 'signing', *CARD_INPUTS]
     else:
         scope = [path, 'common', 'gradle', 'signing', 'build.gradle', 'settings.gradle', 'gradle.properties',
                  'gradlew', 'gradlew.bat']
     non_build_inputs = [':(glob,exclude)**/*.md', ':(glob,exclude)**/mockups/**',
                         ':(exclude)gradle/retired-apps.txt', f':(exclude){path}/wave/package.json',
                         f':(exclude){path}/wave/icon.png']
-    if subprocess.run(['git', 'diff', '--quiet', tag + '^{commit}', 'HEAD', '--', *scope, *non_build_inputs]).returncode:
+    if path == 'mods/messages':
+        scope += CARD_INPUTS
+    return scope + non_build_inputs
+
+
+def inputs_changed(path, base):
+    diff = subprocess.run(['git', 'diff', '--quiet', base, 'HEAD', '--', *build_scope(path)])
+    if diff.returncode not in (0, 1):
+        diff.check_returncode()
+    return diff.returncode == 1
+
+
+def release_state(path, tag, version):
+    matching = [v for v, _ in tags_for(path)]
+    if matching and version_key(version) < version_key(matching[-1]):
+        raise ValueError(f'{path}: {version} is older than an existing release')
+    if version not in matching:
+        return 'new'
+    if inputs_changed(path, tag + '^{commit}'):
         raise ValueError(f'{path}: changes to {tag} require a versionName and versionCode bump; assets are immutable')
     return 'existing'
 
