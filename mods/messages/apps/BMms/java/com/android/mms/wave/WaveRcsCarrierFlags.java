@@ -38,9 +38,21 @@ final class WaveRcsCarrierFlags {
     int rows;
     String error = "";
 
-    /** True once Google has delivered the carrier's settings (the ACS server is known). */
-    boolean isReady() {
-        return !TextUtils.isEmpty(acsUrl);
+    // The active version is the one recorded for the package's default user in
+    // ApplicationStates. A real applied GMS 23 snapshot can have only committed=0
+    // flag rows. Select that version first, rather than merging rows across versions.
+    private static final String ACTIVE_FLAGS_SQL =
+            "SELECT f.name, f.intVal, f.boolVal, f.stringVal FROM Flags f"
+            + " JOIN Packages p ON p.packageName = f.packageName"
+            + " JOIN ApplicationStates a ON a.packageName = f.packageName AND a.user = f.user"
+            + " WHERE f.packageName = ? AND f.user = '' AND p.isSynced = 1"
+            + " AND f.version = a.version AND f.version = p.version"
+            + " ORDER BY f.committed ASC, f.partitionId ASC";
+
+    /** True when a synced ACS URL is available and not explicitly for a different SIM. */
+    boolean isReadyFor(String simOperator) {
+        return !TextUtils.isEmpty(acsUrl) && (TextUtils.isEmpty(mccMnc)
+                || TextUtils.isEmpty(simOperator) || mccMnc.equals(simOperator));
     }
 
     /** True when the carrier verifies the number itself by SMS instead of through Google. */
@@ -91,10 +103,7 @@ final class WaveRcsCarrierFlags {
                 suRun("rm -rf " + STAGE);
             }
             sdb = SQLiteDatabase.openDatabase(db.getPath(), null, SQLiteDatabase.OPEN_READWRITE);
-            // Later rows win: committed values over staged ones, newer config versions over older.
-            c = sdb.rawQuery("SELECT name, intVal, boolVal, stringVal FROM Flags"
-                    + " WHERE packageName = ? AND (user = '' OR user IS NULL)"
-                    + " ORDER BY committed ASC, version ASC", new String[]{CONFIG_PACKAGE});
+            c = sdb.rawQuery(ACTIVE_FLAGS_SQL, new String[]{CONFIG_PACKAGE});
             while (c.moveToNext()) {
                 out.rows++;
                 String name = c.getString(0);

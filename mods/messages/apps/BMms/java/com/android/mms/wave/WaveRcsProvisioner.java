@@ -127,8 +127,8 @@ public final class WaveRcsProvisioner {
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
     private volatile WaveRcsOtpSmsWatcher otpWatcher;
-    /** Device-local logcat time (MM-dd HH:mm:ss.SSS) when this run first started Google Messages. */
-    private volatile String bugleStartedAt = "01-01 00:00:00.000";
+    /** Logcat epoch timestamp when this run first started Google Messages. */
+    private volatile String bugleStartedAt = "0.000";
     private String lastEmitStep = "";
 
     public WaveRcsProvisioner(Context ctx, WaveMmHost host) {
@@ -323,10 +323,11 @@ public final class WaveRcsProvisioner {
             // triggered; until then GMS never fetches the carrier's settings.
             setDefaultSmsApp(PKG_BUGLE, ACT_BUGLE);
             writeBugleConsentPrefs(tm);
-            WaveRcsCarrierFlags flags = waitForCarrierFlags(cb);
-            String carrierAcsUrl = flags.isReady()
+            String simOperator = tm.getSimOperator();
+            WaveRcsCarrierFlags flags = waitForCarrierFlags(cb, simOperator);
+            String carrierAcsUrl = flags.isReadyFor(simOperator)
                     ? flags.acsUrl : WaveRcsAcsClient.resolveDefaultAcsUrl(ctx);
-            if (!flags.isReady()) {
+            if (!flags.isReadyFor(simOperator)) {
                 record("Using the default RCS server for this SIM instead: " + carrierAcsUrl);
             }
 
@@ -644,20 +645,20 @@ public final class WaveRcsProvisioner {
      * Starts Google Messages (which registers {@code com.google.android.ims.library} with
      * Phenotype) and waits up to 90s for GMS to hold the carrier's RCS settings.
      */
-    private WaveRcsCarrierFlags waitForCarrierFlags(ProgressListener cb) throws Exception {
+    private WaveRcsCarrierFlags waitForCarrierFlags(ProgressListener cb, String simOperator) throws Exception {
         WaveRcsCarrierFlags flags = new WaveRcsCarrierFlags();
-        bugleStartedAt = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
-                .format(new java.util.Date(System.currentTimeMillis() - 2000L));
+        // Android logcat accepts epoch seconds with a fractional part, independent of timezone.
+        bugleStartedAt = (System.currentTimeMillis() / 1000L - 2L) + ".000";
         for (int i = 0; i < 30; i++) {
             checkCancelled();
             if (i % 10 == 0 && !bugleReachedCarrierSetup()) {
-                suExec("rm -f /data/data/" + PKG_BUGLE + "/no_backup/androidx.work.workdb* "
-                        + "/data/data/" + PKG_BUGLE + "/shared_prefs/provisioning_engine_state_cache_*.pref.xml");
+                // While Bugle is alive, deleting its WorkManager database risks losing a worker
+                // that has already started but has not yet published availability.
                 triggerBugleBroadcasts();
             }
             sleepQuiet(3000L);
             flags = WaveRcsCarrierFlags.read(ctx);
-            if (flags.isReady()) {
+            if (flags.isReadyFor(simOperator)) {
                 Log.i(TAG, "carrier flags ready at " + ((i + 1) * 3) + "s: " + flags.describe());
                 record("Carrier RCS settings from Google arrived after " + ((i + 1) * 3) + "s: "
                         + flags.describe() + ".");
@@ -672,7 +673,8 @@ public final class WaveRcsProvisioner {
             }
         }
         record("Carrier RCS settings did not arrive within 90s (" + flags.describe() + ").");
-        return flags;
+        // Never apply a different SIM's OTP parser or verification route to the fallback ACS.
+        return new WaveRcsCarrierFlags();
     }
 
     /** True once Google Messages has seen the carrier settings and scheduled provisioning. */
