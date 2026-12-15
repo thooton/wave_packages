@@ -43,7 +43,9 @@ def unlocked():
 
 
 def device_time():
-    return sh('date +"%m-%d %H:%M:%S.000"').strip()
+    # ADB shell's calendar clock can be UTC while logcat parses calendar timestamps
+    # in device-local time. A fractional Unix timestamp has no timezone ambiguity.
+    return sh('date +%s').strip() + '.000'
 
 
 def launch():
