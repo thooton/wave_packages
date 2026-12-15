@@ -1,6 +1,7 @@
 package com.android.mms.ui;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.text.format.DateFormat;
 import android.text.format.DateUtils;
 import android.util.LruCache;
@@ -84,7 +85,8 @@ public final class WaveTimeFormat {
     private static String sTzId;
     private static Locale sLocale;
     private static boolean sIs24Hour;
-    private static volatile long sEnvCheckedAtMs;
+    private static volatile long sEnvCheckedAtUptime;
+    private static int sCacheGeneration; // guarded by LOCK
     private static volatile String sJustNow;
     private static final LruCache<Long, String> CACHE = new LruCache<>(512);
 
@@ -97,6 +99,7 @@ public final class WaveTimeFormat {
         int flags;
         int bucket;
         long key;
+        int generation;
         if (fullFormat) {
             flags = FLAGS_THIS_YEAR;
             bucket = 4;
@@ -104,14 +107,20 @@ public final class WaveTimeFormat {
             synchronized (LOCK) {
                 String cached = CACHE.get(key);
                 if (cached != null) return cached;
+                generation = sCacheGeneration;
             }
         } else {
             long age = now - when;
             if (age < MINUTE_MS) {
                 String s = sJustNow;
                 if (s == null) {
-                    s = ctx.getResources().getString(STR_JUST_NOW);
-                    sJustNow = s;
+                    synchronized (LOCK) {
+                        s = sJustNow;
+                        if (s == null) {
+                            s = ctx.getResources().getString(STR_JUST_NOW);
+                            sJustNow = s;
+                        }
+                    }
                 }
                 return s;
             }
@@ -140,12 +149,15 @@ public final class WaveTimeFormat {
                 key = ((when / MINUTE_MS) << 3) | bucket;
                 String cached = CACHE.get(key);
                 if (cached != null) return cached;
+                generation = sCacheGeneration;
             }
         }
 
         String formatted = DateUtils.formatDateTime(ctx, when, flags);
         synchronized (LOCK) {
-            CACHE.put(key, formatted);
+            // DateUtils runs outside the cache lock. A worker that started before a timezone,
+            // clock-format or date change must not refill the newly invalidated cache.
+            if (generation == sCacheGeneration) CACHE.put(key, formatted);
         }
         return formatted;
     }
@@ -161,9 +173,11 @@ public final class WaveTimeFormat {
     }
 
     private static void ensureBoundaries(Context ctx, long now) {
-        // Fast path: sEnvCheckedAtMs is written last under LOCK after all boundaries are published.
-        long checked = sEnvCheckedAtMs;
-        if (checked != 0L && (now - checked) < 5_000L && now >= sDayStartMs && now < sDayEndMs) {
+        // Monotonic TTL: changing the wall clock backwards must not freeze environment checks.
+        // Publish the check time last, after all boundaries are installed.
+        long uptime = SystemClock.uptimeMillis();
+        long checked = sEnvCheckedAtUptime;
+        if (checked != 0L && uptime - checked < 5_000L && now >= sDayStartMs && now < sDayEndMs) {
             return;
         }
         synchronized (LOCK) {
@@ -174,7 +188,7 @@ public final class WaveTimeFormat {
             boolean envChanged = !tzId.equals(sTzId) || !locale.equals(sLocale) || is24 != sIs24Hour;
             boolean dayChanged = now < sDayStartMs || now >= sDayEndMs;
             if (!envChanged && !dayChanged) {
-                sEnvCheckedAtMs = now;
+                sEnvCheckedAtUptime = uptime;
                 return;
             }
 
@@ -184,6 +198,7 @@ public final class WaveTimeFormat {
                 sIs24Hour = is24;
                 sJustNow = null;
             }
+            sCacheGeneration++;
             CACHE.evictAll();
 
             Calendar cal = Calendar.getInstance(tz, locale);
@@ -208,7 +223,7 @@ public final class WaveTimeFormat {
             sYearEndMs = cal.getTimeInMillis();
 
             // Publish last so lock-free readers only pass once day/year boundaries are complete.
-            sEnvCheckedAtMs = now;
+            sEnvCheckedAtUptime = uptime;
         }
     }
 }
