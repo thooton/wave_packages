@@ -43,6 +43,17 @@ if [ -f "\$MODPATH/system/framework/services.jar" ]; then
             ;;
     esac
 fi
+# FEAT(rcs): RCS setup hides root from the temporary Google apps with Magisk's DenyList, which
+# only takes effect with Zygisk. Turn both on here; the reboot that finishes this install
+# activates them. Install-time only, so a later manual change in Magisk is left alone.
+if [ "\${MAGISK_VER_CODE:-0}" -ge 24000 ] && command -v magisk >/dev/null 2>&1; then
+    if magisk --sqlite "REPLACE INTO settings (key,value) VALUES('zygisk',1)" >/dev/null 2>&1 &&
+       magisk --sqlite "REPLACE INTO settings (key,value) VALUES('denylist',1)" >/dev/null 2>&1; then
+        ui_print "- Enabled Zygisk and DenyList (active after reboot)"
+    else
+        ui_print "! Could not enable Zygisk; turn it on in Magisk for RCS setup"
+    fi
+fi
 set_perm_recursive "\$MODPATH/system" 0 0 0755 0644 u:object_r:system_file:s0
 set_perm "\$MODPATH/service.sh" 0 0 0755
 INSTALL

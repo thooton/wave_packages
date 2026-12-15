@@ -272,19 +272,24 @@ public final class WaveMmSettings {
         rcsStatusPref.setTitle("RCS status");
         rcsCat.addPreference(rcsStatusPref);
 
-        final Preference rcsSetupPref = new Preference(a);
-        rcsSetupPref.setKey("rcs_setup");
-        rcsSetupPref.setPersistent(false);
-        rcsSetupPref.setTitle("Set up RCS");
-        rcsSetupPref.setEnabled(cfg.isRcsActive());
-        rcsSetupPref.setSummary(rcsMode == WaveMmConfig.MODE_SERVER && !serverPaired
-                ? "Pair with bridge server first"
-                : "Initiate Google Jibe RCS registration for your current phone number");
-        rcsSetupPref.setOnPreferenceClickListener(p -> {
-            launchSubScreen(a, MSG_TYPE_RCS_WIZARD);
-            return true;
-        });
-        rcsCat.addPreference(rcsSetupPref);
+        // Once RCS is set up, renewal runs over HTTPS ("Refresh RCS now"); running setup again
+        // would re-register the line with Google and the carrier and risks throttling. It comes
+        // back after "Disconnect RCS".
+        if (!rcsConfigured) {
+            final Preference rcsSetupPref = new Preference(a);
+            rcsSetupPref.setKey("rcs_setup");
+            rcsSetupPref.setPersistent(false);
+            rcsSetupPref.setTitle("Set up RCS");
+            rcsSetupPref.setEnabled(cfg.isRcsActive());
+            rcsSetupPref.setSummary(rcsMode == WaveMmConfig.MODE_SERVER && !serverPaired
+                    ? "Pair with bridge server first"
+                    : "Initiate Google Jibe RCS registration for your current phone number");
+            rcsSetupPref.setOnPreferenceClickListener(p -> {
+                launchSubScreen(a, MSG_TYPE_RCS_WIZARD);
+                return true;
+            });
+            rcsCat.addPreference(rcsSetupPref);
+        }
 
         final Preference rcsRefreshPref;
         if (rcsConfigured) {
@@ -377,7 +382,6 @@ public final class WaveMmSettings {
         final SwitchPreference smsFallback = new SwitchPreference(a);
         smsFallback.setPersistent(false);
         smsFallback.setTitle("Send as SMS");
-        smsFallback.setSummary("Use SMS when iMessage/RCS is unavailable");
         smsFallback.setChecked(cfg.isSmsFallbackEnabled());
         msgCat.addPreference(smsFallback);
 
@@ -432,13 +436,7 @@ public final class WaveMmSettings {
                 boolean sendRcs = cfg.isRcsSendEnabled();
                 reconnectPref.setEnabled(on);
                 sendImPref.setEnabled(on);
-                sendImPref.setSummary(sendIm
-                        ? "Use iMessage when the contact has it"
-                        : "Off: no iMessage sends (incoming still arrive)");
                 sendRcsPref.setEnabled(on);
-                sendRcsPref.setSummary(sendRcs
-                        ? (sendIm ? "Use RCS when iMessage isn't available" : "Use RCS when the contact has it")
-                        : "Off: no RCS sends (incoming still arrive)");
                 smsFallback.setEnabled(on && (sendIm || sendRcs));
             }
         };

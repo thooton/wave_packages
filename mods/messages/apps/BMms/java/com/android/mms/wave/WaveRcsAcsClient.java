@@ -280,6 +280,8 @@ public final class WaveRcsAcsClient {
         if (TextUtils.isEmpty(swVer)) swVer = "8.1.0";
 
         StringBuilder q = new StringBuilder();
+        // vers=0 on purpose: it asks for the full document. With the current version the ACS may
+        // answer "unchanged" (VERS only), which carries no fresh Tachygram AuthToken.
         appendParam(q, "vers", "0");
         appendParam(q, "rcs_state", "0");
         appendParam(q, "terminal_vendor", vendor);
@@ -332,55 +334,261 @@ public final class WaveRcsAcsClient {
                 throw new IOException(err);
             }
 
-            long nowSecs = System.currentTimeMillis() / 1000L;
-            long validity = parsed.validitySecs > 0 ? parsed.validitySecs : 345600L;
-            long validUntilMs = (nowSecs + validity) * 1000L;
-
-            String newAcsToken = !TextUtils.isEmpty(parsed.token) ? parsed.token : acsToken;
-            String msisdn = !TextUtils.isEmpty(parsed.msisdn)
-                    ? normalizeE164(parsed.msisdn)
-                    : sp.getString(K_MSISDN, "");
-            if (TextUtils.isEmpty(msisdn)) {
-                throw new IOException("ACS XML missing phone number");
-            }
-            String tachyonUrl = !TextUtils.isEmpty(parsed.imUrl)
-                    ? parsed.imUrl
-                    : sp.getString(K_TACHYON_URL, DEFAULT_TACHYON_URL);
-            String ftUrl = !TextUtils.isEmpty(parsed.ftUri)
-                    ? parsed.ftUri
-                    : sp.getString(K_FT_URL, DEFAULT_FT_URL);
-            String kdsUrl = !TextUtils.isEmpty(parsed.kdsUrl)
-                    ? parsed.kdsUrl
-                    : sp.getString(K_KDS_URL, DEFAULT_KDS_URL);
-
-            sp.edit()
-                    .putBoolean(K_ENABLED, true)
-                    .putBoolean(K_CONFIGURED, true)
-                    .putString(K_ACS_URL, acsUrl)
-                    .putString(K_ACS_TOKEN, newAcsToken)
-                    .putInt(K_ACS_VERSION, parsed.version)
-                    .putString(K_MSISDN, msisdn)
-                    .putString(K_TACHYON_URL, tachyonUrl)
-                    .putString(K_FT_URL, ftUrl)
-                    .putString(K_KDS_URL, kdsUrl)
-                    .putString(K_TACHYON_AUTH_TOKEN, parsed.authToken)
-                    .putLong(K_LAST_UPDATE_SECS, nowSecs)
-                    .putLong(K_VALIDITY_SECS, validity)
-                    .putLong(K_VALID_UNTIL_MS, validUntilMs)
-                    .putLong(K_LAST_REFRESH_MS, System.currentTimeMillis())
-                    .putString(K_LAST_METHOD, "https")
-                    .putString(K_LAST_ERROR, "")
-                    .commit();
-
+            String scrubbed = saveParsedConfig(ctx, parsed, acsUrl, acsToken, "https");
             Log.i(TAG, "HTTPS ACS refresh succeeded (ver=" + parsed.version
-                    + ", validity=" + validity + "s, xmlBytes=" + body.length() + ")");
-            return buildScrubbedJsonForServer(ctx);
+                    + ", validity=" + sp.getLong(K_VALIDITY_SECS, 0L) + "s, xmlBytes=" + body.length() + ")");
+            return scrubbed;
         } catch (Exception e) {
             sp.edit().putString(K_LAST_ERROR, e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()).apply();
             throw e;
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    /** Stores an active ACS config (version > 0 with a Tachygram auth token) and returns scrubbed JSON. */
+    private static String saveParsedConfig(Context ctx, ParsedAcs parsed, String acsUrl,
+                                           String fallbackAcsToken, String method) throws IOException {
+        SharedPreferences sp = prefs(ctx);
+        long nowSecs = System.currentTimeMillis() / 1000L;
+        long validity = parsed.validitySecs > 0 ? parsed.validitySecs : 345600L;
+        long validUntilMs = (nowSecs + validity) * 1000L;
+
+        String newAcsToken = !TextUtils.isEmpty(parsed.token) ? parsed.token : safeStr(fallbackAcsToken);
+        if (TextUtils.isEmpty(newAcsToken)) {
+            throw new IOException("ACS config has no renewal token");
+        }
+        String msisdn = !TextUtils.isEmpty(parsed.msisdn)
+                ? normalizeE164(parsed.msisdn)
+                : sp.getString(K_MSISDN, "");
+        if (TextUtils.isEmpty(msisdn)) {
+            throw new IOException("ACS XML missing phone number");
+        }
+        String tachyonUrl = !TextUtils.isEmpty(parsed.imUrl)
+                ? parsed.imUrl
+                : sp.getString(K_TACHYON_URL, DEFAULT_TACHYON_URL);
+        String ftUrl = !TextUtils.isEmpty(parsed.ftUri)
+                ? parsed.ftUri
+                : sp.getString(K_FT_URL, DEFAULT_FT_URL);
+        String kdsUrl = !TextUtils.isEmpty(parsed.kdsUrl)
+                ? parsed.kdsUrl
+                : sp.getString(K_KDS_URL, DEFAULT_KDS_URL);
+
+        sp.edit()
+                .putBoolean(K_ENABLED, true)
+                .putBoolean(K_CONFIGURED, true)
+                .putString(K_ACS_URL, acsUrl)
+                .putString(K_ACS_TOKEN, newAcsToken)
+                .putInt(K_ACS_VERSION, parsed.version)
+                .putString(K_MSISDN, msisdn)
+                .putString(K_TACHYON_URL, tachyonUrl)
+                .putString(K_FT_URL, ftUrl)
+                .putString(K_KDS_URL, kdsUrl)
+                .putString(K_TACHYON_AUTH_TOKEN, parsed.authToken)
+                .putLong(K_LAST_UPDATE_SECS, nowSecs)
+                .putLong(K_VALIDITY_SECS, validity)
+                .putLong(K_VALID_UNTIL_MS, validUntilMs)
+                .putLong(K_LAST_REFRESH_MS, System.currentTimeMillis())
+                .putString(K_LAST_METHOD, method)
+                .putString(K_LAST_ERROR, "")
+                .commit();
+        return buildScrubbedJsonForServer(ctx);
+    }
+
+    /** Supplies the one-time password the carrier's ACS sends by SMS (GSMA RCC.14). */
+    public interface OtpSource {
+        /** Forget codes seen so far; call right before a request that triggers a new SMS. */
+        void reset();
+        /** Waits for the next OTP SMS and returns the code, or null on timeout. */
+        String awaitOtp(long timeoutMs) throws InterruptedException;
+    }
+
+    /** Receives human-readable progress lines for the setup log (never secrets). */
+    public interface Trace {
+        void note(String message);
+    }
+
+    /** Per attempt. Real carrier codes arrive within seconds; two attempts bound setup to 2.5 min. */
+    private static final long OTP_WAIT_MS = 75_000L;
+    /** Matches the client the bootstrap package identifies as (Bugle 20230529). */
+    private static final String BOOTSTRAP_CLIENT_VERSION = "20230529-03.03";
+
+    private static final class HttpResult {
+        int code;
+        String body = "";
+    }
+
+    /**
+     * First-time provisioning straight against the carrier's ACS, as GSMA RCC.14 specifies for
+     * clients the network cannot identify by itself: an HTTPS request with the SIM identity
+     * returns an empty 200 (or 511) and a session cookie, the ACS texts a one-time password,
+     * and repeating the request with {@code OTP=<code>} and the cookie returns the full config.
+     *
+     * This is how carriers that do not use Google's phone-number verification (Phenotype
+     * {@code RcsProvisioning__enable_upi=false}, e.g. T-Mobile US) provision RCS; Google
+     * Messages 2023 mistakes the empty 200 for a disabled config and never sends the code.
+     *
+     * @return scrubbed transport JSON for mm-server / the local core
+     */
+    public static String bootstrapViaOtp(Context ctx, String acsUrlRaw, OtpSource otp, Trace trace)
+            throws Exception {
+        SharedPreferences sp = prefs(ctx);
+        String acsUrl = normalizeAcsUrl(acsUrlRaw);
+        TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+        String imsi = "";
+        String imei = "";
+        String line1 = "";
+        if (tm != null) {
+            try { imsi = safeStr(tm.getSubscriberId()); } catch (Throwable ignored) {}
+            try {
+                if (Build.VERSION.SDK_INT >= 26) imei = safeStr(tm.getImei());
+            } catch (Throwable ignored) {}
+            if (TextUtils.isEmpty(imei)) {
+                try { imei = safeStr(tm.getDeviceId()); } catch (Throwable ignored) {}
+            }
+            try { line1 = safeStr(tm.getLine1Number()); } catch (Throwable ignored) {}
+        }
+        imei = padImeiIfNeeded(imei);
+        if (TextUtils.isEmpty(imsi)) {
+            throw new IOException("SIM subscriber ID (IMSI) is unavailable");
+        }
+        String msisdn = TextUtils.isEmpty(line1) ? "" : normalizeE164(line1);
+
+        String vendor = makeVendorCode();
+        String model = safeStr(Build.MODEL);
+        if (TextUtils.isEmpty(model)) model = "XP3800";
+        String swVer = safeStr(Build.VERSION.RELEASE);
+        if (TextUtils.isEmpty(swVer)) swVer = "8.1.0";
+        String ua = "IM-client/OMA1.0 " + vendor + "/" + model + "-" + swVer
+                + " Goog/" + BOOTSTRAP_CLIENT_VERSION;
+
+        java.util.LinkedHashMap<String, String> cookies = new java.util.LinkedHashMap<String, String>();
+        String lastProblem = "the carrier's RCS server did not send a verification code";
+        // Attempt 1 identifies the line by SIM only (what Google Messages sends); attempt 2 adds
+        // the phone number, which some ACS deployments need before they text a code.
+        for (int attempt = 0; attempt < 2; attempt++) {
+            boolean withMsisdn = attempt == 1;
+            if (withMsisdn && TextUtils.isEmpty(msisdn)) break;
+            StringBuilder q = new StringBuilder();
+            appendParam(q, "vers", "0");
+            appendParam(q, "rcs_state", "0");
+            appendParam(q, "IMSI", imsi);
+            if (!TextUtils.isEmpty(imei)) appendParam(q, "IMEI", imei);
+            if (withMsisdn) appendParam(q, "msisdn", msisdn);
+            appendParam(q, "terminal_model", model);
+            appendParam(q, "terminal_vendor", vendor);
+            appendParam(q, "terminal_sw_version", swVer);
+            appendParam(q, "client_vendor", "Goog");
+            appendParam(q, "client_version", BOOTSTRAP_CLIENT_VERSION);
+            appendParam(q, "rcs_profile", "UP_T");
+            appendParam(q, "rcs_version", "5.1B");
+            appendParam(q, "token", "");
+            // 0 = plain text SMS. A port-addressed (binary) SMS is not delivered reliably on the
+            // XP3800, and the plain message is also visible to the user.
+            appendParam(q, "SMS_port", "0");
+
+            otp.reset();
+            cookies.clear(); // each attempt is its own RCC.14 session
+            HttpResult first = httpGet(acsUrl + (acsUrl.contains("?") ? "&" : "?") + q, ua, cookies);
+            trace.note("Carrier RCS server (" + hostOf(acsUrl) + ") answered the "
+                    + (withMsisdn ? "phone-number" : "SIM") + " request with HTTP " + first.code
+                    + (first.body.trim().isEmpty() ? " and no config" : " and " + first.body.length() + " bytes")
+                    + (cookies.isEmpty() ? "" : " (session cookie set)") + ".");
+
+            if (first.code == 200 && !first.body.trim().isEmpty()) {
+                ParsedAcs p = parseProvisioningXml(first.body.trim());
+                if (p.version > 0 && !TextUtils.isEmpty(p.authToken)) {
+                    // Network-authenticated carrier: the config came back without a code.
+                    trace.note("Carrier issued an active RCS config without SMS verification (version "
+                            + p.version + ").");
+                    return saveParsedConfig(ctx, p, acsUrl, "", "acs");
+                }
+                lastProblem = "the carrier's RCS server returned a disabled config (version " + p.version + ")";
+                trace.note("Config was disabled (version " + p.version + ")"
+                        + (!withMsisdn && !TextUtils.isEmpty(msisdn) ? "; retrying with the phone number." : "."));
+                continue;
+            }
+            if (first.code != 200 && first.code != 511) {
+                lastProblem = "the carrier's RCS server returned HTTP " + first.code;
+                continue;
+            }
+
+            trace.note("Waiting for the carrier's verification SMS...");
+            String code = otp.awaitOtp(OTP_WAIT_MS);
+            if (TextUtils.isEmpty(code)) {
+                lastProblem = "no verification SMS arrived within " + (OTP_WAIT_MS / 1000L) + "s";
+                trace.note("No verification SMS arrived within " + (OTP_WAIT_MS / 1000L) + "s.");
+                continue;
+            }
+            trace.note("Received the carrier verification SMS (" + code.length() + "-digit code); confirming it.");
+            StringBuilder vq = new StringBuilder();
+            appendParam(vq, "OTP", code);
+            HttpResult verify = httpGet(acsUrl + (acsUrl.contains("?") ? "&" : "?") + vq, ua, cookies);
+            trace.note("Code confirmation answered HTTP " + verify.code + " with "
+                    + verify.body.trim().length() + " bytes.");
+            if (verify.code == 200 && !verify.body.trim().isEmpty()) {
+                ParsedAcs p = parseProvisioningXml(verify.body.trim());
+                if (p.version > 0 && !TextUtils.isEmpty(p.authToken)) {
+                    trace.note("Carrier issued an active RCS config (version " + p.version
+                            + ", valid " + (p.validitySecs / 86400L) + " days).");
+                    return saveParsedConfig(ctx, p, acsUrl, "", "otp");
+                }
+                lastProblem = "the carrier's RCS server rejected the code (config version " + p.version + ")";
+            } else {
+                lastProblem = "the carrier's RCS server rejected the code (HTTP " + verify.code + ")";
+            }
+            break;
+        }
+        sp.edit().putString(K_LAST_ERROR, lastProblem).apply();
+        throw new IOException("Carrier SMS verification failed: " + lastProblem + ".");
+    }
+
+    private static HttpResult httpGet(String fullUrl, String ua, java.util.Map<String, String> cookies)
+            throws IOException {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(HTTP_TIMEOUT_MS);
+            conn.setReadTimeout(HTTP_TIMEOUT_MS);
+            conn.setInstanceFollowRedirects(true);
+            conn.setUseCaches(false);
+            conn.setRequestProperty("User-Agent", ua);
+            conn.setRequestProperty("Accept-Language", "en-US");
+            if (!cookies.isEmpty()) {
+                StringBuilder c = new StringBuilder();
+                for (java.util.Map.Entry<String, String> e : cookies.entrySet()) {
+                    if (c.length() > 0) c.append("; ");
+                    c.append(e.getKey()).append('=').append(e.getValue());
+                }
+                conn.setRequestProperty("Cookie", c.toString());
+            }
+            HttpResult r = new HttpResult();
+            r.code = conn.getResponseCode();
+            java.util.Map<String, List<String>> headers = conn.getHeaderFields();
+            if (headers != null) {
+                for (java.util.Map.Entry<String, List<String>> h : headers.entrySet()) {
+                    if (h.getKey() == null || !"set-cookie".equalsIgnoreCase(h.getKey())) continue;
+                    for (String sc : h.getValue()) {
+                        String pair = sc.split(";", 2)[0];
+                        int eq = pair.indexOf('=');
+                        if (eq > 0) cookies.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
+                    }
+                }
+            }
+            InputStream in = null;
+            try {
+                in = (r.code >= 200 && r.code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            } catch (IOException ignored) {}
+            r.body = in != null ? readAllUtf8(in) : "";
+            return r;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String hostOf(String url) {
+        try { return new URL(url).getHost(); } catch (Throwable t) { return url; }
     }
 
     /**
@@ -429,7 +637,7 @@ public final class WaveRcsAcsClient {
                 }
                 if (op.startsWith("310260") || op.startsWith("310240") || op.startsWith("310160")
                         || op.startsWith("310490") || op.startsWith("310800")) {
-                    return "https://rcs-acs-tmobile-us.jibe.google.com/";
+                    return "https://rcs-acs-tmo-us.jibe.google.com/";
                 }
                 if (op.startsWith("311480") || op.startsWith("310012")) {
                     return "https://rcs-acs-vzw-us.jibe.google.com/";
@@ -529,7 +737,14 @@ public final class WaveRcsAcsClient {
     private static String normalizeAcsUrl(String url) {
         if (TextUtils.isEmpty(url)) return DEFAULT_JIBE_ACS_URL;
         String u = url.trim();
-        if (!u.startsWith("http://") && !u.startsWith("https://")) {
+        // Phenotype publishes some ACS URLs as http:// (meant for network header enrichment,
+        // which answers 511 off-path); Google Messages upgrades them to HTTPS, and so do we.
+        if (u.regionMatches(true, 0, "http://127.0.0.1", 0, 16)
+                || u.regionMatches(true, 0, "http://localhost", 0, 16)) {
+            // Loopback is only ever a local test server (adb reverse); keep plain HTTP.
+        } else if (u.regionMatches(true, 0, "http://", 0, 7)) {
+            u = "https://" + u.substring(7);
+        } else if (!u.regionMatches(true, 0, "https://", 0, 8)) {
             u = "https://" + u;
         }
         if (!u.endsWith("/") && !u.contains("?")) {

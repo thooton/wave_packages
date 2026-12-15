@@ -322,7 +322,11 @@ public final class WaveMmConfig {
     }
 
     public void setIMessageSendEnabled(boolean on) {
-        sp.edit().putBoolean(K_SEND, on).apply();
+        SharedPreferences.Editor e = sp.edit();
+        // An unset "Send with RCS" follows the legacy shared switch (K_SEND). Pin it to its
+        // current value first, or turning iMessage off would silently turn RCS off too.
+        if (!sp.contains(K_SEND_RCS)) e.putBoolean(K_SEND_RCS, isRcsSendEnabled());
+        e.putBoolean(K_SEND, on).apply();
     }
 
     /**

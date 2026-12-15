@@ -20,6 +20,22 @@ DIR="${0%/*}"
   setprop persist.gmscompat.allow_icc_auth 0 >/dev/null 2>&1
   setprop persist.gmscompat.sms_window_ms 0 >/dev/null 2>&1
   setprop persist.gmscompat.rcs_setup_active 0 >/dev/null 2>&1
+  # The default SMS app setting can come back from a reboot unset (it is stored attributed to
+  # whichever caller wrote it, and the module install/update and RCS setup rewrite it), and the
+  # stock launcher that used to re-assert it is replaced. Messages then shows "not your default
+  # SMS app". Restore Messages when the setting is empty or names an app that is not installed
+  # (e.g. Google Messages left over from an interrupted RCS setup); a deliberately chosen,
+  # installed SMS app is left alone.
+  SMS_APP=$(settings get secure sms_default_application 2>/dev/null)
+  case "$SMS_APP" in
+    ""|null) SMS_FIX=1 ;;
+    *) pm path "$SMS_APP" >/dev/null 2>&1 && SMS_FIX=0 || SMS_FIX=1 ;;
+  esac
+  if [ "$SMS_FIX" = 1 ]; then
+    settings put secure sms_default_application com.android.mms >/dev/null 2>&1
+    cmd appops set com.android.mms WRITE_SMS allow >/dev/null 2>&1
+    log -p i -t MessagesImproved "restored default SMS app (was '${SMS_APP}')"
+  fi
   MMS_UID=$(stat -c %u /data/data/com.android.mms 2>/dev/null)
   if [ -n "$MMS_UID" ] && command -v magisk >/dev/null 2>&1; then
     magisk --sqlite "REPLACE INTO policies (uid, package_name, policy, until, logging, notification) VALUES ($MMS_UID, 'com.android.mms', 2, 0, 1, 0);" >/dev/null 2>&1 || true

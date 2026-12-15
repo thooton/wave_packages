@@ -36,6 +36,39 @@ If the carrier/Google bootstrap returns a version 0 config that still carries a 
 token, the setup accepts it and renews a valid configuration over HTTPS before restoring
 Messages. When Bugle stores an active config, its `shared_prefs` directory is created with the
 Bugle app's owner, mode and SELinux label so Phenotype is not blocked by unreadable prefs.
+
+Setup reads the carrier's RCS settings (`com.google.android.ims.library` Phenotype flags:
+ACS server, RCS enabled, `RcsProvisioning__enable_upi`, OTP pattern/length) straight from the
+temporary GMS `phenotype.db` and waits up to 90s for them before Bugle evaluates availability, so
+Bugle never caches `DISABLED_VIA_GSERVICES` from a start that raced the flag download. Carriers
+where Google verifies the number (UPI on, e.g. AT&T) keep the Bugle path. Carriers that verify
+with their own SMS code (UPI off, e.g. T-Mobile US) are provisioned per GSMA RCC.14 by the module
+itself: an HTTPS SIM request to the carrier's ACS (an `http://` flag URL is upgraded to HTTPS),
+which answers with an empty 200 or 511 and a session cookie and texts a code; the module catches
+the plain-text SMS (`SMS_port=0`; port-addressed SMS is not delivered on the XP3800), confirms it
+with `OTP=` and the cookie, and stores the returned config. Bugle 20230529 mistakes that empty
+200 for a disabled version 0 config and never sends the code, which is why T-Mobile setup failed
+before. The same flow is the fallback when the Bugle path produces no config. Google Messages is
+stopped and kept from receiving texts while the code is pending, and the verification texts the
+run received are deleted afterwards.
+
+Installing the module turns on Magisk's Zygisk and DenyList (Magisk 24+; effective after the
+install reboot, never re-applied at boot), because the DenyList entries setup adds for the
+temporary Google apps only hide root with Zygisk on; Google's number verification can fail when
+it sees root. The setup log records the Zygisk/DenyList state at the start of each run.
+
+Google's phone-number verification answers "no challenge" (state 1, with a retry-after) when it
+will not verify a line right now, typically after several attempts in a short time. Setup detects
+that in seconds and reports it instead of waiting out Google Messages' 5-minute timeout, and it
+lets Google Messages start provisioning once (when the carrier settings arrive) instead of
+restarting it, so a single run asks Google to verify the number only once.
+
+Carrier behaviour is tested end to end on a phone with `tools/testing/rcs_mock_e2e.sh <serial>`:
+a mock ACS (`rcs_mock_acs.py`, reached through `adb reverse`) plays T-Mobile-style empty 200,
+511, custom-format codes, phone-number-required, network-authenticated, disabled, wrong-code,
+missing-text and failed-renewal servers, and texts codes into the inbox. The root-only property
+`persist.wave.rcs_mock_acs` switches the real wizard to this test mode (no Google apps, no bridge
+server, config cleared afterwards). `rcs_otp_test.py` covers code extraction on the host.
 Every setup screen keeps the display bright and awake until it closes. The
 settings and notification summary show the bridge's current keepalive for
 services using it, and the adaptive APNs interval for Direct iMessage when

@@ -126,6 +126,9 @@ public final class WaveRcsProvisioner {
     private final WaveSetupLog fallbackLog = new WaveSetupLog();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
+    private volatile WaveRcsOtpSmsWatcher otpWatcher;
+    /** Device-local logcat time (MM-dd HH:mm:ss.SSS) when this run first started Google Messages. */
+    private volatile String bugleStartedAt = "01-01 00:00:00.000";
     private String lastEmitStep = "";
 
     public WaveRcsProvisioner(Context ctx, WaveMmHost host) {
@@ -204,12 +207,22 @@ public final class WaveRcsProvisioner {
                         "Root access (su) is required for temporary setup.");
             }
 
+            recordRootHidingState();
+
             TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
             if (tm == null || tm.getSimState() != TelephonyManager.SIM_STATE_READY) {
                 record("SIM check failed: " + (tm == null ? "no TelephonyManager"
                         : "state=" + tm.getSimState() + " (ready is " + TelephonyManager.SIM_STATE_READY + ")"));
                 return new Result(false, "", false, true, false,
                         "No active SIM card detected.");
+            }
+
+            // Test hook (root-only property): run the carrier SMS-code flow and HTTPS renewal
+            // against a mock ACS instead of the carrier, without installing Google apps or
+            // touching the bridge server. Used to exercise carrier behaviours end to end.
+            String mockAcs = suOut("getprop persist.wave.rcs_mock_acs").trim();
+            if (!TextUtils.isEmpty(mockAcs)) {
+                return runMockCarrier(cb, mockAcs);
             }
 
             String gsfApk = findVerifiedApk("gsf.apk", SHA256_GSF);
@@ -295,41 +308,84 @@ public final class WaveRcsProvisioner {
             configureDenyList();
             grantMinimalBuglePerms();
 
-            emit(cb, 3, "Registering RCS",
-                    "Verifying phone number with carrier & Google...");
-            checkCancelled();
-
+            // Google Messages registers the carrier config package with Phenotype when it starts,
+            // and GMS then fetches the carrier's settings. Wait for them before letting Google
+            // Messages evaluate RCS availability: if it starts first it caches
+            // DISABLED_VIA_GSERVICES and never schedules provisioning.
+            emit(cb, 3, "Registering RCS", "Getting this carrier's RCS settings from Google...");
+            // Google Messages registers the carrier config package (com.google.android.ims.library)
+            // only once it is the default SMS app with RCS consent and its RCS engine is
+            // triggered; until then GMS never fetches the carrier's settings.
             setDefaultSmsApp(PKG_BUGLE, ACT_BUGLE);
             writeBugleConsentPrefs(tm);
-            // Phase 2 (post-Check-In): grant ONLY standard runtime phone/SMS perms to GMS
-            // needed by Constellation phone-number verification (zero privileged/signature perms,
-            // zero contacts/location/camera/mic/storage).
-            grantTemporaryConstellationPerms();
-            // Open narrow temporary SIM-auth gate strictly for TS.43 EAP-AKA and record the
-            // verification SMS window start so TelephonyProvider blocks all prior user SMS/MMS.
-            suExec("setprop persist.gmscompat.sms_window_ms " + System.currentTimeMillis()
-                    + "; setprop persist.gmscompat.allow_icc_auth 1");
+            WaveRcsCarrierFlags flags = waitForCarrierFlags(cb);
+            String carrierAcsUrl = flags.isReady()
+                    ? flags.acsUrl : WaveRcsAcsClient.resolveDefaultAcsUrl(ctx);
+            if (!flags.isReady()) {
+                record("Using the default RCS server for this SIM instead: " + carrierAcsUrl);
+            }
 
-            ExtractedConfig extracted = runHeadlessProvisioningAndPoll(cb);
-            suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
-                    + "setprop persist.gmscompat.rcs_setup_active 0");
+            String scrubbed = null;
+            boolean haveConfig = false;
+            String googlePathError = null;
+            if (!flags.usesCarrierOtp()) {
+                emit(cb, 3, "Registering RCS",
+                        "Verifying phone number with carrier & Google...");
+                checkCancelled();
 
-            if (extracted == null || TextUtils.isEmpty(extracted.configJson)) {
-                if (extracted != null && !TextUtils.isEmpty(extracted.error)) {
-                    failReason = extracted.error;
-                    record("RCS registration returned an error: " + extracted.error);
+                // Phase 2 (post-Check-In): grant ONLY standard runtime phone/SMS perms to GMS
+                // needed by Constellation phone-number verification (zero privileged/signature
+                // perms, zero contacts/location/camera/mic/storage).
+                grantTemporaryConstellationPerms();
+                // Open narrow temporary SIM-auth gate strictly for TS.43 EAP-AKA and record the
+                // verification SMS window start so TelephonyProvider blocks all prior user SMS/MMS.
+                suExec("setprop persist.gmscompat.sms_window_ms " + System.currentTimeMillis()
+                        + "; setprop persist.gmscompat.allow_icc_auth 1");
+
+                ExtractedConfig extracted = runHeadlessProvisioningAndPoll(cb);
+                suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0");
+
+                if (extracted != null && !TextUtils.isEmpty(extracted.configJson)) {
+                    scrubbed = WaveRcsAcsClient.saveFromBootstrapJson(
+                            ctx, extracted.configJson, extracted.acsUrl);
+                    haveConfig = true;
                 } else {
-                    failReason = "RCS registration did not return an active token. Ensure cellular signal is active and try again.";
-                    record("RCS registration did not return an active token within 90 seconds.");
+                    String why = extracted != null && !TextUtils.isEmpty(extracted.error)
+                            ? extracted.error
+                            : "Google Messages did not return an active token within 90 seconds.";
+                    googlePathError = why;
+                    record("Google phone-number verification did not produce a config: " + why
+                            + " Trying the carrier's SMS verification instead.");
                 }
             } else {
+                record("This carrier verifies phone numbers with its own SMS code (GSMA RCC.14), "
+                        + "so setup talks to the carrier's RCS server directly.");
+            }
+
+            if (!haveConfig) {
+                emit(cb, 3, "Registering RCS", "Verifying your number with the carrier by text message...");
+                checkCancelled();
+                try {
+                    scrubbed = runCarrierOtpBootstrap(carrierAcsUrl, flags);
+                } catch (java.io.IOException e) {
+                    // For a carrier that verifies through Google, the fallback failing is
+                    // expected; the Google path's failure is the one worth reporting.
+                    if (googlePathError != null) {
+                        throw new IllegalStateException("RCS registration with Google failed: "
+                                + googlePathError + " (carrier SMS verification is not available"
+                                + " for this carrier either.)", e);
+                    }
+                    throw e;
+                }
+                haveConfig = true;
+            }
+
+            {
                 // --- Step 4: Save credentials & verify HTTPS re-provisioning ---
                 emit(cb, 4, "Verifying HTTPS renewal",
                         "Saving token locally and fetching Tachygram token over HTTPS...");
                 checkCancelled();
 
-                String scrubbed = WaveRcsAcsClient.saveFromBootstrapJson(
-                        ctx, extracted.configJson, extracted.acsUrl);
                 msisdn = WaveRcsAcsClient.getMsisdn(ctx);
 
                 try {
@@ -404,6 +460,7 @@ public final class WaveRcsProvisioner {
             googleRemoved = !hasAnyGooglePackagesInstalled();
             record("Cleanup finished; temporary Google packages "
                     + (googleRemoved ? "removed." : "may still be installed."));
+            removeVerificationTexts();
         }
 
         return new Result(false, msisdn, httpsVerified, googleRemoved, serverConnected,
@@ -501,20 +558,24 @@ public final class WaveRcsProvisioner {
     }
 
     private ExtractedConfig runHeadlessProvisioningAndPoll(ProgressListener cb) throws Exception {
-        // Clear logcat marker so we can detect Constellation rate limits cleanly.
-        try { suExec("logcat -c 2>/dev/null || true"); } catch (Throwable ignored) {}
+        String since = bugleStartedAt;
+        // Google Messages normally starts provisioning by itself when the carrier settings land
+        // (CSLIB_PHENOTYPE_UPDATE, availability 10). Restarting it then would make it ask
+        // Google to verify the number a second time, which counts toward Google's per-line
+        // limit, so restart it only if it is still holding the stale "disabled" verdict.
+        boolean bugleStarted = !TextUtils.isEmpty(suOut("logcat -d -T '" + since + "' -s BugleRcsProvisioning:I 2>/dev/null"
+                + " | grep -m1 'newAvailability: 10' || true").trim());
+        if (!bugleStarted) {
+            // Clear any stale WorkManager backoff and provisioning state from an earlier attempt
+            // before triggering, so a retry is never held behind a 15-minute backoff.
+            suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
+                    + "rm -f /data/data/" + PKG_BUGLE + "/no_backup/androidx.work.workdb* "
+                    + "/data/data/" + PKG_BUGLE + "/shared_prefs/provisioning_engine_state_cache_*.pref.xml");
+            triggerBugleBroadcasts();
+        } else {
+            record("Google Messages already started provisioning with the carrier settings.");
+        }
 
-        // Clear any stale WorkManager backoff and provisioning state from an earlier attempt
-        // before triggering, so a retry is never held behind a 15-minute backoff.
-        suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
-                + "rm -f /data/data/" + PKG_BUGLE + "/no_backup/androidx.work.workdb* "
-                + "/data/data/" + PKG_BUGLE + "/shared_prefs/provisioning_engine_state_cache_*.pref.xml");
-        // Trigger both modern (SetupWizard/ACTION_RCS_PROVISIONING) and 2023 (DefaultSms +
-        // RcsProvisioningBroadcastReceiver) headless receivers so whichever bootstrap Bugle APK
-        // is staged initiates provisioning.
-        triggerBugleBroadcasts();
-
-        boolean waitedPhenotype = false;
         for (int i = 0; i < 45; i++) {
             checkCancelled();
             sleepQuiet(2000L);
@@ -522,44 +583,174 @@ public final class WaveRcsProvisioner {
             ExtractedConfig cfg = tryReadActiveConfigFromBugle();
             if (cfg != null) {
                 Log.i(TAG, "extracted active RCS config from Bugle at " + ((i + 1) * 2) + "s");
+                record("Google Messages produced an RCS config after " + ((i + 1) * 2) + "s.");
                 return cfg;
             }
 
-            // Once Heterodyne finishes populating PhenotypePrefs.xml (>10KB), re-trigger cleanly
-            // after clearing WorkManager backoff so provisioning starts immediately.
-            if (!waitedPhenotype && i >= 6 && i <= 18) {
-                String sz = suOut("stat -c %s /data/data/" + PKG_BUGLE + "/shared_prefs/PhenotypePrefs.xml 2>/dev/null || echo 0").trim();
-                long bytes = 0L;
-                try { bytes = Long.parseLong(sz); } catch (Throwable ignored) {}
-                if (bytes > 10000L) {
-                    waitedPhenotype = true;
-                    suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
-                            + "rm -f /data/data/" + PKG_BUGLE + "/no_backup/androidx.work.workdb* "
-                            + "/data/data/" + PKG_BUGLE + "/shared_prefs/provisioning_engine_state_cache_*.pref.xml");
-                    triggerBugleBroadcasts();
-                }
+            if (i % 3 == 2) {
+                ExtractedConfig refused = checkVerificationRefused(since);
+                if (refused != null) return refused;
             }
-
-            if (i == 6 || i == 14 || i == 26) {
-                String rateLimit = suOut("logcat -d | grep -i 'resource_exhausted' | tail -n 1 || true").trim();
-                if (!TextUtils.isEmpty(rateLimit)) {
-                    Log.w(TAG, "Constellation verification rate-limited: " + rateLimit);
-                    record("Constellation verification rate-limited: " + rateLimit);
-                    return new ExtractedConfig(null, null,
-                            "Google temporarily rate-limited phone verification on this number. Please wait and try again later.");
-                }
+            if (i == 14 || i == 29) {
                 emit(cb, 3, "Registering RCS",
                         "Waiting for carrier & Google attestation (" + ((i + 1) * 2) + "s)...");
-                triggerBugleBroadcasts();
             }
         }
-        String rateLimit = suOut("logcat -d | grep -i 'resource_exhausted' | tail -n 1 || true").trim();
-        if (!TextUtils.isEmpty(rateLimit)) {
-            record("Constellation verification rate-limited: " + rateLimit);
-            return new ExtractedConfig(null, null,
-                    "Google temporarily rate-limited phone verification on this number. Please wait and try again later.");
+        ExtractedConfig refused = checkVerificationRefused(since);
+        return refused;
+    }
+
+    /**
+     * Google's phone-number verification answers without a challenge when it will not verify
+     * the line right now (state 1, with a retry-after; typically after repeated attempts), or
+     * RESOURCE_EXHAUSTED when rate-limited. Either way Google Messages just sits in
+     * VerifyMsisdnState for minutes, so detect it and report it instead of waiting.
+     */
+    private ExtractedConfig checkVerificationRefused(String since) throws Exception {
+        String hit = suOut("logcat -d -T '" + since + "' 2>/dev/null | grep -iE "
+                + "'No challenge issued due to state: 1|resource_exhausted' | tail -n 1 || true").trim();
+        if (TextUtils.isEmpty(hit)) return null;
+        Log.w(TAG, "Google phone-number verification refused: " + hit);
+        record("Google declined to verify this phone number right now ("
+                + (hit.toLowerCase(java.util.Locale.US).contains("resource_exhausted")
+                        ? "rate-limited" : "no verification challenge issued") + ").");
+        return new ExtractedConfig(null, null,
+                "Google is temporarily not verifying this phone number, usually after several setup "
+                        + "attempts in a short time. Wait a few hours, then try again.");
+    }
+
+    /**
+     * Logs whether Magisk can hide root from the temporary Google apps. The DenyList only
+     * takes effect with Zygisk on; without it, Google's phone-number verification (used by
+     * carriers with UPI) can see root. Carrier SMS-code provisioning is unaffected.
+     */
+    private void recordRootHidingState() {
+        try {
+            String out = suOut("magisk --sqlite \"select key,value from settings where key in ('zygisk','denylist')\" 2>/dev/null || true");
+            boolean zygisk = out.contains("key=zygisk|value=1");
+            boolean denylist = out.contains("key=denylist|value=1");
+            record("Magisk: Zygisk " + (zygisk ? "on" : "off") + ", DenyList " + (denylist ? "on" : "off")
+                    + (zygisk ? "." : "; root is visible to the temporary Google apps. If Google number"
+                    + " verification fails, enable Zygisk in Magisk, reboot, and try again."));
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * Starts Google Messages (which registers {@code com.google.android.ims.library} with
+     * Phenotype) and waits up to 90s for GMS to hold the carrier's RCS settings.
+     */
+    private WaveRcsCarrierFlags waitForCarrierFlags(ProgressListener cb) throws Exception {
+        WaveRcsCarrierFlags flags = new WaveRcsCarrierFlags();
+        bugleStartedAt = new java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US)
+                .format(new java.util.Date(System.currentTimeMillis() - 2000L));
+        for (int i = 0; i < 30; i++) {
+            checkCancelled();
+            if (i % 10 == 0 && !bugleReachedCarrierSetup()) {
+                suExec("rm -f /data/data/" + PKG_BUGLE + "/no_backup/androidx.work.workdb* "
+                        + "/data/data/" + PKG_BUGLE + "/shared_prefs/provisioning_engine_state_cache_*.pref.xml");
+                triggerBugleBroadcasts();
+            }
+            sleepQuiet(3000L);
+            flags = WaveRcsCarrierFlags.read(ctx);
+            if (flags.isReady()) {
+                Log.i(TAG, "carrier flags ready at " + ((i + 1) * 3) + "s: " + flags.describe());
+                record("Carrier RCS settings from Google arrived after " + ((i + 1) * 3) + "s: "
+                        + flags.describe() + ".");
+                if (flags.rcsEnabledKnown && !flags.rcsEnabled) {
+                    record("Google lists RCS as disabled for this carrier; trying anyway.");
+                }
+                return flags;
+            }
+            if (i == 9 || i == 19) {
+                emit(cb, 3, "Registering RCS",
+                        "Waiting for carrier RCS settings from Google (" + ((i + 1) * 3) + "s)...");
+            }
         }
-        return null;
+        record("Carrier RCS settings did not arrive within 90s (" + flags.describe() + ").");
+        return flags;
+    }
+
+    /** True once Google Messages has seen the carrier settings and scheduled provisioning. */
+    private boolean bugleReachedCarrierSetup() throws Exception {
+        return !TextUtils.isEmpty(suOut("logcat -d -T '" + bugleStartedAt + "' -s BugleRcsProvisioning:I 2>/dev/null"
+                + " | grep -m1 'newAvailability: 10' || true").trim());
+    }
+
+    /** Test hook: carrier SMS-code provisioning plus renewal against a mock ACS (see runInternal). */
+    private Result runMockCarrier(ProgressListener cb, String acsUrl) {
+        record("TEST MODE: provisioning against mock carrier server " + acsUrl
+                + " (no Google apps, no bridge server).");
+        WaveRcsCarrierFlags flags = new WaveRcsCarrierFlags();
+        flags.acsUrl = acsUrl;
+        flags.upiKnown = true;
+        try {
+            flags.otpPattern = suOut("getprop persist.wave.rcs_mock_otp_pattern").trim();
+            emit(cb, 3, "Registering RCS", "Verifying your number with the carrier by text message...");
+            WaveRcsOtpSmsWatcher watcher = new WaveRcsOtpSmsWatcher(ctx, flags.otpPattern, 0);
+            otpWatcher = watcher;
+            watcher.start();
+            try {
+                WaveRcsAcsClient.bootstrapViaOtp(ctx, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
+                    @Override
+                    public void note(String message) {
+                        Log.i(TAG, message);
+                        record(message);
+                    }
+                });
+            } finally {
+                watcher.stop();
+            }
+            emit(cb, 4, "Verifying HTTPS renewal", "Renewing the config with the stored token...");
+            WaveRcsAcsClient.refreshViaHttps(ctx);
+            String msisdn = WaveRcsAcsClient.getMsisdn(ctx);
+            String done = "TEST MODE: provisioning and renewal succeeded (version "
+                    + WaveRcsAcsClient.getAcsVersion(ctx) + ").";
+            Log.i(TAG, done);
+            record(done);
+            return new Result(true, msisdn, true, true, false, "");
+        } catch (Throwable t) {
+            String why = t.getMessage() == null ? t.toString() : t.getMessage();
+            Log.w(TAG, "TEST MODE: failed: " + why);
+            record("TEST MODE: failed: " + why);
+            return new Result(false, "", false, true, false, why);
+        } finally {
+            removeVerificationTexts();
+            // The mock config must never stand in for a real one.
+            WaveRcsAcsClient.clearAll(ctx);
+        }
+    }
+
+    /** Carrier SMS one-time-password provisioning (GSMA RCC.14) straight against the ACS. */
+    private String runCarrierOtpBootstrap(String acsUrl, WaveRcsCarrierFlags flags) throws Exception {
+        // Google Messages also reacts to the carrier's code: it restarts its own provisioning
+        // and asks the server for a new session. Stop it and keep texts away from it meanwhile.
+        suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
+                + "cmd appops set " + PKG_BUGLE + " RECEIVE_SMS ignore >/dev/null 2>&1 || true");
+        setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
+        // Let any code texted for a request Google Messages made earlier arrive first, so it is
+        // not mistaken for the code of our own session (the watcher only takes later texts).
+        sleepQuiet(5000L);
+        WaveRcsOtpSmsWatcher watcher = new WaveRcsOtpSmsWatcher(ctx, flags.otpPattern, flags.otpLength);
+        otpWatcher = watcher;
+        watcher.start();
+        try {
+            return WaveRcsAcsClient.bootstrapViaOtp(ctx, acsUrl, watcher, new WaveRcsAcsClient.Trace() {
+                @Override
+                public void note(String message) {
+                    Log.i(TAG, message);
+                    record(message);
+                }
+            });
+        } finally {
+            watcher.stop();
+        }
+    }
+
+    /** Deletes the carrier verification texts this run received (exact bodies only). */
+    private void removeVerificationTexts() {
+        WaveRcsOtpSmsWatcher w = otpWatcher;
+        otpWatcher = null;
+        if (w != null) w.deleteMatchedMessages();
     }
 
     private void triggerBugleBroadcasts() throws Exception {
