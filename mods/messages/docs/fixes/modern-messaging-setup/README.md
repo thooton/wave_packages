@@ -23,7 +23,9 @@ presents a synthetic Google-signed `com.android.vending` package to setup caller
 `GooglePlayServicesUtil` does not fail with `SERVICE_INVALID` on a clean phone without Play
 Store. The property is reset on cleanup and on every boot.
 
-RCS setup uses the version-matched Google stack pinned on the `rcs-bootstrap` release:
+RCS setup uses the version-matched Google stack pinned on the `rcs-bootstrap` release.
+It stops without changing an existing Google Play Services, Services Framework, or Google
+Messages installation. Cleanup uninstalls only the packages installed by the current attempt.
 GMS `23.25.18`, GSF `8.0.0`, and the `20230529` RCS helper. Any locally staged bootstrap APKs
 are checked against the pinned SHA-256 before use; stale cached GMS builds are ignored and
 replaced from the verified source. During setup the module also disables GMS location/MDM

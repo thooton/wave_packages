@@ -81,8 +81,8 @@ public final class WaveRcsProvisioner {
 
     private static final String PKG_GMS = "com.google.android.gms";
     private static final String PKG_GSF = "com.google.android.gsf";
-    private static final String PKG_VENDING = "com.android.vending";
     private static final String PKG_BUGLE = "com.google.android.apps.messaging";
+    private static final String[] BOOTSTRAP_PACKAGES = {PKG_BUGLE, PKG_GMS, PKG_GSF};
     private static final String[] GMS_DISABLED_COMPONENTS = new String[]{
             PKG_GMS + "/com.google.android.gms.mdm.receivers.MdmDeviceAdminReceiver",
             PKG_GMS + "/com.google.android.location.internal.GoogleLocationManagerService",
@@ -204,18 +204,34 @@ public final class WaveRcsProvisioner {
         t.start();
     }
 
-    /** Returns true if any temporary Google provisioning packages are currently installed. */
-    public static boolean hasAnyGooglePackagesInstalled() {
+    private static String existingBootstrapPackage() throws Exception {
+        String packages = suOut("pm list packages").trim();
+        if (TextUtils.isEmpty(packages)) {
+            throw new IOException("Could not verify the installed apps before RCS setup");
+        }
+        java.util.Set<String> installed = new java.util.HashSet<>(
+                java.util.Arrays.asList(packages.split("\\r?\\n")));
+        if (!installed.contains("package:" + PKG_BMMS)) {
+            throw new IOException("Could not verify the installed apps before RCS setup");
+        }
+        for (String pkg : BOOTSTRAP_PACKAGES) {
+            if (installed.contains("package:" + pkg)) return pkg;
+        }
+        return null;
+    }
+
+    private static boolean hasAnyGooglePackagesInstalled() {
         try {
-            String out = suOut("pm list packages | grep -E 'com\\.google\\.android\\.(gms|gsf|apps\\.messaging)|com\\.android\\.vending'");
-            return !TextUtils.isEmpty(out.trim());
-        } catch (Throwable ignored) {
-            return false;
+            return existingBootstrapPackage() != null;
+        } catch (Exception e) {
+            // An unavailable package manager is not evidence that cleanup succeeded.
+            return true;
         }
     }
 
     private Result runInternal(ProgressListener cb) {
         boolean touchedSystem = false;
+        List<String> installedBySetup = new ArrayList<>();
         boolean httpsVerified = false;
         boolean googleRemoved = false;
         boolean serverConnected = false;
@@ -258,6 +274,12 @@ public final class WaveRcsProvisioner {
                 }
             }
 
+            String existing = existingBootstrapPackage();
+            if (existing != null) {
+                throw new IOException("RCS setup needs a clean bootstrap environment. " + existing
+                        + " is already installed and was left unchanged.");
+            }
+
             String gsfApk = findVerifiedApk("gsf.apk", SHA256_GSF);
             String gmsApk = findFirstVerifiedApk(SHA256_GMS, "gms.apk", "gms26.apk", "gms2325.apk");
             String bugleApk = findFirstVerifiedApk(SHA256_BUGLE,
@@ -287,13 +309,11 @@ public final class WaveRcsProvisioner {
                     "Installing sandboxed (no privileged permissions)...");
             checkCancelled();
 
-            if (!isPackageInstalled(PKG_GSF)) {
-                installApkOrThrow(gsfApk, "GSF");
-            }
+            installApkOrThrow(gsfApk, "GSF");
+            installedBySetup.add(PKG_GSF);
             checkCancelled();
-            if (!isPackageInstalled(PKG_GMS)) {
-                installApkOrThrow(gmsApk, "Google Play Services");
-            }
+            installApkOrThrow(gmsApk, "Google Play Services");
+            installedBySetup.add(PKG_GMS);
             // Sandboxed GMS has no WRITE_SECURE_SETTINGS. Its modules write
             // Settings.Secure/Global during initialization (usage reporting, nearby sharing,
             // etc.); uncaught SecurityExceptions kill the GMS process and stop Phenotype and
@@ -332,9 +352,8 @@ public final class WaveRcsProvisioner {
             emit(cb, 3, "Registering RCS",
                     "Installing temporary carrier provisioning helper...");
             checkCancelled();
-            if (!isPackageInstalled(PKG_BUGLE)) {
-                installApkOrThrow(bugleApk, "RCS helper");
-            }
+            installApkOrThrow(bugleApk, "RCS helper");
+            installedBySetup.add(PKG_BUGLE);
             suExec("dumpsys deviceidle whitelist +" + PKG_BUGLE + " >/dev/null 2>&1 || true; "
                     + "cmd appops set " + PKG_BUGLE + " RUN_IN_BACKGROUND allow >/dev/null 2>&1 || true");
             configureDenyList();
@@ -449,7 +468,7 @@ public final class WaveRcsProvisioner {
                 // --- Step 5: Remove Google Play Services & clean up ---
                 emit(cb, 5, "Removing Google Play Services",
                         "Uninstalling temporary Google apps and restoring Messages...");
-                cleanupTemporaryPackages();
+                cleanupTemporaryPackages(installedBySetup);
                 touchedSystem = false;
                 googleRemoved = !hasAnyGooglePackagesInstalled();
 
@@ -496,7 +515,7 @@ public final class WaveRcsProvisioner {
             if (touchedSystem) {
                 emit(cb, 5, CLEANUP_TITLE,
                         "Removing temporary Google apps and restoring Messages...");
-                cleanupTemporaryPackages();
+                cleanupTemporaryPackages(installedBySetup);
             } else {
                 // Always double-check narrow gates are closed
                 try { suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
@@ -513,7 +532,7 @@ public final class WaveRcsProvisioner {
                 TextUtils.isEmpty(failReason) ? "RCS setup failed." : failReason);
     }
 
-    private void cleanupTemporaryPackages() {
+    private void cleanupTemporaryPackages(List<String> owned) {
         try {
             suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0; "
                     + "setprop persist.gmscompat.rcs_setup_active 0");
@@ -524,24 +543,26 @@ public final class WaveRcsProvisioner {
             Log.w(TAG, "restore default SMS app failed: " + t.getMessage());
             record("Could not restore the default SMS app", t);
         }
-        try {
-            suExec("pm disable " + PKG_GMS + "/com.google.android.gms.mdm.receivers.MdmDeviceAdminReceiver 2>/dev/null || true; "
-                    + "cmd appops set " + PKG_GMS + " RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_GSF + " RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_BUGLE + " RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_GMS + " READ_PHONE_STATE default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_GMS + " WRITE_SMS default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_GMS + " SEND_SMS default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_GMS + " READ_SMS default >/dev/null 2>&1 || true; "
-                    + "cmd appops set " + PKG_GMS + " RECEIVE_SMS default >/dev/null 2>&1 || true; "
-                    + "dumpsys deviceidle whitelist -" + PKG_GMS + " -" + PKG_GSF + " -" + PKG_BUGLE + " >/dev/null 2>&1 || true");
-        } catch (Throwable ignored) {}
-        String[] pkgs = new String[]{PKG_BUGLE, PKG_VENDING, PKG_GMS, PKG_GSF};
-        for (String pkg : pkgs) {
+        // Only touch apps that were installed successfully in this attempt, in reverse order.
+        for (int i = owned.size() - 1; i >= 0; i--) {
+            String pkg = owned.get(i);
             try {
-                if (isPackageInstalled(pkg)) {
-                    suExec("am force-stop " + pkg + " 2>/dev/null || true; pm uninstall " + pkg + " >/dev/null 2>&1 || true");
+                StringBuilder cleanup = new StringBuilder();
+                cleanup.append("cmd appops set ").append(pkg)
+                        .append(" RUN_IN_BACKGROUND default >/dev/null 2>&1 || true; ");
+                if (PKG_GMS.equals(pkg)) {
+                    cleanup.append("pm disable ").append(pkg)
+                            .append("/com.google.android.gms.mdm.receivers.MdmDeviceAdminReceiver 2>/dev/null || true; ");
+                    for (String op : new String[]{"READ_PHONE_STATE", "WRITE_SMS", "SEND_SMS", "READ_SMS", "RECEIVE_SMS"}) {
+                        cleanup.append("cmd appops set ").append(pkg).append(' ').append(op)
+                                .append(" default >/dev/null 2>&1 || true; ");
+                    }
                 }
+                cleanup.append("dumpsys deviceidle whitelist -").append(pkg)
+                        .append(" >/dev/null 2>&1 || true; am force-stop ").append(pkg)
+                        .append(" 2>/dev/null || true; pm uninstall ").append(pkg);
+                String result = suOut(cleanup.toString()).trim();
+                if (!"Success".equals(result)) record("Could not uninstall temporary package " + pkg + ": " + result);
             } catch (Throwable t) {
                 Log.w(TAG, "uninstall " + pkg + " failed: " + t.getMessage());
                 record("Could not uninstall temporary package " + pkg, t);
@@ -980,7 +1001,6 @@ public final class WaveRcsProvisioner {
                 + "magisk --denylist add " + PKG_GMS + " " + PKG_GMS + ".persistent 2>/dev/null || true; "
                 + "magisk --denylist add " + PKG_GMS + " " + PKG_GMS + ".ui 2>/dev/null || true; "
                 + "magisk --denylist add " + PKG_GSF + " 2>/dev/null || true; "
-                + "magisk --denylist add " + PKG_VENDING + " 2>/dev/null || true; "
                 + "magisk --denylist add " + PKG_BUGLE + " 2>/dev/null || true; "
                 + "magisk --denylist add " + PKG_BUGLE + " " + PKG_BUGLE + ":rcs 2>/dev/null || true";
         try { suExec(cmd); } catch (Throwable ignored) {}
@@ -1003,11 +1023,11 @@ public final class WaveRcsProvisioner {
 
     private void installApkOrThrow(String path, String label) throws Exception {
         String escaped = path.replace("'", "'\\''");
-        // Stream through `pm install -r -S <bytes>` so PackageManagerService never needs
+        // Stream through `pm install -S <bytes>` so PackageManagerService never needs
         // direct SELinux read access to BMms's private cache directory.
         String out = suOut(
                 "SZ=$(stat -c %s '" + escaped + "' 2>/dev/null || wc -c < '" + escaped + "'); "
-                + "pm install -r -S \"$SZ\" < '" + escaped + "' 2>&1");
+                + "pm install -S \"$SZ\" < '" + escaped + "' 2>&1");
         if (!out.contains("Success")) {
             record("Failed to install " + label + ": " + out.trim());
             throw new IllegalStateException("Failed to install " + label + ": " + out.trim());
@@ -1228,14 +1248,6 @@ public final class WaveRcsProvisioner {
         return new String(out);
     }
 
-    private boolean isPackageInstalled(String pkg) {
-        try {
-            String out = suOut("pm path " + pkg + " 2>/dev/null || true");
-            return out.contains("package:");
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
 
     private String findFirstVerifiedApk(String expectedSha, String... names) {
         for (String n : names) {
