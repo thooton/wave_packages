@@ -965,6 +965,7 @@ public final class WaveMmSettings {
 
         final PreferenceActivity activity;
         final Handler main = new Handler(Looper.getMainLooper());
+        private Runnable logsReturn;
 
         BaseSetupUi(PreferenceActivity activity) {
             this.activity = activity;
@@ -977,8 +978,19 @@ public final class WaveMmSettings {
         abstract void start();
 
         boolean handleBack() {
+            if (logsReturn != null) {
+                returnFromLogs();
+                return true;
+            }
             activity.finish();
             return true;
+        }
+
+        private void returnFromLogs() {
+            Runnable back = logsReturn;
+            logsReturn = null;
+            if (back != null) back.run();
+            else activity.finish();
         }
 
         View.OnClickListener finishListener() {
@@ -1000,6 +1012,57 @@ public final class WaveMmSettings {
             View done = addBarButton(bar, "Done", finishListener());
             setScreen(col, bar);
             requestFocusLater(done);
+        }
+
+        /** Full setup trail on a scrollable, selectable page; Back returns to the failure screen. */
+        void showLogs(String title, String logText, Runnable backToFailure) {
+            logsReturn = backToFailure;
+            LinearLayout col = column(12, 12, 12, 12);
+            addHeading(col, title, 8);
+            TextView tv = new TextView(activity);
+            tv.setText(TextUtils.isEmpty(logText) ? "No setup logs were recorded." : logText);
+            tv.setTextColor(TEXT_BODY);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tv.setTypeface(Typeface.MONOSPACE);
+            tv.setTextIsSelectable(true);
+            tv.setLineSpacing(0f, 1.05f);
+            tv.setPadding(dp(8), dp(8), dp(8), dp(8));
+            tv.setBackgroundColor(0xFFF7F7F9);
+            col.addView(tv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout bar = buttonBar();
+            addBarSpacer(bar);
+            addBarButton(bar, "Back", v -> returnFromLogs());
+            ScrollView sv = setScreen(col, bar);
+            sv.setFocusable(true);
+            sv.post(new Runnable() {
+                @Override
+                public void run() {
+                    sv.requestFocus();
+                    sv.scrollTo(0, 0);
+                }
+            });
+        }
+
+        void addLogsButton(LinearLayout col, final String title, final java.util.concurrent.Callable<String> log,
+                           final Runnable backToFailure) {
+            LinearLayout row = buttonBar();
+            row.setGravity(Gravity.CENTER);
+            addBarButton(row, "View full logs", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    String text;
+                    try {
+                        text = log.call();
+                    } catch (Throwable t) {
+                        text = "Could not read the setup log: " + t;
+                    }
+                    showLogs(title, text, backToFailure);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+            col.addView(row, lp);
         }
 
         void showChecklist(String icon, String heading, String notice, String[] labels, int[] states) {
@@ -1449,8 +1512,8 @@ public final class WaveMmSettings {
             LinearLayout col = column(16, 16, 16, 12);
             LinearLayout bar = buttonBar();
             boolean stopped = cancelRequested;
-            addIcon(col, WaveSvgIcon.WARNING, 40, 6);
-            addHeading(col, stopped ? "Setup stopped" : "Setup failed", 10);
+            addIcon(col, WaveSvgIcon.WARNING, 36, 4);
+            addHeading(col, stopped ? "Setup stopped" : "Setup failed", 8);
             if (!stopped) {
                 String msg = (r != null && !TextUtils.isEmpty(r.error)) ? r.error : "Could not complete RCS setup.";
                 addParagraph(col, msg, TEXT_BODY, 12);
@@ -1458,6 +1521,17 @@ public final class WaveMmSettings {
             addParagraph(col, r != null && r.googleRemoved
                     ? "Google Play Services was uninstalled and Messages was restored."
                     : "Google Play Services could not be fully removed.", TEXT_BODY, 0);
+            addLogsButton(col, "RCS setup logs", new java.util.concurrent.Callable<String>() {
+                @Override
+                public String call() {
+                    return host.getRcsSetupLog();
+                }
+            }, new Runnable() {
+                @Override
+                public void run() {
+                    showResult(r);
+                }
+            });
             addBarButton(bar, "Close", finishListener());
             addBarSpacer(bar);
             View focus = addBarButton(bar, "Try again", new View.OnClickListener() {
@@ -1609,6 +1683,7 @@ public final class WaveMmSettings {
                 return false;
             }
             if (SystemClock.elapsedRealtime() - startedAt >= 180_000L) {
+                host.noteIMessageSetup("Setup timed out after 180 seconds waiting for iMessage registration.");
                 showFailure("iMessage setup timed out.");
                 return false;
             }
@@ -1628,10 +1703,22 @@ public final class WaveMmSettings {
             showChecklist(WaveSvgIcon.APPLE, "Setting up iMessage", null, STEPS, states);
         }
 
-        private void showFailure(String detail) {
-            LinearLayout col = column(16, 20, 16, 12);
-            addHeading(col, "Setup failed", 10);
+        private void showFailure(final String detail) {
+            LinearLayout col = column(16, 16, 16, 12);
+            addIcon(col, WaveSvgIcon.WARNING, 36, 4);
+            addHeading(col, "Setup failed", 8);
             addParagraph(col, TextUtils.isEmpty(detail) ? "Could not set up iMessage." : detail, TEXT_BODY, 0);
+            addLogsButton(col, "iMessage setup logs", new java.util.concurrent.Callable<String>() {
+                @Override
+                public String call() {
+                    return host.getIMessageSetupLog();
+                }
+            }, new Runnable() {
+                @Override
+                public void run() {
+                    showFailure(detail);
+                }
+            });
             LinearLayout bar = buttonBar();
             addBarButton(bar, "Close", finishListener());
             addBarSpacer(bar);

@@ -117,25 +117,48 @@ public final class WaveRcsProvisioner {
 
     private final Context ctx;
     private final WaveMmHost host;
+    private final WaveSetupLog fallbackLog = new WaveSetupLog();
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private volatile Thread worker;
+    private String lastEmitStep = "";
 
     public WaveRcsProvisioner(Context ctx, WaveMmHost host) {
         this.ctx = ctx.getApplicationContext();
         this.host = host;
     }
 
+    private WaveSetupLog log() {
+        return host != null ? host.rcsSetupLog() : fallbackLog;
+    }
+
+    private void record(String message) {
+        log().add(message);
+    }
+
+    private void record(String message, Throwable error) {
+        log().add(message, error);
+    }
+
     public void cancel() {
+        record("Cancel requested by user.");
         cancelled.set(true);
         Thread t = worker;
         if (t != null) t.interrupt();
     }
 
     public void start(final ProgressListener listener) {
+        WaveMmConfig cfg = host != null ? host.config() : new WaveMmConfig(ctx);
+        log().begin(WaveSetupLog.deviceHeader(ctx, "RCS setup")
+                + "\nMode: " + WaveMmConfig.modeLabel(cfg.getRcsMode())
+                + "\nBridge server paired: " + cfg.isServerPaired());
+        record("RCS setup started.");
+        lastEmitStep = "";
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
                 Result r = runInternal(listener);
+                record("Result: " + (r.ok ? "ready" : "failed")
+                        + (TextUtils.isEmpty(r.error) ? "" : " — " + r.error));
                 if (listener != null) {
                     listener.onComplete(r);
                 }
@@ -170,12 +193,15 @@ public final class WaveRcsProvisioner {
 
             String idOut = suOut("id");
             if (!idOut.contains("uid=0")) {
+                record("Root check failed: " + idOut.trim());
                 return new Result(false, "", false, true, false,
                         "Root access (su) is required for temporary setup.");
             }
 
             TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
             if (tm == null || tm.getSimState() != TelephonyManager.SIM_STATE_READY) {
+                record("SIM check failed: " + (tm == null ? "no TelephonyManager"
+                        : "state=" + tm.getSimState() + " (ready is " + TelephonyManager.SIM_STATE_READY + ")"));
                 return new Result(false, "", false, true, false,
                         "No active SIM card detected.");
             }
@@ -183,6 +209,9 @@ public final class WaveRcsProvisioner {
             String gsfApk = findApk("gsf.apk");
             String gmsApk = findFirstApk("gms.apk", "gms26.apk", "gms2325.apk");
             String bugleApk = findFirstApk("bugle_bootstrap.apk", "bugle23.apk", "bugle.apk");
+            record("Bootstrap files: GSF=" + (TextUtils.isEmpty(gsfApk) ? "missing" : gsfApk)
+                    + ", GMS=" + (TextUtils.isEmpty(gmsApk) ? "missing" : gmsApk)
+                    + ", RCS helper=" + (TextUtils.isEmpty(bugleApk) ? "missing" : bugleApk));
 
             // Clean-device path: if any temporary bootstrap APK is not pre-staged locally,
             // download it on demand from the paired mm-server over authenticated TLS and
@@ -263,8 +292,10 @@ public final class WaveRcsProvisioner {
             if (extracted == null || TextUtils.isEmpty(extracted.configJson)) {
                 if (extracted != null && !TextUtils.isEmpty(extracted.error)) {
                     failReason = extracted.error;
+                    record("RCS registration returned an error: " + extracted.error);
                 } else {
                     failReason = "RCS registration did not return an active token. Ensure cellular signal is active and try again.";
+                    record("RCS registration did not return an active token within 90 seconds.");
                 }
             } else {
                 // --- Step 4: Save credentials & verify HTTPS re-provisioning ---
@@ -285,6 +316,7 @@ public final class WaveRcsProvisioner {
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "post-bootstrap HTTPS verification warning: " + t.getMessage());
+                    record("Post-bootstrap HTTPS verification warning", t);
                     if (TextUtils.isEmpty(scrubbed)) {
                         throw new IllegalStateException("HTTPS token fetch failed: " + t.getMessage());
                     }
@@ -327,9 +359,11 @@ public final class WaveRcsProvisioner {
             }
         } catch (InterruptedException ie) {
             failReason = "Setup cancelled.";
+            record("RCS setup cancelled.");
         } catch (Throwable t) {
             Log.e(TAG, "RCS bootstrap failed", t);
             failReason = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+            record("RCS bootstrap failed", t);
         } finally {
             if (touchedSystem) {
                 emit(cb, 5, CLEANUP_TITLE,
@@ -340,6 +374,8 @@ public final class WaveRcsProvisioner {
                 try { suExec("setprop persist.gmscompat.allow_icc_auth 0; setprop persist.gmscompat.sms_window_ms 0"); } catch (Throwable ignored) {}
             }
             googleRemoved = !hasAnyGooglePackagesInstalled();
+            record("Cleanup finished; temporary Google packages "
+                    + (googleRemoved ? "removed." : "may still be installed."));
         }
 
         return new Result(false, msisdn, httpsVerified, googleRemoved, serverConnected,
@@ -354,6 +390,7 @@ public final class WaveRcsProvisioner {
             setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
         } catch (Throwable t) {
             Log.w(TAG, "restore default SMS app failed: " + t.getMessage());
+            record("Could not restore the default SMS app", t);
         }
         try {
             suExec("pm disable " + PKG_GMS + "/com.google.android.gms.mdm.receivers.MdmDeviceAdminReceiver 2>/dev/null || true; "
@@ -367,6 +404,7 @@ public final class WaveRcsProvisioner {
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "uninstall " + pkg + " failed: " + t.getMessage());
+                record("Could not uninstall temporary package " + pkg, t);
             }
         }
         // Re-assert BMms as default SMS app after uninstalling Bugle
@@ -394,6 +432,7 @@ public final class WaveRcsProvisioner {
             String chk = suOut(checkCmd);
             if (!TextUtils.isEmpty(chk.trim())) {
                 Log.i(TAG, "headless GMS Check-In succeeded at " + ((i + 1) * 2) + "s");
+                record("Headless GMS Check-In succeeded at " + ((i + 1) * 2) + "s");
                 return;
             }
             if (i == 6 || i == 13) {
@@ -402,6 +441,7 @@ public final class WaveRcsProvisioner {
             }
         }
         Log.w(TAG, "GMS Check-In did not populate Checkin.xml within 40s; continuing anyway");
+        record("GMS Check-In did not populate Checkin.xml within 40s; continuing anyway.");
     }
 
     private static final class ExtractedConfig {
@@ -453,6 +493,7 @@ public final class WaveRcsProvisioner {
                 String rateLimit = suOut("logcat -d | grep -i 'resource_exhausted' | tail -n 1 || true").trim();
                 if (!TextUtils.isEmpty(rateLimit)) {
                     Log.w(TAG, "Constellation verification rate-limited: " + rateLimit);
+                    record("Constellation verification rate-limited: " + rateLimit);
                     return new ExtractedConfig(null, null,
                             "Google temporarily rate-limited phone verification on this number. Please wait and try again later.");
                 }
@@ -463,6 +504,7 @@ public final class WaveRcsProvisioner {
         }
         String rateLimit = suOut("logcat -d | grep -i 'resource_exhausted' | tail -n 1 || true").trim();
         if (!TextUtils.isEmpty(rateLimit)) {
+            record("Constellation verification rate-limited: " + rateLimit);
             return new ExtractedConfig(null, null,
                     "Google temporarily rate-limited phone verification on this number. Please wait and try again later.");
         }
@@ -646,8 +688,10 @@ public final class WaveRcsProvisioner {
                 "SZ=$(stat -c %s '" + escaped + "' 2>/dev/null || wc -c < '" + escaped + "'); "
                 + "pm install -r -S \"$SZ\" < '" + escaped + "' 2>&1");
         if (!out.contains("Success")) {
+            record("Failed to install " + label + ": " + out.trim());
             throw new IllegalStateException("Failed to install " + label + ": " + out.trim());
         }
+        record("Installed temporary package: " + label);
     }
 
     /**
@@ -692,6 +736,7 @@ public final class WaveRcsProvisioner {
             } catch (Exception e) {
                 last = e;
                 Log.w(TAG, "bootstrap source " + src[2] + " failed for " + filename + ": " + e.getMessage());
+                record("Bootstrap source " + src[2] + " failed for " + filename, e);
             }
         }
         throw last != null ? last : new IOException("No bootstrap source available for " + filename);
@@ -731,6 +776,7 @@ public final class WaveRcsProvisioner {
             conn.setRequestProperty("Accept", "application/vnd.android.package-archive");
 
             int code = conn.getResponseCode();
+            record("Download " + filename + " from " + sourceLabel + ": HTTP " + code);
             if (code == 401 || code == 403) {
                 throw new IllegalStateException(!TextUtils.isEmpty(tokenHex)
                         ? ("Server rejected authentication while downloading " + filename
@@ -823,6 +869,8 @@ public final class WaveRcsProvisioner {
             }
             Log.i(TAG, "downloaded & verified " + filename + " (" + downloaded
                     + " bytes, sha256=" + actualSha.substring(0, 16) + ")");
+            record("Downloaded & verified " + filename + " (" + downloaded
+                    + " bytes, sha256=" + actualSha.substring(0, 16) + "…)");
             return finalFile.getAbsolutePath();
         } catch (Exception e) {
             if (partFile.exists()) partFile.delete();
@@ -903,6 +951,11 @@ public final class WaveRcsProvisioner {
 
     private void emit(ProgressListener cb, int step, String title, String detail) {
         Log.i(TAG, "[" + step + "/" + TOTAL_STEPS + "] " + title + " - " + detail);
+        String key = step + "|" + title;
+        if (!key.equals(lastEmitStep)) {
+            lastEmitStep = key;
+            record("[" + step + "/" + TOTAL_STEPS + "] " + title + " — " + detail);
+        }
         if (cb != null) cb.onProgress(step, TOTAL_STEPS, title, detail);
     }
 

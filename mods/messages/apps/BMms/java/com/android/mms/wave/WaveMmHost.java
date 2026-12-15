@@ -94,6 +94,8 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     private volatile int setupState = -1;
     private volatile String setupDetail = "";
     private volatile long lastSimInfoElapsedMs = -1L;
+    private final WaveSetupLog imessageSetupLog = new WaveSetupLog();
+    private final WaveSetupLog rcsSetupLog = new WaveSetupLog();
 
     // Registration / renewal status pushed by the server via REG_INFO.
     private volatile boolean hasRegInfo = false;
@@ -1273,6 +1275,10 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         this.status = s;
         this.statusDetail = detail == null ? "" : detail;
         Log.i(TAG, "status=" + s + " detail=" + this.statusDetail);
+        if (config.isIMessageActive() && config.isIMessageSetupRequested()
+                && setupState != Body.SETUP_READY) {
+            imessageSetupLog.add("Connection " + s + (this.statusDetail.isEmpty() ? "" : ": " + this.statusDetail));
+        }
         updateForegroundNotification();
         writeStatusFile();
         WaveMmUi.refreshActiveComposeHint();
@@ -1327,6 +1333,10 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     @Override
     public void onDisconnected(String reason) {
         Log.i(TAG, "disconnected: " + reason);
+        if (config.isIMessageActive() && config.isIMessageSetupRequested()
+                && setupState != Body.SETUP_READY) {
+            imessageSetupLog.add("Disconnected: " + (reason == null ? "" : reason));
+        }
         // The next connection may be to another server build; it says again what it supports.
         serverFeatures = 0;
         updateForegroundNotification();
@@ -1386,6 +1396,10 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                 if (body.handles != null && !body.handles.isEmpty()) {
                     setupState = Body.SETUP_READY;
                     setupDetail = WaveMmConfig.stripHandlePrefix(body.handles.get(0));
+                    imessageSetupLog.add("Apple handles confirmed (" + body.handles.size()
+                            + "; preferred " + (TextUtils.isEmpty(body.preferredHandle) ? "not given" : "present") + ")");
+                } else {
+                    imessageSetupLog.add("Apple handles response was empty");
                 }
                 updateForegroundNotification();
                 writeStatusFile();
@@ -1434,6 +1448,49 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         return setupDetail;
     }
 
+    /** Complete diagnostic trail for the latest iMessage setup attempt. */
+    public String getIMessageSetupLog() {
+        return imessageSetupLog.text();
+    }
+
+    public void noteIMessageSetup(String message) {
+        imessageSetupLog.add(message);
+    }
+
+    /** Complete diagnostic trail for the latest RCS setup attempt. */
+    public String getRcsSetupLog() {
+        return rcsSetupLog.text();
+    }
+
+    public void noteRcsSetup(String message) {
+        rcsSetupLog.add(message);
+    }
+
+    public WaveSetupLog rcsSetupLog() {
+        return rcsSetupLog;
+    }
+
+    private static String setupStateName(int state) {
+        switch (state) {
+            case Body.SETUP_READY: return "ready";
+            case Body.SETUP_NEED_SIM: return "needs SIM";
+            case Body.SETUP_WORKING: return "working";
+            case Body.SETUP_WAITING_SMS: return "waiting for Apple SMS";
+            case Body.SETUP_FAILED: return "failed";
+            default: return "unknown (" + state + ")";
+        }
+    }
+
+    private static String regStateName(int state) {
+        switch (state) {
+            case Body.REG_STATE_OK: return "ok";
+            case Body.REG_STATE_RENEWING: return "renewing";
+            case Body.REG_STATE_NEEDS_PHONE: return "needs phone";
+            case Body.REG_STATE_FAILED: return "failed";
+            default: return "unknown (" + state + ")";
+        }
+    }
+
     public boolean isIMessageSetupTransportReady() {
         if (config.isIMessageDirect()) {
             WaveLocalCore lc = localCore;
@@ -1448,15 +1505,33 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     }
 
     public void startIMessageSetup(boolean retry) {
-        if (!config.isIMessageActive()) return;
+        imessageSetupLog.begin(WaveSetupLog.deviceHeader(ctx, "iMessage setup")
+                + "\nMode: " + WaveMmConfig.modeLabel(config.getIMessageMode()));
+        if (!config.isIMessageActive()) {
+            imessageSetupLog.add("Setup was not started: iMessage is not active.");
+            return;
+        }
         config.requestIMessageSetup();
+        imessageSetupLog.add("Setup requested (retry=" + retry + ", mode="
+                + WaveMmConfig.modeLabel(config.getIMessageMode())
+                + ", server paired=" + config.isServerPaired() + ")");
+        if (config.isIMessageDirect() && !WaveLocalCore.isAvailable()) {
+            imessageSetupLog.add("On-device core unavailable: " + WaveLocalCore.getLoadError());
+        }
+        if (config.isIMessageServer() && !config.isServerPaired()) {
+            imessageSetupLog.add("Bridge server is not paired.");
+        }
         handler.post(() -> {
+            imessageSetupLog.add("Transport ready=" + isIMessageSetupTransportReady()
+                    + ", last setup state=" + setupStateName(setupState));
             if (!isIMessageSetupTransportReady()) {
                 if (retry) reconnectNow();
+                imessageSetupLog.add("Starting host connection...");
                 startHostService(null);
             } else if (setupState == Body.SETUP_NEED_SIM || setupState == Body.SETUP_FAILED || retry) {
                 sendSimInfo();
             } else {
+                imessageSetupLog.add("Checking existing registration state...");
                 refreshHandles();
                 refreshRegInfo();
             }
@@ -1471,6 +1546,11 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         providerConnected = body.providerConnected;
         regState = body.regState;
         regDetail = body.text == null ? "" : body.text;
+        if (config.isIMessageActive() && config.isIMessageSetupRequested()) {
+            imessageSetupLog.add("Apple registration: connected=" + providerConnected
+                    + ", state=" + regStateName(regState)
+                    + (regDetail.isEmpty() ? "" : ", detail=" + regDetail));
+        }
         updateForegroundNotification();
         writeStatusFile();
     }
@@ -1478,6 +1558,8 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     private void handleSetupStatus(int state, String detail) {
         setupState = state;
         setupDetail = detail == null ? "" : detail;
+        imessageSetupLog.add("Setup status: " + setupStateName(state)
+                + (setupDetail.isEmpty() ? "" : " — " + setupDetail));
         if (state == Body.SETUP_NEED_SIM) {
             // A requested setup or an existing registration may proceed. Throttle reconnects.
             if (lastSimInfoElapsedMs < 0 || SystemClock.elapsedRealtime() - lastSimInfoElapsedMs > 5L * 60L * 1000L) {
@@ -1507,23 +1589,31 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                     }
                 } catch (Throwable t) {
                     Log.w(TAG, "SIM info unavailable", t);
+                    imessageSetupLog.add("SIM info unavailable", t);
                 }
                 if (mccmnc == null) mccmnc = "";
                 lastSimInfoElapsedMs = SystemClock.elapsedRealtime();
                 setupState = Body.SETUP_WORKING;
                 setupDetail = "Checking SIM...";
+                imessageSetupLog.add("Sending SIM info to " + (config.isIMessageDirect() ? "on-device core" : "bridge server")
+                        + " (MCC/MNC " + (mccmnc.isEmpty() ? "unavailable" : "present")
+                        + ", phone number " + (TextUtils.isEmpty(number) ? "unavailable" : "available") + ")");
                 if (config.isIMessageDirect()) {
                     WaveLocalCore lc = localCore;
                     if (lc != null && lc.isAppleEnabled()) {
                         lc.sendBody(Body.simInfo(mccmnc, number));
+                    } else {
+                        imessageSetupLog.add("Could not send SIM info: on-device core is not ready.");
                     }
                     return;
                 }
                 PushClient c = client;
                 try {
                     if (c != null) c.sendBody(Body.simInfo(mccmnc, number));
+                    else imessageSetupLog.add("Could not send SIM info: bridge client is not connected.");
                 } catch (Throwable t) {
                     Log.w(TAG, "send SIM_INFO failed", t);
+                    imessageSetupLog.add("Could not send SIM info to bridge server", t);
                 }
             }
         });
@@ -1532,13 +1622,16 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
     private void sendRegistrationSms(String gateway, String text) {
         setupState = Body.SETUP_WAITING_SMS;
         setupDetail = "Texting Apple...";
+        imessageSetupLog.add("Sending Apple registration SMS to " + gateway + "...");
         try {
             SmsManager.getDefault().sendTextMessage(gateway, null, text, null, null);
             Log.i(TAG, "sent registration SMS to " + gateway);
+            imessageSetupLog.add("Registration SMS handed to the phone's SMS service; waiting for Apple's reply.");
         } catch (Throwable t) {
             Log.w(TAG, "registration SMS to " + gateway + " failed", t);
             setupState = Body.SETUP_FAILED;
             setupDetail = "Couldn't send the registration text: " + t.getMessage();
+            imessageSetupLog.add("Could not send the registration SMS", t);
         }
     }
 
@@ -1564,6 +1657,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         if (i < 0) return false;
         final String resp = text.substring(i).trim();
         Log.i(TAG, "captured Apple's REG-RESP (" + resp.length() + " chars)");
+        imessageSetupLog.add("Captured Apple's REG-RESP (" + resp.length() + " chars)");
         setupState = Body.SETUP_WORKING;
         setupDetail = "Registering your number...";
         handler.post(new Runnable() {
@@ -1573,14 +1667,18 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                     WaveLocalCore lc = localCore;
                     if (lc != null && lc.isAppleEnabled()) {
                         lc.sendBody(Body.regResp(resp));
+                    } else {
+                        imessageSetupLog.add("Could not send REG-RESP: on-device core is not ready.");
                     }
                     return;
                 }
                 PushClient c = client;
                 try {
                     if (c != null) c.sendBody(Body.regResp(resp));
+                    else imessageSetupLog.add("Could not send REG-RESP: bridge client is not connected.");
                 } catch (Throwable t) {
                     Log.w(TAG, "send REG_RESP failed", t);
+                    imessageSetupLog.add("Could not send REG-RESP to bridge server", t);
                 }
             }
         });
