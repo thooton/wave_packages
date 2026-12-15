@@ -26,12 +26,14 @@ arm() {
     echo "=== $label round $3"
     "$here/swap_bmms.sh" "$apk" >/dev/null
     sleep "$settle"
-    adb logcat -c; adb logcat -b crash -c || true
+    local since
+    since=$(adb shell 'date +%s' | tr -d '\r\n')
+    [[ $since =~ ^[0-9]+$ ]] || { echo 'Could not read device time' >&2; return 1; }
     python3 "$here/inbox_launch_bench.py" --runs "$runs" --modes "$modes" --label "$label" \
-        --round "$3" --matched --samples "$out" | grep -E ' (displayed|inbox_rows|inbox_cursor) ' || true
+        --round "$3" --matched --samples "$out" | awk '/ (displayed|inbox_rows|inbox_cursor) /'
     echo "== FATAL/ANR ($label):"
-    adb logcat -d -b crash | grep -E 'FATAL|ANR' | head || true
-    adb logcat -d | grep -E 'ANR in|FATAL EXCEPTION' | head || true
+    adb logcat -d -T "$since.000" -b main -b system -b crash \
+        | awk '/ANR in|FATAL EXCEPTION/ && ++count <= 10'
 }
 for r in $(seq "${FIRST:-1}" "$rounds"); do
     if (( r % 2 )); then order=$(seq 0 $((n - 1))); else order=$(seq $((n - 1)) -1 0); fi
