@@ -77,6 +77,7 @@ public final class WaveRowPool {
 
     private static final AtomicBoolean REFILL_MSG_SCHEDULED = new AtomicBoolean(false);
     private static final AtomicBoolean REFILL_INBOX_ROWS_SCHEDULED = new AtomicBoolean(false);
+    private static final AtomicBoolean REPLENISH_INBOX_SCHEDULED = new AtomicBoolean(false);
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -280,10 +281,35 @@ public final class WaveRowPool {
             }
             if (e != null) {
                 e.mutableCtx.setBaseContext(fallbackInflater.getContext());
+                replenishInboxDelayed(fallbackInflater.getContext());
                 return e.view;
             }
         }
+        replenishInboxDelayed(fallbackInflater.getContext());
         return fallbackInflater.inflate(layoutRes, null);
+    }
+
+    /**
+     * The first inbox open consumes the prewarmed root and rows. Replenish them after first frame
+     * so the next warm inbox open again gets a pooled root and rows instead of inflating on the
+     * UI thread, without competing with the current launch.
+     */
+    private static void replenishInboxDelayed(final Context context) {
+        if (context == null) return;
+        if (!REPLENISH_INBOX_SCHEDULED.compareAndSet(false, true)) return;
+        final Context app = context.getApplicationContext();
+        MAIN.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                REPLENISH_INBOX_SCHEDULED.set(false);
+                if (sComposeActive) return;
+                if (INBOX_ROOT_POOL.isEmpty() && sInboxRootFuture == null) {
+                    scheduleInboxRootIfNeeded(app);
+                } else if (INBOX_POOL.size() < TARGET_INBOX) {
+                    scheduleInboxRowsIfNeeded(app);
+                }
+            }
+        }, 600L);
     }
 
     /** Obtain a pre-inflated 70-view compose_message_activity.xml root layout for ComposeMessageActivity. */

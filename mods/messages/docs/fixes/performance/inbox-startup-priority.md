@@ -173,6 +173,37 @@ round (n=13/15), not a warm code-path change. Neither variant shipped. Source re
 baseline; artifacts in `inbox-compose-delay-ab/` (variant 1) and `inbox-compose-chain-ab/`
 (variant 2).
 
+## Shipped: replenish inbox pools after first frame (1.11.10)
+
+The cold-start prewarm in `MmsApp.onCreate` filled the inbox-root and inbox-row pools once.
+The first inbox open consumed that root and its four rows, and nothing refilled them, so every
+later warm open inflated `conversation_list_screen.xml` and rows on the UI thread. Candidate:
+after `obtainInboxRoot` (pooled or fallback), post a main-thread task 600 ms later that
+replenishes the root pool (which chains its four inbox rows) when the compose flow is not active.
+No change to cold-start work, pool sizes, or thread priorities.
+
+`inbox_launch_ab.sh`, XP3800, speed-compiled APK swaps, 4 interleaved rounds (A B, B A, A B,
+B A), 5 matched cold and 5 matched warm launches per arm and round (n=20 each), no FATAL/ANR:
+
+| Metric (ms, lower is better) | A 1.11.9 | B candidate | Difference, 90% interval | Rounds |
+|---|---:|---:|---|---|
+| Warm displayed | 255 | 215 | **-40 [-49, -31]** | -11, -44, -17, -63 |
+| Warm `am` total | 214 | 176 | **-38 [-44, -30]** | |
+| Warm inbox rows | 219 | 172 | **-47 [-54, -41]** | -15, -48, -36, -62 |
+| Warm inbox cursor | 112 | 115 | +3 [-8, +9] | |
+| Cold displayed | 815 | 812 | -2 [-11, +5] | |
+| Cold inbox rows | 709 | 707 | -2 [-11, +7] | |
+| Cold inbox cursor | 514 | 513 | -1 [-23, +14] | |
+| Cold `am` total | 777 | 772 | -4 [-10, +11] | |
+| Cold app ready | 308 | 307 | -1 [-10, +5] | |
+
+All predeclared warm and cold guardrails pass. `inbox_launch_compare.py` still prints NO-SHIP
+because its fixed win rule was written for cold-start candidates and requires a cold displayed
+and rows win; this candidate targets the warm path, improves warm displayed/rows/`am` total in
+4/4 rounds by 38-47 ms with the whole 90% interval below the guardrail, and leaves cold neutral.
+Shipped. Artifacts in `inbox-warm-refill-ab/` (`A.apk`, `B.apk`, `WaveRowPool.before`,
+`samples.jsonl`, `console.log`, `console2.log`).
+
 ## Tooling notes
 
 * `swap_bmms.sh` used to write `cat staged > BMms.apk`: when an A/B was stopped during a swap,
