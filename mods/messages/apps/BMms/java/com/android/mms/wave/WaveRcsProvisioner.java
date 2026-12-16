@@ -712,7 +712,6 @@ public final class WaveRcsProvisioner {
      * IID token for Google Messages' Tachyon phone registration without a Google account.
      */
     private void seedGmsInstanceIdentity() {
-        File appIdFile = null;
         File constellationFile = null;
         try {
             KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
@@ -720,17 +719,8 @@ public final class WaveRcsProvisioner {
             KeyPair kp = kpg.generateKeyPair();
             String priv = Base64.encodeToString(kp.getPrivate().getEncoded(), Base64.NO_WRAP);
             String pub = Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP);
-            String token = WaveRcsGmsSeed.newIidToken();
-            long now = System.currentTimeMillis();
             String suffix = java.util.UUID.randomUUID().toString();
-            appIdFile = new File(ctx.getCacheDir(), "wave_gms_appid_" + suffix + ".xml");
             constellationFile = new File(ctx.getCacheDir(), "wave_gms_constellation_" + suffix + ".xml");
-            FileOutputStream a = new FileOutputStream(appIdFile);
-            try {
-                a.write(WaveRcsGmsSeed.buildAppIdXml(now, token).getBytes(StandardCharsets.UTF_8));
-            } finally {
-                a.close();
-            }
             FileOutputStream c = new FileOutputStream(constellationFile);
             try {
                 c.write(WaveRcsGmsSeed.buildConstellationXml(priv, pub)
@@ -744,27 +734,26 @@ public final class WaveRcsProvisioner {
                     + "UID_N=$(stat -c %u /data/data/" + PKG_GMS + " 2>/dev/null); "
                     + "GID_N=$(stat -c %g /data/data/" + PKG_GMS + " 2>/dev/null); "
                     + "set -- $(ls -Zd /data/data/" + PKG_GMS + " 2>/dev/null); CTX=\"$1\"; "
-                    + "mkdir -p \"$DIR\" \"$NB\"; "
-                    + "cp " + shEsc(appIdFile.getAbsolutePath()) + " \"$DIR/com.google.android.gms.appid.xml\" 2>/dev/null || exit 0; "
+                    + "mkdir -p \"$DIR\"; "
+                    // Always let GMS fetch a real IID token via its GCM registration (Check-In has
+                    // already run); remove any stale cached token from an older attempt.
+                    + "rm -f \"$DIR/com.google.android.gms.appid.xml\" \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
                     + "cp " + shEsc(constellationFile.getAbsolutePath()) + " \"$DIR/constellation_prefs.xml\" 2>/dev/null || exit 0; "
-                    + "touch \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
-                    + "[ -n \"$UID_N\" ] && [ -n \"$GID_N\" ] && chown \"$UID_N:$GID_N\" \"$DIR\" \"$NB\" \"$DIR/com.google.android.gms.appid.xml\" \"$DIR/constellation_prefs.xml\" \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
-                    + "chmod 771 \"$DIR\" 2>/dev/null || true; chmod 700 \"$NB\" 2>/dev/null || true; "
-                    + "chmod 660 \"$DIR/com.google.android.gms.appid.xml\" \"$DIR/constellation_prefs.xml\" 2>/dev/null || true; "
-                    + "chmod 600 \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
-                    + "[ -n \"$CTX\" ] && chcon \"$CTX\" \"$DIR\" \"$NB\" \"$DIR/com.google.android.gms.appid.xml\" \"$DIR/constellation_prefs.xml\" \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
+                    + "[ -n \"$UID_N\" ] && [ -n \"$GID_N\" ] && chown \"$UID_N:$GID_N\" \"$DIR\" \"$DIR/constellation_prefs.xml\" 2>/dev/null || true; "
+                    + "chmod 771 \"$DIR\" 2>/dev/null || true; "
+                    + "chmod 660 \"$DIR/constellation_prefs.xml\" 2>/dev/null || true; "
+                    + "[ -n \"$CTX\" ] && chcon \"$CTX\" \"$DIR\" \"$DIR/constellation_prefs.xml\" 2>/dev/null || true; "
                     + "echo SEEDED";
             String result = suOut(script).trim();
             if (result.contains("SEEDED")) {
-                record("Seeded sandboxed GMS Instance ID and Constellation key caches.");
+                record("Seeded sandboxed GMS Constellation signing key; GMS will fetch a fresh IID token.");
             } else {
-                record("Could not seed sandboxed GMS Instance ID cache; phone registration may fail.");
+                record("Could not seed sandboxed GMS signing key; phone registration may fail.");
             }
         } catch (Throwable t) {
             Log.w(TAG, "seed GMS identity failed: " + t.getMessage());
-            record("Could not seed sandboxed GMS Instance ID cache: " + t.getMessage());
+            record("Could not seed sandboxed GMS signing key: " + t.getMessage());
         } finally {
-            if (appIdFile != null) try { appIdFile.delete(); } catch (Throwable ignored) {}
             if (constellationFile != null) try { constellationFile.delete(); } catch (Throwable ignored) {}
         }
     }
