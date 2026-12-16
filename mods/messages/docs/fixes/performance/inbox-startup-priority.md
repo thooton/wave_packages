@@ -149,6 +149,30 @@ launches per arm, no FATAL/ANR in the sampled windows.
 Neither cold win met the predeclared threshold; warm display and `am` total missed their
 guardrails. No change shipped.
 
+## Follow-up: speculative compose-root prewarm (1.11.9 candidate)
+
+`WaveRowPool.prewarmInbox()` inflated both the inbox root and the conversation compose root
+at process start. Two variants were tested, each interleaved against the unchanged baseline
+with speed-compiled APKs and no FATAL/ANR:
+
+1. Remove the compose-root prewarm from `prewarmInbox()` (compose is still scheduled when a
+   conversation opens). Two rounds, five cold and warm launches per arm per round (warm n=10):
+   cold displayed 770 -> 747 ms (-23 [-46, -14], faster in 2/2 rounds), cold inbox rows
+   670 -> 635 ms (-35 [-58, -21]), cold cursor 469 -> 441 ms (-27 [-40, -13]). Warm guards
+   failed: displayed +6 [-10, +24], `am` total +2 [-8, +16], inbox rows +7 [-3, +20].
+2. Chain compose-root inflation after inbox rows finish (removing it from `prewarmInbox()` and
+   scheduling it from the inbox-rows worker). Three rounds, five cold and warm launches per arm
+   per round (warm n=13): cold displayed 813 -> 794 ms (-19 [-37, -8], faster in 3/3 rounds),
+   cold inbox rows 707 -> 687 ms (-20 [-44, -12]), cold cursor 516 -> 455 ms (-61 [-70, -31]),
+   cold app-ready -7 [-15, +2]. Warm guards failed: displayed +3 upper +18, inbox rows +8 upper
+   +13, `am` total +6 upper +13 (bound +10); warm cursor passed.
+
+Warm launches do not rerun `MmsApp.onCreate`, so the compose-prewarm change is cold-only; the
+warm rejections come from the predeclared guardrail bounds and two missing warm samples per
+round (n=13/15), not a warm code-path change. Neither variant shipped. Source restored to the
+baseline; artifacts in `inbox-compose-delay-ab/` (variant 1) and `inbox-compose-chain-ab/`
+(variant 2).
+
 ## Tooling notes
 
 * `swap_bmms.sh` used to write `cat staged > BMms.apk`: when an A/B was stopped during a swap,
