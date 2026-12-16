@@ -124,6 +124,15 @@ lower, didn't make the inbox faster in a confirming A/B (cold displayed -2/+1 ms
 see
 [inbox-startup-priority.md](inbox-startup-priority.md).
 
+## Warm inbox launch
+
+The startup prewarm filled the inbox root and row pools once; the first open consumed them and
+nothing refilled them, so later warm opens inflated `conversation_list_screen.xml` and rows on
+the UI thread. Replenishing the pools 600 ms after the first frame cut warm displayed 255 -> 215
+ms and warm rows 219 -> 172 ms across four interleaved rounds, with cold launch neutral and all
+guardrails passing; shipped in 1.11.10. Measurements in
+[inbox-startup-priority.md](inbox-startup-priority.md).
+
 ## Inbox search
 
 Typing in Menu > Search: one Phone query for all matching contacts and a batched contact thread
