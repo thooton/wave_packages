@@ -710,6 +710,13 @@ public final class WaveMmConfig {
         }
     }
 
+    /** Forgets cached RCS answers so contacts are rechecked after RCS setup/reconnect. */
+    public void clearRcsCapabilities() {
+        capRcsCache.clear();
+        capsRcsSp.edit().clear().apply();
+    }
+
+    /** Forgets all iMessage and RCS capability answers. */
     public void clearCapabilities() {
         capCache.clear();
         capRcsCache.clear();

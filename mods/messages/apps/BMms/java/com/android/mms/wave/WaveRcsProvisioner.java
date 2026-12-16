@@ -571,6 +571,7 @@ public final class WaveRcsProvisioner {
                         sleepQuiet(800L);
                     }
                     host.pushRcsCredentials(scrubbed);
+                    host.config().clearRcsCapabilities();
                     host.scheduleRcsAutoRefresh();
                     // Wait briefly for Direct core or bridge server to report connected
                     for (int i = 0; i < 16 && !cancelled.get(); i++) {
