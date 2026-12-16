@@ -55,6 +55,14 @@ public final class WaveRcsAcsClient {
     private static final String K_LAST_REFRESH_MS = "last_refresh_ms";
     private static final String K_LAST_METHOD = "last_method";
     private static final String K_LAST_ERROR = "last_error";
+    private static final String K_PHONE_TOKEN = "phone_auth_token_b64";
+    private static final String K_PHONE_TOKEN_EXPIRES = "phone_token_expires_ms";
+    private static final String K_REG_ID = "reg_id";
+    private static final String K_PUB_KEY = "pub_key_b64";
+    private static final String K_PRIV_KEY = "priv_key_b64";
+    private static final String K_PHONE_KEY_TYPE = "phone_key_type";
+    private static final String K_PHONE_SERVER_REG_ID = "phone_server_registration_id_b64";
+    private static final String K_PHONE_REG_PROPERTIES = "phone_registration_properties_b64";
 
     private static final String DEFAULT_TACHYON_URL = "instantmessaging-pa-jms-us.googleapis.com:443";
     private static final String DEFAULT_FT_URL = "https://rcs-copper-optimized-us.googleapis.com";
@@ -66,7 +74,27 @@ public final class WaveRcsAcsClient {
     private static final int HTTP_TIMEOUT_MS = 30_000;
     private static final WaveRcsRenewalGate RENEWAL = new WaveRcsRenewalGate();
 
+    /** Test hook (mock carrier) leaves this clear; real carrier OTP stores a Bugle seed config. */
+    private static volatile String sLastBugleSeedJson;
+
     private WaveRcsAcsClient() {}
+
+    private static void rememberBugleSeed(String rawXml, String acsUrl, ParsedAcs parsed) {
+        try {
+            sLastBugleSeedJson = WaveRcsBugleSeed.buildConfigJson(rawXml, acsUrl,
+                    parsed.authToken, parsed.token, parsed.version, parsed.validitySecs,
+                    System.currentTimeMillis() / 1000L);
+        } catch (Throwable t) {
+            sLastBugleSeedJson = null;
+            Log.w(TAG, "could not build Google Messages seed config: " + t.getMessage());
+        }
+    }
+
+    static String takeBugleSeedJson() {
+        String out = sLastBugleSeedJson;
+        sLastBugleSeedJson = null;
+        return out;
+    }
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
@@ -586,7 +614,9 @@ public final class WaveRcsAcsClient {
                     // Network-authenticated carrier: the config came back without a code.
                     trace.note("Carrier issued an active RCS config without SMS verification (version "
                             + p.version + ").");
-                    return saveParsedConfig(ctx, p, acsUrl, "", "acs");
+                    String config = saveParsedConfig(ctx, p, acsUrl, "", "acs");
+                    rememberBugleSeed(first.body.trim(), acsUrl, p);
+                    return config;
                 }
                 lastProblem = "the carrier's RCS server returned a disabled config (version " + p.version + ")";
                 trace.note("Config was disabled (version " + p.version + ")"
@@ -623,6 +653,7 @@ public final class WaveRcsAcsClient {
                             + ", valid " + (p.validitySecs / 86400L) + " days).");
                     String config = saveParsedConfig(ctx, p, acsUrl, "", "otp");
                     otp.accepted();
+                    rememberBugleSeed(verify.body.trim(), acsUrl, p);
                     return config;
                 }
                 lastProblem = "the carrier's RCS server rejected the code (config version " + p.version + ")";
@@ -717,12 +748,48 @@ public final class WaveRcsAcsClient {
                     mls.put("kdsUrl", kdsUrl);
                     clean.put("mMlsConfiguration", mls);
                 }
+                putIfPresent(clean, "phone_auth_token_b64", sp.getString(K_PHONE_TOKEN, ""));
+                long phoneExp = sp.getLong(K_PHONE_TOKEN_EXPIRES, 0L);
+                if (phoneExp > 0) clean.put("phone_token_expires_ms", phoneExp);
+                putIfPresent(clean, "reg_id", sp.getString(K_REG_ID, ""));
+                putIfPresent(clean, "pub_key_b64", sp.getString(K_PUB_KEY, ""));
+                putIfPresent(clean, "priv_key_b64", sp.getString(K_PRIV_KEY, ""));
+                long keyType = sp.getLong(K_PHONE_KEY_TYPE, 0L);
+                if (keyType > 0) clean.put("phone_key_type", keyType);
+                putIfPresent(clean, "phone_server_registration_id_b64",
+                        sp.getString(K_PHONE_SERVER_REG_ID, ""));
+                putIfPresent(clean, "phone_registration_properties_b64",
+                        sp.getString(K_PHONE_REG_PROPERTIES, ""));
                 return clean.toString();
             } catch (Throwable t) {
                 Log.w(TAG, "buildScrubbedJsonForServer failed", t);
                 return null;
             }
         }
+    }
+
+    private static void putIfPresent(JSONObject obj, String key, String value) throws Exception {
+        if (!TextUtils.isEmpty(value)) obj.put(key, value);
+    }
+
+    /** Saves the Tachyon phone registration exported by the temporary Google helper. */
+    static void savePhoneRegistration(Context ctx, WaveRcsPhoneProto.Info info)
+            throws Exception {
+        if (info == null || info.token == null || info.token.length == 0) return;
+        String serverReg = WaveRcsPhoneRegistration.asUtf8(info.serverRegistrationId);
+        if (TextUtils.isEmpty(serverReg) && info.serverRegistrationId != null) {
+            serverReg = WaveRcsPhoneRegistration.toBase64(info.serverRegistrationId);
+        }
+        prefs(ctx).edit()
+                .putString(K_PHONE_TOKEN, WaveRcsPhoneRegistration.toBase64(info.token))
+                .putLong(K_PHONE_TOKEN_EXPIRES, info.expiresAtMs)
+                .putString(K_REG_ID, serverReg)
+                .putString(K_PUB_KEY, WaveRcsPhoneRegistration.toBase64(info.publicKey))
+                .putString(K_PRIV_KEY, WaveRcsPhoneRegistration.toBase64(info.privateKey))
+                .putLong(K_PHONE_KEY_TYPE, 1L)
+                .putString(K_PHONE_SERVER_REG_ID,
+                        WaveRcsPhoneRegistration.toBase64(info.serverRegistrationId))
+                .apply();
     }
 
     public static String resolveDefaultAcsUrl(Context ctx) {

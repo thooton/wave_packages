@@ -1,6 +1,7 @@
 package com.android.mms.wave;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.text.TextUtils;
 import android.util.Log;
@@ -384,6 +385,7 @@ public final class WaveRcsProvisioner {
             String scrubbed = null;
             boolean haveConfig = false;
             String googlePathError = null;
+            String bugleSeedJson = null;
             if (!flags.usesCarrierOtp()) {
                 emit(cb, 3, "Registering RCS",
                         "Verifying phone number with carrier & Google...");
@@ -406,6 +408,21 @@ public final class WaveRcsProvisioner {
                             stage, extracted.configJson, TextUtils.isEmpty(extracted.acsUrl)
                                     ? carrierAcsUrl : extracted.acsUrl);
                     haveConfig = true;
+                    WaveRcsPhoneProto.Info phoneReg = waitForPhoneRegistration(30);
+                    if (phoneReg != null) {
+                        WaveRcsAcsClient.savePhoneRegistration(stage, phoneReg);
+                        long left = phoneReg.expiresAtMs > 0
+                                ? (phoneReg.expiresAtMs - System.currentTimeMillis()) / 1000L : -1;
+                        Log.i(TAG, "exported phone RCS registration from Google Messages "
+                                + "(token_len=" + (phoneReg.token == null ? 0 : phoneReg.token.length)
+                                + ", expires_in_s=" + left
+                                + ", pub_len=" + (phoneReg.publicKey == null ? 0 : phoneReg.publicKey.length)
+                                + ", priv_len=" + (phoneReg.privateKey == null ? 0 : phoneReg.privateKey.length) + ")");
+                        record("Google Messages completed phone RCS registration.");
+                    } else {
+                        Log.w(TAG, "Google Messages did not store phone RCS registration within 30s");
+                        record("Google Messages did not store phone RCS registration within 30s.");
+                    }
                 } else {
                     String why = extracted != null && !TextUtils.isEmpty(extracted.error)
                             ? extracted.error
@@ -431,7 +448,9 @@ public final class WaveRcsProvisioner {
                     if (TextUtils.isEmpty(carrierAcsUrl)) {
                         throw new java.io.IOException("No RCS configuration server was provided for this SIM");
                     }
+                    WaveRcsAcsClient.takeBugleSeedJson();
                     scrubbed = runCarrierOtpBootstrap(stage, carrierAcsUrl, flags);
+                    bugleSeedJson = WaveRcsAcsClient.takeBugleSeedJson();
                 } catch (java.io.IOException e) {
                     // For a carrier that verifies through Google, the fallback failing is
                     // expected; the Google path's failure is the one worth reporting.
@@ -443,6 +462,27 @@ public final class WaveRcsProvisioner {
                     throw e;
                 }
                 haveConfig = true;
+            }
+
+            // Carrier-OTP carriers do not use Google's UPI flow, so the helper never receives a
+            // config and never performs Tachyon registration by itself. Seed its provisioning
+            // cache from the carrier XML we just obtained, then let its normal startup
+            // registration (with real DroidGuard) write the phone token for the bridge.
+            if (!TextUtils.isEmpty(bugleSeedJson)) {
+                WaveRcsPhoneProto.Info phoneReg = seedBugleConfigForRegistration(
+                        tm, stage, bugleSeedJson, carrierAcsUrl);
+                if (phoneReg != null) {
+                    WaveRcsAcsClient.savePhoneRegistration(stage, phoneReg);
+                    long left = phoneReg.expiresAtMs > 0
+                            ? (phoneReg.expiresAtMs - System.currentTimeMillis()) / 1000L : -1;
+                    Log.i(TAG, "exported phone RCS registration from seeded Google Messages "
+                            + "(token_len=" + (phoneReg.token == null ? 0 : phoneReg.token.length)
+                            + ", expires_in_s=" + left + ")");
+                    record("Google Messages completed phone RCS registration.");
+                } else {
+                    Log.w(TAG, "seeded Google Messages did not store phone RCS registration within 35s");
+                    record("Google Messages did not store phone RCS registration within 35s.");
+                }
             }
 
             {
@@ -625,6 +665,119 @@ public final class WaveRcsProvisioner {
             this.acsUrl = acsUrl;
             this.error = error;
         }
+    }
+
+    private static String xmlEsc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&apos;");
+    }
+
+    private static String shEsc(String s) {
+        return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
+    }
+
+    /**
+     * Writes the carrier-derived configuration into Google Messages' provisioning cache for this
+     * SIM and starts it so its authenticated startup Tachyon registration runs. The helper is
+     * still installed as the default SMS app here and is removed in the normal cleanup step.
+     */
+    private WaveRcsPhoneProto.Info seedBugleConfigForRegistration(
+            TelephonyManager tm, Context stage, String seedJson, String acsUrl) {
+        File seedFile = null;
+        try {
+            String iccid = "";
+            try {
+                if (tm != null) {
+                    String raw = tm.getSimSerialNumber();
+                    if (raw != null) iccid = raw.replaceAll("[^0-9A-Za-z]", "");
+                }
+            } catch (Throwable ignored) {}
+            if (TextUtils.isEmpty(iccid)) {
+                record("Could not seed Google registration: the SIM has no ICCID.");
+                return null;
+            }
+            String msisdn = WaveRcsAcsClient.getMsisdn(stage);
+            String session = java.util.UUID.randomUUID().toString();
+            String prefsXml = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+                    + "<map>\n"
+                    + "    <int name=\"provisioning_engine_replay_count_key\" value=\"0\" />\n"
+                    + "    <string name=\"provisioning_engine_provisioning_session_id_key\">"
+                    + xmlEsc(session) + "</string>\n"
+                    + "    <string name=\"provisioning_engine_msisdn_key\">"
+                    + xmlEsc(msisdn) + "</string>\n"
+                    + "    <long name=\"provisioning_engine_next_retry_time_key\" value=\"0\" />\n"
+                    + "    <boolean name=\"provisioning_engine_finished_provisioning_attempt_key\" value=\"true\" />\n"
+                    + "    <boolean name=\"provisioning_engine_has_provisioned_once_key_v2\" value=\"true\" />\n"
+                    + "    <string name=\"provisioning_engine_rcs_configuration\">"
+                    + xmlEsc(seedJson) + "</string>\n"
+                    + "    <string name=\"provisioning_engine_state_key\">ConfiguredState</string>\n"
+                    + "    <int name=\"provisioning_engine_retry_count_key\" value=\"0\" />\n"
+                    + "    <string name=\"provisioning_engine_acs_url\">" + xmlEsc(acsUrl) + "</string>\n"
+                    + "</map>\n";
+            seedFile = new File(ctx.getCacheDir(), "wave_bugle_seed_" + session + ".xml");
+            FileOutputStream fos = new FileOutputStream(seedFile);
+            try {
+                fos.write(prefsXml.getBytes(StandardCharsets.UTF_8));
+            } finally {
+                fos.close();
+            }
+            String prefsName = "provisioning_engine_state_cache_" + iccid + ".pref.xml";
+            String script =
+                    "am force-stop " + PKG_BUGLE + " 2>/dev/null || true; "
+                    + "DIR=/data/data/" + PKG_BUGLE + "/shared_prefs; "
+                    + "DST=\"$DIR/" + prefsName + "\"; SRC=" + shEsc(seedFile.getAbsolutePath()) + "; "
+                    + "UID_N=$(stat -c %u /data/data/" + PKG_BUGLE + " 2>/dev/null); "
+                    + "GID_N=$(stat -c %g /data/data/" + PKG_BUGLE + " 2>/dev/null); "
+                    + "set -- $(ls -Zd /data/data/" + PKG_BUGLE + " 2>/dev/null); CTX=\"$1\"; "
+                    + "mkdir -p \"$DIR\"; "
+                    + "cp \"$SRC\" \"$DST\" 2>/dev/null || exit 0; "
+                    + "[ -n \"$UID_N\" ] && [ -n \"$GID_N\" ] && chown \"$UID_N:$GID_N\" \"$DIR\" \"$DST\" 2>/dev/null || true; "
+                    + "chmod 771 \"$DIR\" 2>/dev/null || true; chmod 660 \"$DST\" 2>/dev/null || true; "
+                    + "[ -n \"$CTX\" ] && chcon \"$CTX\" \"$DST\" 2>/dev/null || true; "
+                    + "rm -f \"$SRC\" 2>/dev/null || true";
+            suExec(script);
+            record("Seeded the carrier config into the temporary Google helper for phone registration.");
+            suExec("setprop persist.gmscompat.allow_icc_auth 1");
+            try {
+                triggerBugleBroadcasts();
+                return waitForPhoneRegistration(35);
+            } finally {
+                suExec("setprop persist.gmscompat.allow_icc_auth 0");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "seed Google registration failed: " + t.getMessage());
+            return null;
+        } finally {
+            if (seedFile != null) try { seedFile.delete(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private WaveRcsPhoneProto.Info waitForPhoneRegistration(int seconds)
+            throws InterruptedException {
+        long start = SystemClock.elapsedRealtime();
+        long deadline = start + seconds * 1000L;
+        boolean restarted = false;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            checkCancelled();
+            WaveRcsPhoneProto.Info info = WaveRcsPhoneRegistration.readLatest(ctx);
+            if (info != null && info.token != null && info.token.length > 0) return info;
+            if (!restarted && SystemClock.elapsedRealtime() - start >= 7000L) {
+                restarted = true;
+                Log.i(TAG, "restarting Google Messages to complete phone RCS registration");
+                record("Restarting Google Messages to complete phone RCS registration.");
+                // Its first startup often ran before the RCS config became active. Restarting now
+                // lets the startup registration task see the active config and write the phone
+                // token; provisioning is already complete, so this does not verify the number again.
+                record("Restarting Google Messages to complete phone RCS registration.");
+                try {
+                    suExec("am force-stop " + PKG_BUGLE + " 2>/dev/null || true");
+                    triggerBugleBroadcasts();
+                } catch (Throwable ignored) {}
+            }
+            sleepQuiet(1500L);
+        }
+        return null;
     }
 
     private ExtractedConfig runHeadlessProvisioningAndPoll(ProgressListener cb) throws Exception {
