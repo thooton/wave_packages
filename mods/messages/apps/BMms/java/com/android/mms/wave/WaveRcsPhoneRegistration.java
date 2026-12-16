@@ -35,7 +35,8 @@ final class WaveRcsPhoneRegistration {
                 + "FOUND=''; "
                 + "for F in \"$DIR\"/*; do "
                 + "  case \"$F\" in *-wal|*-shm|*-journal) continue;; esac; "
-                + "  if grep -q 'CREATE TABLE settings' \"$F\" \"$F-wal\" 2>/dev/null; then FOUND=\"$F\"; break; fi; "
+                + "  if grep -q 'CREATE TABLE settings' \"$F\" 2>/dev/null || "
+                + "grep -q 'CREATE TABLE settings' \"$F-wal\" 2>/dev/null; then FOUND=\"$F\"; break; fi; "
                 + "done; "
                 + "[ -n \"$FOUND\" ] || exit 0; "
                 + "cp \"$FOUND\" \"$DST\" 2>/dev/null || exit 0; "
@@ -43,8 +44,10 @@ final class WaveRcsPhoneRegistration {
                 + "cp \"$FOUND-shm\" \"$DST-shm\" 2>/dev/null || true; "
                 + "UID_N=$(stat -c %u /data/data/com.android.mms 2>/dev/null); "
                 + "GID_N=$(stat -c %g /data/data/com.android.mms 2>/dev/null); "
+                + "set -- $(ls -Zd /data/data/com.android.mms/cache 2>/dev/null); CTX=\"$1\"; "
                 + "[ -n \"$UID_N\" ] && [ -n \"$GID_N\" ] && chown \"$UID_N:$GID_N\" \"$DST\"* 2>/dev/null || true; "
                 + "chmod 600 \"$DST\"* 2>/dev/null || true; "
+                + "[ -n \"$CTX\" ] && chcon \"$CTX\" \"$DST\"* 2>/dev/null || true; "
                 + "echo COPIED";
         if (!runRoot(script).contains("COPIED")) {
             cleanup(stage);

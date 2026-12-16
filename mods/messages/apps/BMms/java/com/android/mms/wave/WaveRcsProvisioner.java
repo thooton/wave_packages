@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.SystemClock;
 import android.telephony.TelephonyManager;
 import android.text.TextUtils;
+import android.util.Base64;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -17,6 +18,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
@@ -343,6 +346,7 @@ public final class WaveRcsProvisioner {
                     + "cmd appops set " + PKG_GMS + " RECEIVE_SMS allow >/dev/null 2>&1 || true; "
                     + "pm grant " + PKG_GMS + " android.permission.READ_PHONE_STATE 2>/dev/null || true");
             configureDenyList();
+            seedGmsInstanceIdentity();
 
             emit(cb, 2, "Initializing Play Services",
                     "Running background device check-in (no UI)...");
@@ -386,7 +390,38 @@ public final class WaveRcsProvisioner {
             boolean haveConfig = false;
             String googlePathError = null;
             String bugleSeedJson = null;
-            if (!flags.usesCarrierOtp()) {
+            String existingAcs = WaveRcsAcsClient.getAcsUrl(ctx);
+            String existingHost = WaveRcsAcsEndpoint.hostForLog(existingAcs);
+            String carrierHost = WaveRcsAcsEndpoint.hostForLog(carrierAcsUrl);
+            boolean sameAcs = !TextUtils.isEmpty(existingHost) && !TextUtils.isEmpty(carrierHost)
+                    && existingHost.equalsIgnoreCase(carrierHost);
+            long validLeftMs = WaveRcsAcsClient.getValidUntilMs(ctx) - System.currentTimeMillis();
+            boolean canReuse = WaveRcsAcsClient.isConfigured(ctx) && sameAcs
+                    && validLeftMs > 6L * 3600L * 1000L;
+            if (!canReuse && flags.usesCarrierOtp()) {
+                record("Existing RCS config not reusable (configured="
+                        + WaveRcsAcsClient.isConfigured(ctx) + ", sameServer=" + sameAcs
+                        + ", validForHours=" + Math.max(0L, validLeftMs / 3600000L) + ").");
+            }
+            if (canReuse) {
+                emit(cb, 3, "Registering RCS",
+                        "Refreshing the existing carrier config over HTTPS...");
+                checkCancelled();
+                credentials.importOwner();
+                WaveRcsAcsClient.takeBugleSeedJson();
+                try {
+                    scrubbed = WaveRcsAcsClient.refreshViaHttps(stage);
+                } catch (Exception e) {
+                    throw new IOException("Refreshing the existing RCS configuration failed: "
+                            + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName()), e);
+                }
+                bugleSeedJson = WaveRcsAcsClient.takeBugleSeedJson();
+                if (TextUtils.isEmpty(scrubbed) || TextUtils.isEmpty(bugleSeedJson)) {
+                    throw new IOException("The existing RCS configuration did not return a usable refresh");
+                }
+                record("Reused the existing RCS config over HTTPS without re-verifying this number.");
+                haveConfig = true;
+            } else if (!flags.usesCarrierOtp()) {
                 emit(cb, 3, "Registering RCS",
                         "Verifying phone number with carrier & Google...");
                 checkCancelled();
@@ -672,6 +707,68 @@ public final class WaveRcsProvisioner {
     }
 
     /**
+     * Pre-seeds the temporary sandboxed GMS before its first start so Constellation can issue an
+     * IID token for Google Messages' Tachyon phone registration without a Google account.
+     */
+    private void seedGmsInstanceIdentity() {
+        File appIdFile = null;
+        File constellationFile = null;
+        try {
+            KeyPairGenerator kpg = KeyPairGenerator.getInstance("EC");
+            kpg.initialize(256);
+            KeyPair kp = kpg.generateKeyPair();
+            String priv = Base64.encodeToString(kp.getPrivate().getEncoded(), Base64.NO_WRAP);
+            String pub = Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP);
+            String token = WaveRcsGmsSeed.newIidToken();
+            long now = System.currentTimeMillis();
+            String suffix = java.util.UUID.randomUUID().toString();
+            appIdFile = new File(ctx.getCacheDir(), "wave_gms_appid_" + suffix + ".xml");
+            constellationFile = new File(ctx.getCacheDir(), "wave_gms_constellation_" + suffix + ".xml");
+            FileOutputStream a = new FileOutputStream(appIdFile);
+            try {
+                a.write(WaveRcsGmsSeed.buildAppIdXml(now, token).getBytes(StandardCharsets.UTF_8));
+            } finally {
+                a.close();
+            }
+            FileOutputStream c = new FileOutputStream(constellationFile);
+            try {
+                c.write(WaveRcsGmsSeed.buildConstellationXml(priv, pub)
+                        .getBytes(StandardCharsets.UTF_8));
+            } finally {
+                c.close();
+            }
+            String script =
+                    "DIR=/data/data/" + PKG_GMS + "/shared_prefs; "
+                    + "NB=/data/data/" + PKG_GMS + "/no_backup; "
+                    + "UID_N=$(stat -c %u /data/data/" + PKG_GMS + " 2>/dev/null); "
+                    + "GID_N=$(stat -c %g /data/data/" + PKG_GMS + " 2>/dev/null); "
+                    + "set -- $(ls -Zd /data/data/" + PKG_GMS + " 2>/dev/null); CTX=\"$1\"; "
+                    + "mkdir -p \"$DIR\" \"$NB\"; "
+                    + "cp " + shEsc(appIdFile.getAbsolutePath()) + " \"$DIR/com.google.android.gms.appid.xml\" 2>/dev/null || exit 0; "
+                    + "cp " + shEsc(constellationFile.getAbsolutePath()) + " \"$DIR/constellation_prefs.xml\" 2>/dev/null || exit 0; "
+                    + "touch \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
+                    + "[ -n \"$UID_N\" ] && [ -n \"$GID_N\" ] && chown \"$UID_N:$GID_N\" \"$DIR\" \"$NB\" \"$DIR/com.google.android.gms.appid.xml\" \"$DIR/constellation_prefs.xml\" \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
+                    + "chmod 771 \"$DIR\" 2>/dev/null || true; chmod 700 \"$NB\" 2>/dev/null || true; "
+                    + "chmod 660 \"$DIR/com.google.android.gms.appid.xml\" \"$DIR/constellation_prefs.xml\" 2>/dev/null || true; "
+                    + "chmod 600 \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
+                    + "[ -n \"$CTX\" ] && chcon \"$CTX\" \"$DIR\" \"$NB\" \"$DIR/com.google.android.gms.appid.xml\" \"$DIR/constellation_prefs.xml\" \"$NB/com.google.android.gms.appid-no-backup\" 2>/dev/null || true; "
+                    + "echo SEEDED";
+            String result = suOut(script).trim();
+            if (result.contains("SEEDED")) {
+                record("Seeded sandboxed GMS Instance ID and Constellation key caches.");
+            } else {
+                record("Could not seed sandboxed GMS Instance ID cache; phone registration may fail.");
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "seed GMS identity failed: " + t.getMessage());
+            record("Could not seed sandboxed GMS Instance ID cache: " + t.getMessage());
+        } finally {
+            if (appIdFile != null) try { appIdFile.delete(); } catch (Throwable ignored) {}
+            if (constellationFile != null) try { constellationFile.delete(); } catch (Throwable ignored) {}
+        }
+    }
+
+    /**
      * Writes the carrier-derived configuration into Google Messages' provisioning cache for this
      * SIM and starts it so its authenticated startup Tachyon registration runs. The helper is
      * still installed as the default SMS app here and is removed in the normal cleanup step.
@@ -720,10 +817,18 @@ public final class WaveRcsProvisioner {
             record("Seeded the carrier config into the temporary Google helper for phone registration.");
             suExec("setprop persist.gmscompat.allow_icc_auth 1");
             try {
+                // The carrier OTP path restored our app as default SMS to receive the code;
+                // Google Messages only runs Tachyon registration while it is the default SMS app.
+                setDefaultSmsApp(PKG_BUGLE, ACT_BUGLE);
+                suExec("cmd appops set " + PKG_BUGLE + " RECEIVE_SMS default >/dev/null 2>&1 || true");
                 triggerBugleBroadcasts();
                 return waitForPhoneRegistration(35, false);
             } finally {
                 suExec("setprop persist.gmscompat.allow_icc_auth 0");
+                try {
+                    setDefaultSmsApp(PKG_BMMS, ACT_BMMS);
+                } catch (Throwable ignored) {}
+                suExec("cmd appops set " + PKG_BUGLE + " RECEIVE_SMS ignore >/dev/null 2>&1 || true");
             }
         } catch (Throwable t) {
             Log.w(TAG, "seed Google registration failed: " + t.getMessage());

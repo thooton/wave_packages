@@ -45,6 +45,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -125,6 +126,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
 
     private final Map<String, Object> sendWaiters = new HashMap<String, Object>();
     private final Map<String, Long> pendingTargetChecks = new HashMap<String, Long>();
+    private final Map<String, List<String>> pendingRcsChecks = new LinkedHashMap<String, List<String>>();
 
     private final BroadcastReceiver alarmReceiver = new BroadcastReceiver() {
         @Override
@@ -1186,13 +1188,23 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
             }
         }
         if (toCheck.isEmpty()) return;
+        final String serverReqId = serverServices != 0
+                ? "q-" + java.util.UUID.randomUUID() : null;
+        final String localReqId = localServices != 0
+                ? "q-" + java.util.UUID.randomUUID() : null;
+        if (serverReqId != null && (serverServices & Body.SERVICE_RCS) != 0) {
+            rememberPendingRcsCheck(serverReqId, toCheck);
+        }
+        if (localReqId != null && (localServices & Body.SERVICE_RCS) != 0) {
+            rememberPendingRcsCheck(localReqId, toCheck);
+        }
         handler.post(new Runnable() {
             @Override
             public void run() {
                 try {
                     PushClient cur = client;
                     if (serverServices != 0 && cur != null && cur.isConnected()) {
-                        cur.sendBody(Body.targetCheck("q-" + java.util.UUID.randomUUID(), toCheck,
+                        cur.sendBody(Body.targetCheck(serverReqId, toCheck,
                                 serverServices, serverFeatures));
                     }
                 } catch (Throwable t) {
@@ -1201,7 +1213,7 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                 try {
                     WaveLocalCore curLocal = localCore;
                     if (localServices != 0 && curLocal != null && curLocal.isRunning()) {
-                        curLocal.sendBody(Body.targetCheck(java.util.UUID.randomUUID().toString(), toCheck,
+                        curLocal.sendBody(Body.targetCheck(localReqId, toCheck,
                                 localServices, localFeatures));
                     }
                 } catch (Throwable t) {
@@ -1209,6 +1221,18 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
                 }
             }
         });
+    }
+
+    private void rememberPendingRcsCheck(String reqId, List<String> targets) {
+        synchronized (pendingRcsChecks) {
+            while (pendingRcsChecks.size() >= 64) {
+                java.util.Iterator<String> it = pendingRcsChecks.keySet().iterator();
+                if (!it.hasNext()) break;
+                it.next();
+                it.remove();
+            }
+            pendingRcsChecks.put(reqId, new ArrayList<String>(targets));
+        }
     }
 
     /**
@@ -1863,6 +1887,10 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
      * not on RCS, which says nothing about iMessage. Which one a send uses is decided per send.
      */
     private void handleTargetCaps(Body body) {
+        List<String> checked = null;
+        synchronized (pendingRcsChecks) {
+            if (!TextUtils.isEmpty(body.reqId)) checked = pendingRcsChecks.remove(body.reqId);
+        }
         for (String im : body.registered) {
             config.setCapability(im, true);
         }
@@ -1871,6 +1899,14 @@ public final class WaveMmHost implements PushClient.Listener, WaveLocalCore.Call
         }
         for (String u : body.unregistered) {
             if (!containsIgnoreCase(body.rcsRegistered, u)) config.setRcsCapability(u, false);
+        }
+        if (checked != null) {
+            for (String t : checked) {
+                if (!containsIgnoreCase(body.rcsRegistered, t)
+                        && !containsIgnoreCase(body.unregistered, t)) {
+                    config.clearRcsCapability(t);
+                }
+            }
         }
         WaveMmUi.refreshActiveComposeHint();
     }

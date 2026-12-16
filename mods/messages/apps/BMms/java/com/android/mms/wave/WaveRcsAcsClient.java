@@ -185,6 +185,23 @@ public final class WaveRcsAcsClient {
             }
         }
 
+        /** Loads the existing saved credentials into the staging store for an HTTPS-only renewal. */
+        void importOwner() {
+            synchronized (RENEWAL) {
+                SharedPreferences source = prefs(owner);
+                SharedPreferences.Editor edit = prefs(stage).edit().clear();
+                for (java.util.Map.Entry<String, ?> entry : source.getAll().entrySet()) {
+                    String key = entry.getKey();
+                    Object value = entry.getValue();
+                    if (value instanceof String) edit.putString(key, (String) value);
+                    else if (value instanceof Boolean) edit.putBoolean(key, (Boolean) value);
+                    else if (value instanceof Integer) edit.putInt(key, (Integer) value);
+                    else if (value instanceof Long) edit.putLong(key, (Long) value);
+                }
+                edit.apply();
+            }
+        }
+
         String publish() throws IOException {
             synchronized (RENEWAL) {
                 String result = buildScrubbedJsonForServer(stage);
@@ -438,6 +455,7 @@ public final class WaveRcsAcsClient {
             }
             Log.i(TAG, "HTTPS ACS refresh succeeded (ver=" + parsed.version
                     + ", validity=" + sp.getLong(K_VALIDITY_SECS, 0L) + "s, xmlBytes=" + body.length() + ")");
+            rememberBugleSeed(body.trim(), acsUrl, parsed);
             return scrubbed;
         } catch (Exception e) {
             synchronized (RENEWAL) {

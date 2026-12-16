@@ -684,6 +684,14 @@ public final class WaveMmConfig {
         writeCap(capRcsCache, capsRcsSp, normalizedTarget, onRcs ? CAP_RCS : CAP_UNREGISTERED);
     }
 
+    /** Forgets a cached RCS answer when the bridge cannot determine reachability. */
+    public void clearRcsCapability(String normalizedTarget) {
+        if (TextUtils.isEmpty(normalizedTarget)) return;
+        String key = normalizedTarget.toLowerCase(Locale.ROOT);
+        capRcsCache.remove(key);
+        capsRcsSp.edit().remove(key).apply();
+    }
+
     /** A message with id (or send GUID) {@code id} went to or came from the contact: mark that service. */
     public void markReachable(String normalizedTarget, String id) {
         if (isRcsId(id)) {
