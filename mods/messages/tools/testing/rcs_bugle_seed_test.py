@@ -251,6 +251,8 @@ public class SeedTest {
   String xml = new String(Files.readAllBytes(Paths.get(a[0])), "UTF-8");
   String out = WaveRcsBugleSeed.buildConfigJson(xml, "https://acs.example/", "fallback", "fallback-acs", 0, 100L, 1797000000L);
   Files.write(Paths.get(a[1]), out.getBytes("UTF-8"));
+  String prefs = WaveRcsBugleSeed.buildPrefsXml(out, "https://acs.example/?a=1&b=2", "+15550100001", "session-1");
+  Files.write(Paths.get(a[2]), prefs.getBytes("UTF-8"));
  }
 }
 '''
@@ -261,10 +263,21 @@ try:
     (d / "SeedTest.java").write_text(HARNESS)
     (d / "fixture.xml").write_text(XML)
     subprocess.run(["javac", "-d", ".", "WaveRcsBugleSeed.java", "SeedTest.java"], cwd=d, check=True)
-    subprocess.run(["java", "-cp", ".", "com.android.mms.wave.SeedTest", "fixture.xml", "out.json"], cwd=d, check=True)
+    subprocess.run(["java", "-cp", ".", "com.android.mms.wave.SeedTest", "fixture.xml", "out.json", "prefs.xml"], cwd=d, check=True)
     out = json.loads((d / "out.json").read_text())
+    prefs_xml = (d / "prefs.xml").read_text()
 finally:
     shutil.rmtree(d, ignore_errors=True)
+
+import xml.etree.ElementTree as ET
+prefs = {e.get("name"): (e.text if e.tag == "string" else e.get("value"))
+         for e in ET.fromstring(prefs_xml)}
+assert prefs["provisioning_engine_state_key"] == "ConfiguredState"
+assert prefs["provisioning_engine_msisdn_key"] == "+15550100001"
+assert prefs["provisioning_engine_acs_url"] == "https://acs.example/?a=1&b=2"
+assert prefs["provisioning_engine_finished_provisioning_attempt_key"] == "true"
+assert prefs["provisioning_engine_has_provisioned_once_key_v2"] == "true"
+assert json.loads(prefs["provisioning_engine_rcs_configuration"]) == out
 
 def flat(v, pre=""):
     result = {}

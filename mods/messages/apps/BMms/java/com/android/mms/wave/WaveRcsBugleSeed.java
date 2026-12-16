@@ -305,6 +305,32 @@ final class WaveRcsBugleSeed {
                 .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
     }
 
+    /** Android SharedPreferences XML for the provisioning engine cache seed file. */
+    static String buildPrefsXml(String seedJson, String acsUrl, String msisdn, String session) {
+        return "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n"
+                + "<map>\n"
+                + "    <int name=\"provisioning_engine_replay_count_key\" value=\"0\" />\n"
+                + "    <string name=\"provisioning_engine_provisioning_session_id_key\">"
+                + xmlEsc(session) + "</string>\n"
+                + "    <string name=\"provisioning_engine_msisdn_key\">"
+                + xmlEsc(msisdn) + "</string>\n"
+                + "    <long name=\"provisioning_engine_next_retry_time_key\" value=\"0\" />\n"
+                + "    <boolean name=\"provisioning_engine_finished_provisioning_attempt_key\" value=\"true\" />\n"
+                + "    <boolean name=\"provisioning_engine_has_provisioned_once_key_v2\" value=\"true\" />\n"
+                + "    <string name=\"provisioning_engine_rcs_configuration\">"
+                + xmlEsc(seedJson) + "</string>\n"
+                + "    <string name=\"provisioning_engine_state_key\">ConfiguredState</string>\n"
+                + "    <int name=\"provisioning_engine_retry_count_key\" value=\"0\" />\n"
+                + "    <string name=\"provisioning_engine_acs_url\">" + xmlEsc(acsUrl) + "</string>\n"
+                + "</map>\n";
+    }
+
+    private static String xmlEsc(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                .replace("\"", "&quot;").replace("'", "&apos;");
+    }
+
     private static Map<String, Object> map() {
         return new LinkedHashMap<String, Object>();
     }
