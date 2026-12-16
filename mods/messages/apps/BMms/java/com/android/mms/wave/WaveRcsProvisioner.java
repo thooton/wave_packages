@@ -397,12 +397,19 @@ public final class WaveRcsProvisioner {
             boolean sameAcs = !TextUtils.isEmpty(existingHost) && !TextUtils.isEmpty(carrierHost)
                     && existingHost.equalsIgnoreCase(carrierHost);
             long validLeftMs = WaveRcsAcsClient.getValidUntilMs(ctx) - System.currentTimeMillis();
-            boolean canReuse = WaveRcsAcsClient.isConfigured(ctx) && sameAcs
+            boolean phoneRegUsable = WaveRcsAcsClient.hasUsablePhoneRegistration(ctx);
+            // Reusing the stored carrier config over HTTPS is only safe when this phone already
+            // has a usable Tachyon phone registration. Without one, the helper must register
+            // using a token minted for its own client identity through carrier verification;
+            // an HTTPS-refresh token minted for a newer client is rejected as an invalid
+            // identity proof.
+            boolean canReuse = phoneRegUsable && WaveRcsAcsClient.isConfigured(ctx) && sameAcs
                     && validLeftMs > 6L * 3600L * 1000L;
             if (!canReuse && flags.usesCarrierOtp()) {
                 record("Existing RCS config not reusable (configured="
                         + WaveRcsAcsClient.isConfigured(ctx) + ", sameServer=" + sameAcs
-                        + ", validForHours=" + Math.max(0L, validLeftMs / 3600000L) + ").");
+                        + ", validForHours=" + Math.max(0L, validLeftMs / 3600000L)
+                        + ", phoneRegistration=" + phoneRegUsable + ").");
             }
             if (canReuse) {
                 emit(cb, 3, "Registering RCS",
@@ -444,7 +451,7 @@ public final class WaveRcsProvisioner {
                             stage, extracted.configJson, TextUtils.isEmpty(extracted.acsUrl)
                                     ? carrierAcsUrl : extracted.acsUrl);
                     haveConfig = true;
-                    WaveRcsPhoneProto.Info phoneReg = waitForPhoneRegistration(35, true);
+                    WaveRcsPhoneProto.Info phoneReg = waitForPhoneRegistration(120, true);
                     if (phoneReg != null) {
                         WaveRcsAcsClient.savePhoneRegistration(stage, phoneReg);
                         long left = phoneReg.expiresAtMs > 0
@@ -456,8 +463,8 @@ public final class WaveRcsProvisioner {
                                 + ", priv_len=" + (phoneReg.privateKey == null ? 0 : phoneReg.privateKey.length) + ")");
                         record("Google Messages completed phone RCS registration.");
                     } else {
-                        Log.w(TAG, "Google Messages did not store phone RCS registration within 35s");
-                        record("Google Messages did not store phone RCS registration within 35s.");
+                        Log.w(TAG, "Google Messages did not store phone RCS registration within 120s");
+                        record("Google Messages did not store phone RCS registration within 120s.");
                         phoneRegMissing = true;
                     }
                 } else {
@@ -517,8 +524,8 @@ public final class WaveRcsProvisioner {
                             + ", expires_in_s=" + left + ")");
                     record("Google Messages completed phone RCS registration.");
                 } else {
-                    Log.w(TAG, "seeded Google Messages did not store phone RCS registration within 35s");
-                    record("Google Messages did not store phone RCS registration within 35s.");
+                    Log.w(TAG, "seeded Google Messages did not store phone RCS registration within 120s");
+                    record("Google Messages did not store phone RCS registration within 120s.");
                     phoneRegMissing = true;
                 }
             }
@@ -559,15 +566,15 @@ public final class WaveRcsProvisioner {
                 scrubbed = credentials.publish();
 
                 // Without a Tachyon phone registration, RCS messages cannot be sent (the server
-                // answers NEEDS_TACHYGRAM_REGISTER). Keep the carrier config so a retry can reuse
-                // it over HTTPS without another verification text, but report the failure
-                // instead of claiming RCS is ready.
+                // answers NEEDS_TACHYGRAM_REGISTER). Keep the carrier config, but report the
+                // failure instead of claiming RCS is ready. A retry will re-verify the number
+                // because the missing phone registration requires a fresh carrier-issued token.
                 if (phoneRegMissing && !WaveRcsAcsClient.hasUsablePhoneRegistration(ctx)) {
                     record("Phone RCS registration is missing; not connecting RCS.");
                     return new Result(false, msisdn, httpsVerified, googleRemoved, false,
                             "Google did not accept this phone's RCS registration, so RCS messages"
-                                    + " can't be sent yet. Your carrier RCS settings were saved, so"
-                                    + " trying again won't need another verification text.");
+                                    + " can't be sent yet. Your carrier RCS settings were saved,"
+                                    + " but trying again will verify your number by text message again.");
                 }
 
                 // --- Step 6: Connect RCS (Direct on-device or Bridge server) ---
@@ -827,7 +834,7 @@ public final class WaveRcsProvisioner {
                 setDefaultSmsApp(PKG_BUGLE, ACT_BUGLE);
                 suExec("cmd appops set " + PKG_BUGLE + " RECEIVE_SMS default >/dev/null 2>&1 || true");
                 triggerBugleBroadcasts();
-                return waitForPhoneRegistration(35, false);
+                return waitForPhoneRegistration(120, false);
             } finally {
                 suExec("setprop persist.gmscompat.allow_icc_auth 0");
                 try {

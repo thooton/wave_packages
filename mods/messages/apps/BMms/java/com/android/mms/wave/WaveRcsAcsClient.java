@@ -409,6 +409,10 @@ public final class WaveRcsAcsClient {
         appendParam(q, "terminal_model", model);
         appendParam(q, "terminal_sw_version", swVer);
         appendParam(q, "client_vendor", "Goog");
+        // The helper presents this token to Tachyon with Google Messages' real client identity.
+        // Renewal of the stored bridge credentials uses the newer Messages client identity;
+        // initial phone registration is handled only by the carrier-OTP bootstrap path, which
+        // mints a token for the helper's own client version.
         appendParam(q, "client_version", "20261203-04.03");
         appendParam(q, "rcs_profile", "UP_T");
         appendParam(q, "rcs_version", "5.1B");
