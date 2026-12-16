@@ -408,7 +408,7 @@ public final class WaveRcsProvisioner {
                             stage, extracted.configJson, TextUtils.isEmpty(extracted.acsUrl)
                                     ? carrierAcsUrl : extracted.acsUrl);
                     haveConfig = true;
-                    WaveRcsPhoneProto.Info phoneReg = waitForPhoneRegistration(30);
+                    WaveRcsPhoneProto.Info phoneReg = waitForPhoneRegistration(35, true);
                     if (phoneReg != null) {
                         WaveRcsAcsClient.savePhoneRegistration(stage, phoneReg);
                         long left = phoneReg.expiresAtMs > 0
@@ -420,8 +420,8 @@ public final class WaveRcsProvisioner {
                                 + ", priv_len=" + (phoneReg.privateKey == null ? 0 : phoneReg.privateKey.length) + ")");
                         record("Google Messages completed phone RCS registration.");
                     } else {
-                        Log.w(TAG, "Google Messages did not store phone RCS registration within 30s");
-                        record("Google Messages did not store phone RCS registration within 30s.");
+                        Log.w(TAG, "Google Messages did not store phone RCS registration within 35s");
+                        record("Google Messages did not store phone RCS registration within 35s.");
                     }
                 } else {
                     String why = extracted != null && !TextUtils.isEmpty(extracted.error)
@@ -721,7 +721,7 @@ public final class WaveRcsProvisioner {
             suExec("setprop persist.gmscompat.allow_icc_auth 1");
             try {
                 triggerBugleBroadcasts();
-                return waitForPhoneRegistration(35);
+                return waitForPhoneRegistration(35, false);
             } finally {
                 suExec("setprop persist.gmscompat.allow_icc_auth 0");
             }
@@ -733,7 +733,7 @@ public final class WaveRcsProvisioner {
         }
     }
 
-    private WaveRcsPhoneProto.Info waitForPhoneRegistration(int seconds)
+    private WaveRcsPhoneProto.Info waitForPhoneRegistration(int seconds, boolean restartWhenMissing)
             throws InterruptedException {
         long start = SystemClock.elapsedRealtime();
         long deadline = start + seconds * 1000L;
@@ -742,7 +742,8 @@ public final class WaveRcsProvisioner {
             checkCancelled();
             WaveRcsPhoneProto.Info info = WaveRcsPhoneRegistration.readLatest(ctx);
             if (info != null && info.token != null && info.token.length > 0) return info;
-            if (!restarted && SystemClock.elapsedRealtime() - start >= 7000L) {
+            if (restartWhenMissing && !restarted
+                    && SystemClock.elapsedRealtime() - start >= 12000L) {
                 restarted = true;
                 Log.i(TAG, "restarting Google Messages to complete phone RCS registration");
                 record("Restarting Google Messages to complete phone RCS registration.");
