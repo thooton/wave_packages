@@ -30,7 +30,7 @@ arm() {
     since=$(adb shell 'date +%s' | tr -d '\r\n')
     [[ $since =~ ^[0-9]+$ ]] || { echo 'Could not read device time' >&2; return 1; }
     python3 "$here/inbox_launch_bench.py" --runs "$runs" --modes "$modes" --label "$label" \
-        --round "$3" --matched --samples "$out" | awk '/ (displayed|inbox_rows|inbox_cursor) /'
+        --round "$3" --matched --samples "$out" | awk '/^[A-F] / && !/ run [0-9]+:/'
     echo "== FATAL/ANR ($label):"
     adb logcat -d -T "$since.000" -b main -b system -b crash \
         | awk '/ANR in|FATAL EXCEPTION/ && ++count <= 10'
