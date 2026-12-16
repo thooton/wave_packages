@@ -818,6 +818,14 @@ public final class WaveRcsAcsClient {
                 .apply();
     }
 
+    /** True when a Tachyon phone registration token is stored and valid for at least an hour. */
+    static boolean hasUsablePhoneRegistration(Context ctx) {
+        SharedPreferences sp = prefs(ctx);
+        if (TextUtils.isEmpty(sp.getString(K_PHONE_TOKEN, ""))) return false;
+        long expires = sp.getLong(K_PHONE_TOKEN_EXPIRES, 0L);
+        return expires <= 0L || expires - System.currentTimeMillis() > 3600L * 1000L;
+    }
+
     public static String resolveDefaultAcsUrl(Context ctx) {
         try {
             TelephonyManager tm = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);

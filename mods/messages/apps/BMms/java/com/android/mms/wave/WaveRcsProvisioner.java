@@ -390,6 +390,7 @@ public final class WaveRcsProvisioner {
             boolean haveConfig = false;
             String googlePathError = null;
             String bugleSeedJson = null;
+            boolean phoneRegMissing = false;
             String existingAcs = WaveRcsAcsClient.getAcsUrl(ctx);
             String existingHost = WaveRcsAcsEndpoint.hostForLog(existingAcs);
             String carrierHost = WaveRcsAcsEndpoint.hostForLog(carrierAcsUrl);
@@ -457,6 +458,7 @@ public final class WaveRcsProvisioner {
                     } else {
                         Log.w(TAG, "Google Messages did not store phone RCS registration within 35s");
                         record("Google Messages did not store phone RCS registration within 35s.");
+                        phoneRegMissing = true;
                     }
                 } else {
                     String why = extracted != null && !TextUtils.isEmpty(extracted.error)
@@ -517,6 +519,7 @@ public final class WaveRcsProvisioner {
                 } else {
                     Log.w(TAG, "seeded Google Messages did not store phone RCS registration within 35s");
                     record("Google Messages did not store phone RCS registration within 35s.");
+                    phoneRegMissing = true;
                 }
             }
 
@@ -554,6 +557,18 @@ public final class WaveRcsProvisioner {
 
                 checkCancelled();
                 scrubbed = credentials.publish();
+
+                // Without a Tachyon phone registration, RCS messages cannot be sent (the server
+                // answers NEEDS_TACHYGRAM_REGISTER). Keep the carrier config so a retry can reuse
+                // it over HTTPS without another verification text, but report the failure
+                // instead of claiming RCS is ready.
+                if (phoneRegMissing && !WaveRcsAcsClient.hasUsablePhoneRegistration(ctx)) {
+                    record("Phone RCS registration is missing; not connecting RCS.");
+                    return new Result(false, msisdn, httpsVerified, googleRemoved, false,
+                            "Google did not accept this phone's RCS registration, so RCS messages"
+                                    + " can't be sent yet. Your carrier RCS settings were saved, so"
+                                    + " trying again won't need another verification text.");
+                }
 
                 // --- Step 6: Connect RCS (Direct on-device or Bridge server) ---
                 boolean useDirect = host != null && (host.config().isRcsDirect()
