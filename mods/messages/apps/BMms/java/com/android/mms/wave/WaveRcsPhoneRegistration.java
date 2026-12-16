@@ -12,8 +12,8 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Reads the Tachyon phone registration that the temporary Google Messages helper writes to its
- * settings table in bugle_db (key=TACHYON_PHONE, sub_key=TachyonPhoneDataService, data=Lavbp proto).
+ * Reads the Tachyon phone registration that the temporary Google Messages helper writes to the
+ * settings table (key="2", sub_key=phone number, data=Lavbp proto) in its databases directory.
  * The bridge cannot perform initial Tachyon registration because Register requires an on-device
  * DroidGuard attestation; it can use the exported auth token and Curve25519 identity key to send
  * messages and renew the token with signed RegisterRefresh.
