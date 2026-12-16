@@ -76,6 +76,12 @@ public final class WaveRcsAcsClient {
 
     /** Test hook (mock carrier) leaves this clear; real carrier OTP stores a Bugle seed config. */
     private static volatile String sLastBugleSeedJson;
+    private static volatile boolean sSetupInProgress;
+
+    /** True while the RCS setup wizard is staging changes, so background sync stays hands-off. */
+    public static boolean isSetupInProgress() {
+        return sSetupInProgress;
+    }
 
     private WaveRcsAcsClient() {}
 
@@ -172,6 +178,7 @@ public final class WaveRcsAcsClient {
         private final java.util.Map<String, ?> before;
 
         BootstrapStore(Context context) {
+            sSetupInProgress = true;
             owner = context.getApplicationContext();
             stage = new android.content.ContextWrapper(owner) {
                 @Override public Context getApplicationContext() { return this; }
@@ -229,6 +236,7 @@ public final class WaveRcsAcsClient {
 
         @Override public void close() {
             prefs(stage).edit().clear().apply();
+            sSetupInProgress = false;
         }
     }
 

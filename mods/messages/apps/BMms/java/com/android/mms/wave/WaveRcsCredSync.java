@@ -41,6 +41,7 @@ public final class WaveRcsCredSync {
      */
     public static boolean syncIfNewer(Context ctx, WaveMmHost host, boolean force) {
         if (ctx == null || host == null) return false;
+        if (WaveRcsAcsClient.isSetupInProgress()) return false;
         try {
             if (WaveRcsAcsClient.isConfigured(ctx) && WaveRcsAcsClient.isEnabled(ctx)) {
                 String scrubbed = null;
@@ -82,6 +83,7 @@ public final class WaveRcsCredSync {
      */
     public static boolean recoverRejectedToken(Context ctx, WaveMmHost host) {
         if (ctx == null || host == null) return false;
+        if (WaveRcsAcsClient.isSetupInProgress()) return false;
         try {
             long now = System.currentTimeMillis();
             if (!RECOVERY.claim(now)) return false;
