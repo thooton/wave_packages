@@ -1,11 +1,13 @@
 package com.dreamingspanish.xp3.catalog;
 
 import com.xp3.common.Check;
+import com.xp3.common.Http;
 import com.xp3.common.Json;
 import com.xp3.common.TestServer;
 import com.xp3.common.TestServer.Reply;
 
 import java.io.File;
+import java.net.URI;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,12 +23,24 @@ public final class CatalogTest {
     private static final String GUEST = "synthetic-test-token";
     private static final String BUNNY = "https://app.dreaming.com/api/bunny/test-url-token/" + ID;
     private static final String CF = "https://customer-l8n40akujbwklfhd.cloudflarestream.com/test-token";
+    private static final String MEDIA = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts\n";
+    private static final String MASTER = "#EXTM3U\r\n"
+        + "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",URI=\"subs.m3u8\"\r\n"
+        + "#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=100,RESOLUTION=720x360,CODECS=\"avc1.64001e,mp4a.40.2\",BANDWIDTH=3000\r\n"
+        + "360p.m3u8\r\n"
+        + "#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=480x240\r\n"
+        + "240p.m3u8\r\n"
+        + "#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=240x120\r\n"
+        + "120p.m3u8\r\n"
+        + "#EXT-X-STREAM-INF:BANDWIDTH=2500,RESOLUTION=960x480\r\n"
+        + "480p.m3u8\r\n";
 
     public static void run() throws Exception {
         Check t = new Check();
         t.run("free catalog", () -> catalog(t));
         t.run("private storage and refresh", () -> cache(t));
         t.run("official guest playback", () -> playback(t));
+        t.run("pin HLS renditions", () -> hls(t));
         if (!t.report()) throw new AssertionError("Dreaming Spanish catalog tests failed");
     }
 
@@ -125,6 +139,11 @@ public final class CatalogTest {
         AtomicBoolean hasAccess = new AtomicBoolean(true);
         AtomicReference<String> bunny = new AtomicReference<>(BUNNY);
         AtomicReference<String> cf = new AtomicReference<>(CF);
+        List<URI> playlists = new ArrayList<>();
+        Hls.Reader reader = uri -> {
+            playlists.add(uri);
+            return "app.dreaming.com".equals(uri.getHost()) ? MASTER : MEDIA;
+        };
         try (TestServer server = new TestServer(r -> {
             if (r.path.equals("/videos/prod/es.json")) return Reply.json(feed(Json.list(row(0, false, 398))));
             if (r.path.equals("/api/newEphemeralAccount") && r.header("authorization").isEmpty()) {
@@ -142,12 +161,13 @@ public final class CatalogTest {
             }
             return Reply.of(404, "text/plain", "");
         })) {
-            Catalog c = new DreamingCatalog(server.uri("/"), dir);
+            Catalog c = new DreamingCatalog(server.uri("/"), dir, reader);
             Video v = c.page(null).videos.get(0);
             t.same("live score example raw 398", 8, v.difficulty);
             t.same("account wall hands back to website", null, c.play(v));
             t.same("wall never requests details", 3, server.seen.size());
-            Catalog restart = new DreamingCatalog(server.uri("/"), dir);
+            t.same("no playlist fetch before access checks", 0, playlists.size());
+            Catalog restart = new DreamingCatalog(server.uri("/"), dir, reader);
             Video refreshed = restart.page(null).videos.get(0);
             t.same("assigned wall persists across restart", null, restart.play(refreshed));
             t.same("wall did not re-register guest", 4, server.seen.size());
@@ -155,7 +175,8 @@ public final class CatalogTest {
             t.same("unknown assignment fails closed", null, restart.play(refreshed));
             flow.set("B");
             Playback p = restart.play(refreshed);
-            t.same("official Bunny HLS URL", BUNNY + "/playlist.m3u8", p.url);
+            t.same("official Bunny master read", URI.create(BUNNY + "/playlist.m3u8"), playlists.get(0));
+            t.same("official Bunny media playlist pinned", BUNNY + "/240p.m3u8", p.url);
             t.ok("no credential headers passed to the player", p.headers.isEmpty());
             premium.set(true);
             t.same("recently moved to premium", null, restart.play(refreshed));
@@ -173,6 +194,29 @@ public final class CatalogTest {
             Files.deleteIfExists(new File(dir, "free-spanish-v1.json").toPath());
             Files.deleteIfExists(new File(dir, "dreaming-guest-v1").toPath());
             Files.delete(dir.toPath());
+        }
+    }
+
+    private static void hls(Check t) throws Exception {
+        URI master = URI.create(BUNNY + "/playlist.m3u8");
+        t.same("lowest bandwidth among variants at least 240p", BUNNY + "/240p.m3u8", Hls.select(master, MASTER));
+        t.same("fallback to lowest bandwidth if none meets minimum", BUNNY + "/120p.m3u8",
+            Hls.select(master, MASTER.replaceAll("RESOLUTION=[0-9]+x[0-9]+", "RESOLUTION=320x180")));
+        t.same("already media playlist", master.toString(), Hls.select(master, MEDIA));
+        t.same("HTML or empty body rejected", null, Hls.select(master, "\n\n"));
+        t.same("empty playlist rejected", null, Hls.select(master, "#EXTM3U\n"));
+        String variants = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1230,RESOLUTION=480x240\n";
+        String cdn = "https://example.b-cdn.net/token_path=%2F&expires=123/item/video.m3u8?token=example";
+        t.same("keep the emitted signed path and query exactly", cdn, Hls.select(master, variants + cdn));
+        t.same("reject non-HTTPS", null, Hls.select(master, variants + cdn.replace("https:", "http:")));
+        t.same("reject off-service host", null,
+            Hls.select(master, variants + cdn.replace("b-cdn.net", "b-cdn.net.example")));
+        t.same("reject empty master", null, Hls.select(master, variants));
+        t.same("ignore iframe-only rendition", null,
+            Hls.select(master, "#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=40,URI=\"iframe.m3u8\""));
+        try (TestServer server = new TestServer(r -> Reply.of(200, "application/vnd.apple.mpegurl", MEDIA))) {
+            t.same("manifest fetch", MEDIA, Hls.fetch(new Http(), server.uri("/signed/master.m3u8")));
+            t.same("manifest request does not carry guest token", "", server.seen.get(0).header("authorization"));
         }
     }
 

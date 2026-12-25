@@ -30,9 +30,14 @@ final class DreamingCatalog implements Catalog {
     private int generation;
 
     DreamingCatalog(URI origin, File privateDir) {
+        this(origin, privateDir, null);
+    }
+
+    DreamingCatalog(URI origin, File privateDir, Hls.Reader playlists) {
         this.origin = origin;
         cache = privateDir == null ? null : new File(privateDir, "free-spanish-v1.json");
-        player = new GuestPlayback(http, origin, privateDir);
+        player = new GuestPlayback(http, origin, privateDir,
+            playlists == null ? uri -> Hls.fetch(http, uri) : playlists);
     }
 
     @Override public synchronized Page page(String cursor) throws IOException {

@@ -13,16 +13,18 @@ import java.util.regex.Pattern;
 /** Uses the same guest account and authorization checks as the official web client. */
 final class GuestPlayback {
     private static final Pattern OPAQUE_TOKEN = Pattern.compile("[A-Za-z0-9._~-]{1,4096}");
-    private static final String SITE = "app.dreaming.com";
-    private static final String CLOUDFLARE = "customer-l8n40akujbwklfhd.cloudflarestream.com";
+    static final String SITE = "app.dreaming.com";
+    static final String CLOUDFLARE = "customer-l8n40akujbwklfhd.cloudflarestream.com";
     private final Http http;
     private final URI origin;
     private final File sessionFile;
+    private final Hls.Reader playlists;
     private String guest;
 
-    GuestPlayback(Http http, URI origin, File privateDir) {
+    GuestPlayback(Http http, URI origin, File privateDir, Hls.Reader playlists) {
         this.http = http;
         this.origin = origin;
+        this.playlists = playlists;
         sessionFile = privateDir == null ? null : new File(privateDir, "dreaming-guest-v1");
     }
 
@@ -45,9 +47,16 @@ final class GuestPlayback {
             return null;
         }
         Map<String, Object> sources = Json.child(video, "sources");
-        String hls = manifest(Json.text(sources, "bunny"), id);
-        if (hls == null) hls = manifest(Json.text(sources, "cloudflare"), id);
+        String hls = rendition(Json.text(sources, "bunny"), id);
+        if (hls == null) hls = rendition(Json.text(sources, "cloudflare"), id);
         return hls == null ? null : new Playback(hls);
+    }
+
+    private String rendition(String source, String id) throws IOException {
+        String hls = manifest(source, id);
+        if (hls == null) return null;
+        URI manifest = URI.create(hls);
+        return Hls.select(manifest, playlists.read(manifest));
     }
 
     private boolean startGuest() throws IOException {
