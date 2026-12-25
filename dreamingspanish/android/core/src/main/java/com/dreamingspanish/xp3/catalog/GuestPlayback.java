@@ -32,8 +32,10 @@ final class GuestPlayback {
         // The official site checks the assigned guest play wall before playback.
         // Only the known guest-enabled flow plays here. Never request a new guest to
         // change the result; the watch page can handle sign-in if it is needed.
-        Map<String, Object> user = get("/api/user?timezone=0", guest);
-        if (user == null || !"B".equals(Json.text(Json.child(user, "abTests"), "conversionFlow"))) return null;
+        Map<String, Object> account = get("/api/user?timezone=0", guest);
+        if (account == null) return null;
+        Map<String, Object> user = Json.child(account, "user");
+        if (!"B".equals(Json.text(Json.child(user, "abTests"), "conversionFlow"))) return null;
 
         Map<String, Object> details = get("/api/video?id=" + id, guest);
         if (details == null) return null;

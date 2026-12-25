@@ -132,7 +132,8 @@ public final class CatalogTest {
             }
             if (!("Bearer " + GUEST).equals(r.header("authorization"))) return Reply.of(401, "text/plain", "");
             if (r.path.equals("/api/user?timezone=0")) {
-                return Reply.json(Json.write(Json.map("verified", false, "abTests", Json.map("conversionFlow", flow.get()))));
+                return Reply.json(Json.write(Json.map("user", Json.map("verified", false,
+                    "abTests", Json.map("conversionFlow", flow.get())))));
             }
             if (r.path.equals("/api/video?id=" + ID)) {
                 return Reply.json(Json.write(Json.map("video", Json.map("_id", ID, "language", "es",
