@@ -86,6 +86,12 @@ public final class PlayerActivity extends BaseActivity {
     /** Whether it should be playing (as opposed to paused by the user). */
     private boolean wanted = true;
     private boolean leaving;
+    /**
+     * Whether the screen is in front. Playback is foreground-only: a stream that gets ready,
+     * or a hand-over that comes back, while it isn't waits for onResume.
+     */
+    private boolean resumed;
+    private boolean handOverDue;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -120,6 +126,7 @@ public final class PlayerActivity extends BaseActivity {
 
     @Override
     protected void onPause() {
+        resumed = false;
         super.onPause();
         if (player != null && prepared) {
             resumeAt = player.getCurrentPosition();
@@ -132,6 +139,12 @@ public final class PlayerActivity extends BaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
+        if (handOverDue) {
+            handOverDue = false;
+            handOver();
+            return;
+        }
         if (prepared && wanted) {
             if (resumeAt >= 0) player.seekTo(resumeAt);
             player.start();
@@ -262,7 +275,8 @@ public final class PlayerActivity extends BaseActivity {
                 if (why != null) {
                     failed("Couldn't open it", why);
                 } else if (got == null) {
-                    handOver();
+                    if (resumed) handOver();
+                    else handOverDue = true;
                 } else {
                     player.setVideoURI(Uri.parse(got.url), got.headers.isEmpty() ? null : got.headers);
                 }
@@ -287,8 +301,10 @@ public final class PlayerActivity extends BaseActivity {
         // Carry on where it was left, unless that was the very end.
         if (resumeAt > 0 && (duration <= 0 || resumeAt < duration - 15000)) player.seekTo(resumeAt);
         resumeAt = -1;
-        if (wanted) player.start();
-        flash();
+        if (wanted && resumed) {
+            player.start();
+            flash();
+        }
     }
 
     private void failed(String title, String detail) {
@@ -442,7 +458,7 @@ public final class PlayerActivity extends BaseActivity {
             remember(player.getCurrentPosition());
             setChrome(true);
             main.removeCallbacks(hide);
-        } else {
+        } else if (resumed) {
             wanted = true;
             player.start();
             flash();

@@ -88,3 +88,8 @@ buffers.
 - A failed stream or request: "Couldn't play it" / "Couldn't open it",
   the reason, a Try again button and an "Open on the website" link.
 - The stream URL is short-lived and is never logged, stored or shared.
+- Playback is foreground-only: nothing plays, and the watch page doesn't
+  open, while the player isn't in front. A stream that gets ready, or a
+  hand-over that comes back, in the meantime waits until it is in front again.
+- The stream is the lowest-bandwidth variant the server lists at 240 lines or
+  more, so the player never switches variants or decodes 1080p.
