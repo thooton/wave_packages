@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- One hue, Dreaming Spanish's violet. Ink is 16:1 on white; the accent
+         7.6:1 on white and 6.8:1 on the focus wash; muted text 5.6:1 on white
+         and 5.0:1 on the wash; the dim header text 8.3:1 on the header. -->
+    <color name="primary">#1F1A3D</color>
+    <color name="primary_dark">#1F1A3D</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="on_primary_dim">#C4BCEB</color>
+    <color name="row">#FFFFFF</color>
+    <color name="section_fill">#F4F2FA</color>
+    <color name="grouped_page">#F4F2FA</color>
+    <color name="divider">#E6E3F0</color>
+    <color name="field_fill">#F1EFF7</color>
+    <color name="code_fill">#F4F2FA</color>
+    <color name="focus_rule">#5034B5</color>
+    <color name="focus_fill">#EFEBFB</color>
+    <color name="press_fill">#E2DBF8</color>
+    <color name="highlight">#245034B5</color>
+    <color name="text">#16141F</color>
+    <color name="text_muted">#625D73</color>
+    <color name="done">#1E7B34</color>
+    <!-- The score's chip: a wash of the hue a step deeper than the focus
+         wash, so it still shows on a focused row; the accent is 6.2:1 on it. -->
+    <color name="score_fill">#E3DCF8</color>
+    <color name="player_back">#000000</color>
+    <color name="player_text">#FFFFFF</color>
+    <color name="player_dim">#B8B4C8</color>
+    <color name="player_shade">#B3000000</color>
+</resources>

@@ -1,0 +1,236 @@
+package com.dreamingspanish.xp3.catalog;
+
+import com.xp3.common.Check;
+import com.xp3.common.Http;
+import com.xp3.common.Json;
+import com.xp3.common.TestServer;
+import com.xp3.common.TestServer.Reply;
+
+import java.io.File;
+import java.net.URI;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+public final class CatalogTest {
+    private static final String ID = id(0);
+    private static final String GUEST = "synthetic-test-token";
+    private static final String BUNNY = "https://app.dreaming.com/api/bunny/test-url-token/" + ID;
+    private static final String CF = "https://customer-l8n40akujbwklfhd.cloudflarestream.com/test-token";
+    private static final String MEDIA = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts\n";
+    private static final String MASTER = "#EXTM3U\r\n"
+        + "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",URI=\"subs.m3u8\"\r\n"
+        + "#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=100,RESOLUTION=720x360,CODECS=\"avc1.64001e,mp4a.40.2\",BANDWIDTH=3000\r\n"
+        + "360p.m3u8\r\n"
+        + "#EXT-X-STREAM-INF:BANDWIDTH=2000,RESOLUTION=480x240\r\n"
+        + "240p.m3u8\r\n"
+        + "#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=240x120\r\n"
+        + "120p.m3u8\r\n"
+        + "#EXT-X-STREAM-INF:BANDWIDTH=2500,RESOLUTION=960x480\r\n"
+        + "480p.m3u8\r\n";
+
+    public static void run() throws Exception {
+        Check t = new Check();
+        t.run("free catalog", () -> catalog(t));
+        t.run("private storage and refresh", () -> cache(t));
+        t.run("official guest playback", () -> playback(t));
+        t.run("pin HLS renditions", () -> hls(t));
+        if (!t.report()) throw new AssertionError("Dreaming Spanish catalog tests failed");
+    }
+
+    private static void catalog(Check t) throws Exception {
+        List<Object> rows = new ArrayList<>();
+        for (int i = 54; i >= 0; i--) rows.add(row(i, false, 200 + i * 32));
+        rows.add(row(55, false, -80)); // lower clamp
+        rows.add(row(56, false, 3000)); // upper clamp
+        rows.add(row(57, true, 20));
+        rows.add(row(58, null, 200));
+        rows.add(row(59, "false", 200));
+        rows.add(row(60, false, null));
+        rows.add(row(61, false, "200"));
+        rows.add(row(62, false, 200));
+        rows.add(row(62, true, 200)); // ambiguous access
+        rows.add(row(63, false, 199.5)); // fractional score, round after scaling
+        rows.add(row(64, false, 212));
+        try (TestServer server = new TestServer(r -> Reply.json(feed(rows)))) {
+            Catalog c = new DreamingCatalog(server.uri("/"), null);
+            Page first = c.page(null);
+            t.same("request path", "/videos/prod/es.json", server.seen.get(0).path);
+            t.same("no session for metadata", "", server.seen.get(0).header("authorization"));
+            t.same("first previous", null, first.prev);
+            t.same("page size", 24, first.videos.size());
+            t.same("lower clamp", 0, first.videos.get(0).difficulty);
+            t.same("round only after scaling", 0, first.videos.get(1).difficulty);
+            t.same("round 0.5 upward", 1, first.videos.get(3).difficulty);
+            t.same("guide and level", "Guide/Superbeginner", first.videos.get(0).guides.get(0)
+                + "/" + first.videos.get(0).level);
+            t.same("official watch URL", "https://app.dreaming.com/spanish/watch?id=" + id(55),
+                first.videos.get(0).watchUrl);
+            Set<String> ids = new HashSet<>();
+            int previous = -1;
+            for (Page p = first; ; p = c.page(p.next)) {
+                for (Video v : p.videos) {
+                    t.ok("difficulty increases", v.difficulty >= previous);
+                    previous = v.difficulty;
+                    t.ok("no overlap", ids.add(v.id));
+                }
+                if (p.next == null) break;
+            }
+            t.same("free, scored and unique only", 59, ids.size());
+            t.same("upper clamp", 100, previous);
+            t.same("one request across all pages", 1, server.seen.size());
+            Page seek = c.from(10);
+            t.same("seek lands on first matching score", id(8), seek.videos.get(0).id);
+            Page before = c.page(seek.prev);
+            t.same("short page before jump", 11, before.videos.size());
+            t.same("short page preserves same jump page", seek.videos.get(0).id,
+                c.page(before.next).videos.get(0).id);
+            t.same("same page after forward and backward", seek.videos.get(0).id,
+                c.page(c.page(seek.next).prev).videos.get(0).id);
+            t.fails("invalid score", () -> c.from(101));
+            t.fails("invalid cursor", () -> c.page("0:-1:48"));
+            Catalog invalid = new DreamingCatalog(server.uri("/"), null);
+            t.same("foreign video object cannot nominate an ID", null, invalid.play(first.videos.get(0)));
+        }
+    }
+
+    private static void cache(Check t) throws Exception {
+        File dir = Files.createTempDirectory("ds-metadata").toFile();
+        File cache = new File(dir, "free-spanish-v1.json");
+        AtomicBoolean down = new AtomicBoolean(false);
+        List<Object> rows = new ArrayList<>();
+        for (int i = 0; i < 25; i++) rows.add(row(i, false, 470 + i));
+        rows.add(row(90, true, 199));
+        try (TestServer server = new TestServer(r -> down.get() ? Reply.of(503, "text/plain", "Down")
+            : Reply.json(feed(rows)))) {
+            Catalog c = new DreamingCatalog(server.uri("/"), dir);
+            Page first = c.page(null);
+            t.same("cache written", true, cache.isFile());
+            t.ok("cache excludes premium metadata", !new String(Files.readAllBytes(cache.toPath()), "UTF-8")
+                .contains(id(90)));
+            Catalog copy = new DreamingCatalog(server.uri("/"), dir);
+            t.same("fresh cache loads", ID, copy.page(null).videos.get(0).id);
+            t.same("fresh cache avoids network", 1, server.seen.size());
+            c.refresh();
+            t.fails("refresh invalidates cursors", () -> c.page(first.next));
+            down.set(true);
+            cache.setLastModified(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(2));
+            Catalog restart = new DreamingCatalog(server.uri("/"), dir);
+            t.same("stale cache usable after failed attempt", 24, restart.page(null).videos.size());
+            t.same("stale cache checked network", 3, server.seen.size());
+            t.same("old cursor still works if refresh fails", id(24), c.page(c.page(null).next).videos.get(0).id);
+            t.fails("network failure is reported on explicit refresh", "HTTP 503", c::refresh);
+        } finally {
+            Files.deleteIfExists(cache.toPath());
+            Files.delete(dir.toPath());
+        }
+    }
+
+    private static void playback(Check t) throws Exception {
+        File dir = Files.createTempDirectory("ds-guest").toFile();
+        AtomicReference<String> flow = new AtomicReference<>("A");
+        AtomicBoolean premium = new AtomicBoolean(false);
+        AtomicBoolean hasAccess = new AtomicBoolean(true);
+        AtomicReference<String> bunny = new AtomicReference<>(BUNNY);
+        AtomicReference<String> cf = new AtomicReference<>(CF);
+        List<URI> playlists = new ArrayList<>();
+        Hls.Reader reader = uri -> {
+            playlists.add(uri);
+            return "app.dreaming.com".equals(uri.getHost()) ? MASTER : MEDIA;
+        };
+        try (TestServer server = new TestServer(r -> {
+            if (r.path.equals("/videos/prod/es.json")) return Reply.json(feed(Json.list(row(0, false, 398))));
+            if (r.path.equals("/api/newEphemeralAccount") && r.header("authorization").isEmpty()) {
+                return Reply.json(Json.write(Json.map("token", GUEST)));
+            }
+            if (!("Bearer " + GUEST).equals(r.header("authorization"))) return Reply.of(401, "text/plain", "");
+            if (r.path.equals("/api/user?timezone=0")) {
+                return Reply.json(Json.write(Json.map("user", Json.map("verified", false,
+                    "abTests", Json.map("conversionFlow", flow.get())))));
+            }
+            if (r.path.equals("/api/video?id=" + ID)) {
+                return Reply.json(Json.write(Json.map("video", Json.map("_id", ID, "language", "es",
+                    "private", premium.get(), "hasAccess", hasAccess.get(),
+                    "sources", Json.map("bunny", bunny.get(), "cloudflare", cf.get(), "youtube", "example-id")))));
+            }
+            return Reply.of(404, "text/plain", "");
+        })) {
+            Catalog c = new DreamingCatalog(server.uri("/"), dir, reader);
+            Video v = c.page(null).videos.get(0);
+            t.same("live score example raw 398", 8, v.difficulty);
+            t.same("account wall hands back to website", null, c.play(v));
+            t.same("wall never requests details", 3, server.seen.size());
+            t.same("no playlist fetch before access checks", 0, playlists.size());
+            Catalog restart = new DreamingCatalog(server.uri("/"), dir, reader);
+            Video refreshed = restart.page(null).videos.get(0);
+            t.same("assigned wall persists across restart", null, restart.play(refreshed));
+            t.same("wall did not re-register guest", 4, server.seen.size());
+            flow.set("unknown");
+            t.same("unknown assignment fails closed", null, restart.play(refreshed));
+            flow.set("B");
+            Playback p = restart.play(refreshed);
+            t.same("official Bunny master read", URI.create(BUNNY + "/playlist.m3u8"), playlists.get(0));
+            t.same("official Bunny media playlist pinned", BUNNY + "/240p.m3u8", p.url);
+            t.ok("no credential headers passed to the player", p.headers.isEmpty());
+            premium.set(true);
+            t.same("recently moved to premium", null, restart.play(refreshed));
+            premium.set(false);
+            hasAccess.set(false);
+            t.same("details refuse playback", null, restart.play(refreshed));
+            hasAccess.set(true);
+            bunny.set("https://lookalike.example/api/bunny/test-token/" + ID);
+            t.same("Cloudflare HLS from official source", CF + "/manifest/video.m3u8", restart.play(refreshed).url);
+            cf.set("http://customer-l8n40akujbwklfhd.cloudflarestream.com/token");
+            t.same("unsafe media URLs and YouTube-only fallback", null, restart.play(refreshed));
+            bunny.set("https://app.dreaming.com/api/bunny/" + ID);
+            t.same("source without opaque token", null, restart.play(refreshed));
+        } finally {
+            Files.deleteIfExists(new File(dir, "free-spanish-v1.json").toPath());
+            Files.deleteIfExists(new File(dir, "dreaming-guest-v1").toPath());
+            Files.delete(dir.toPath());
+        }
+    }
+
+    private static void hls(Check t) throws Exception {
+        URI master = URI.create(BUNNY + "/playlist.m3u8");
+        t.same("lowest bandwidth among variants at least 240p", BUNNY + "/240p.m3u8", Hls.select(master, MASTER));
+        t.same("fallback to lowest bandwidth if none meets minimum", BUNNY + "/120p.m3u8",
+            Hls.select(master, MASTER.replaceAll("RESOLUTION=[0-9]+x[0-9]+", "RESOLUTION=320x180")));
+        t.same("already media playlist", master.toString(), Hls.select(master, MEDIA));
+        t.same("HTML or empty body rejected", null, Hls.select(master, "\n\n"));
+        t.same("empty playlist rejected", null, Hls.select(master, "#EXTM3U\n"));
+        String variants = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1230,RESOLUTION=480x240\n";
+        String cdn = "https://example.b-cdn.net/token_path=%2F&expires=123/item/video.m3u8?token=example";
+        t.same("keep the emitted signed path and query exactly", cdn, Hls.select(master, variants + cdn));
+        t.same("reject non-HTTPS", null, Hls.select(master, variants + cdn.replace("https:", "http:")));
+        t.same("reject off-service host", null,
+            Hls.select(master, variants + cdn.replace("b-cdn.net", "b-cdn.net.example")));
+        t.same("reject empty master", null, Hls.select(master, variants));
+        t.same("ignore iframe-only rendition", null,
+            Hls.select(master, "#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=40,URI=\"iframe.m3u8\""));
+        try (TestServer server = new TestServer(r -> Reply.of(200, "application/vnd.apple.mpegurl", MEDIA))) {
+            t.same("manifest fetch", MEDIA, Hls.fetch(new Http(), server.uri("/signed/master.m3u8")));
+            t.same("manifest request does not carry guest token", "", server.seen.get(0).header("authorization"));
+        }
+    }
+
+    private static String id(int index) {
+        return String.format(Locale.ROOT, "%024x", index);
+    }
+
+    private static Object row(int index, Object privacy, Object score) {
+        return Json.map("_id", id(index), "title", "Video " + index, "duration", 120,
+            "language", "es", "level", "superbeginner", "guides", Json.list("Guide"),
+            "private", privacy, "difficultyScore", score);
+    }
+
+    private static String feed(List<Object> rows) {
+        return Json.write(Json.map("videos", rows));
+    }
+}

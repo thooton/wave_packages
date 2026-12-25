@@ -1,0 +1,19 @@
+{
+  "id": "com.dreamingspanish.xp3",
+  "type": "apk",
+  "name": "Dreaming Spanish",
+  "summary": "Free Spanish videos by difficulty",
+  "description": "An endless feed of Dreaming Spanish's free comprehensible-input videos, easiest first, each with its 0 to 100 difficulty. Jump to any difficulty from the menu and play videos full screen with the keypad.",
+  "author": "thooton",
+  "homepage": "https://github.com/thooton/wave_packages/tree/master/dreamingspanish",
+  "requires": {
+    "device": [
+      "XP3800"
+    ],
+    "sdk": 27
+  },
+  "depends": [],
+  "conflicts": [],
+  "replaces": [],
+  "section": "reading-study"
+}
