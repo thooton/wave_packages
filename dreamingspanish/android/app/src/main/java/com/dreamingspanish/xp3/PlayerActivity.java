@@ -19,6 +19,8 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.webkit.WebChromeClient;
+import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.VideoView;
@@ -37,7 +39,7 @@ import java.util.concurrent.ExecutorService;
  * back and forward 10 seconds (30 while held); Up and Down change the volume;
  * 1 to 9 go to that tenth of the video and 0 to its start; Back leaves,
  * remembering where. When Dreaming Spanish has no stream the phone can play
- * for it (or wants a sign-in first), its own page is opened instead.
+ * for it (or wants a sign-in first), offer the official watch page in the app.
  */
 public final class PlayerActivity extends BaseActivity {
 
@@ -45,22 +47,34 @@ public final class PlayerActivity extends BaseActivity {
     private static final int STEP = 10000;
     private static final int LONG_STEP = 30000;
 
+    private static final String WATCH = "watch";
+
     static Intent intent(Context context, Video video) {
+        return intent(context, video, false);
+    }
+
+    static Intent intent(Context context, Video video, boolean watch) {
         Source.open(video);
-        Intent intent = new Intent(context, PlayerActivity.class);
+        Intent intent = new Intent(context, PlayerActivity.class).putExtra(WATCH, watch);
         String fixture = Source.fixtureMode();
         if (fixture != null) intent.putExtra(Source.EXTRA_FIXTURE, fixture);
         return intent;
     }
 
-    /** Hands the video's own page to whatever on the phone opens web pages; false if nothing does. */
-    static boolean openPage(Context context, String url) {
-        if (url == null) return false;
+    private Intent browserIntent() {
+        return new Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl)).addCategory(Intent.CATEGORY_BROWSABLE);
+    }
+
+    private boolean hasBrowser() {
+        return Source.fixtureMode() == null && browserIntent().resolveActivity(getPackageManager()) != null;
+    }
+
+    private void openBrowser() {
         try {
-            context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            return true;
+            startActivity(browserIntent());
+            finish();
         } catch (ActivityNotFoundException | SecurityException e) {
-            return false;
+            toast("No browser is available.");
         }
     }
 
@@ -79,6 +93,9 @@ public final class PlayerActivity extends BaseActivity {
     private TextView paused;
     private ProgressBar spinner;
     private View state;
+    private WatchPage watchPage;
+    private View webFullScreen;
+    private WebChromeClient.CustomViewCallback webFullScreenCallback;
 
     private boolean prepared;
     /** Where to start or carry on, in ms; -1 when the player has it. */
@@ -86,12 +103,9 @@ public final class PlayerActivity extends BaseActivity {
     /** Whether it should be playing (as opposed to paused by the user). */
     private boolean wanted = true;
     private boolean leaving;
-    /**
-     * Whether the screen is in front. Playback is foreground-only: a stream that gets ready,
-     * or a hand-over that comes back, while it isn't waits for onResume.
-     */
     private boolean resumed;
-    private boolean handOverDue;
+    private Runnable pendingWatch;
+    private final Runnable watchTimeout = () -> watchFailed("Dreaming's watch page didn't load in time.");
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -121,13 +135,15 @@ public final class PlayerActivity extends BaseActivity {
         int saved = history.position(video.id);
         resumeAt = saved > 0 ? saved * 1000 : 0;
         build();
-        resolve();
+        if (in.getBooleanExtra(WATCH, false)) openWatch();
+        else resolve();
     }
 
     @Override
     protected void onPause() {
         resumed = false;
         super.onPause();
+        if (watchPage != null) watchPage.pausePage();
         if (player != null && prepared) {
             resumeAt = player.getCurrentPosition();
             remember(resumeAt);
@@ -140,10 +156,11 @@ public final class PlayerActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (handOverDue) {
-            handOverDue = false;
-            handOver();
-            return;
+        if (watchPage != null) watchPage.onResume();
+        if (pendingWatch != null) {
+            Runnable next = pendingWatch;
+            pendingWatch = null;
+            next.run();
         }
         if (prepared && wanted) {
             if (resumeAt >= 0) player.seekTo(resumeAt);
@@ -156,6 +173,8 @@ public final class PlayerActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         leaving = true;
+        pendingWatch = null;
+        closeWatch();
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
         if (player != null) player.stopPlayback();
@@ -258,40 +277,151 @@ public final class PlayerActivity extends BaseActivity {
     /** Asks the catalog for a stream, off the main thread. */
     private void resolve() {
         clearState();
+        wanted = true;
         spinner.setVisibility(View.VISIBLE);
         worker.submit(() -> {
-            Playback playback = null;
-            String failed = null;
             try {
-                playback = catalog.play(video);
+                Playback got = catalog.play(video);
+                runOnUiThread(() -> {
+                    if (leaving) return;
+                    switch (got.status) {
+                        case STREAM:
+                            try {
+                                player.setVideoURI(Uri.parse(got.url));
+                            } catch (RuntimeException e) {
+                                failed("Couldn't play it", "The phone can't play this stream.");
+                            }
+                            break;
+                        case SIGN_IN:
+                            spinner.setVisibility(View.GONE);
+                            showState("Dreaming requires sign-in", "Continue on Dreaming to sign in or create a free account.",
+                                "Continue on Dreaming", this::openWatch, null, null);
+                            break;
+                        case UNAVAILABLE:
+                            failed("Video unavailable", "Dreaming didn't provide a playable free stream for this session.");
+                            break;
+                    }
+                });
             } catch (Exception e) {
-                failed = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                if (e instanceof java.net.UnknownHostException) failed = "No connection";
+                // Don't show exception text: a network/media error can contain a signed URL.
+                runOnUiThread(() -> {
+                    if (!leaving) failed("Couldn't open it", "Check your connection or try the Dreaming watch page.");
+                });
             }
-            final Playback got = playback;
-            final String why = failed;
+        });
+    }
+
+    private void openWatch() {
+        clearState();
+        if (Source.fixtureMode() != null) {
+            watchFailed("The built-in web viewer is unavailable.");
+            return;
+        }
+        try {
+            if (!WatchPage.supported(this)) {
+                watchFailed("This phone's web viewer is too old for Dreaming. Update Android System WebView if available.");
+                return;
+            }
+        } catch (RuntimeException | LinkageError e) {
+            watchFailed("The built-in web viewer is unavailable.");
+            return;
+        }
+        spinner.setVisibility(View.VISIBLE);
+        worker.submit(() -> {
+            String guest = null;
+            try {
+                guest = catalog.watchGuest(video);
+            } catch (Exception ignored) { }
+            final String session = guest;
             runOnUiThread(() -> {
                 if (leaving) return;
-                if (why != null) {
-                    failed("Couldn't open it", why);
-                } else if (got == null) {
-                    if (resumed) handOver();
-                    else handOverDue = true;
-                } else {
-                    player.setVideoURI(Uri.parse(got.url), got.headers.isEmpty() ? null : got.headers);
-                }
+                Runnable next = () -> {
+                    if (session == null) watchFailed("Couldn't start the official Dreaming session.");
+                    else showWatch(session);
+                };
+                if (resumed) next.run();
+                else pendingWatch = next;
             });
         });
     }
 
-    /** No stream here: the video's own page, in whatever opens web pages. */
-    private void handOver() {
-        spinner.setVisibility(View.GONE);
-        if (openPage(this, video.watchUrl)) {
-            finish();
-            return;
+    private void showWatch(String guest) {
+        try {
+            watchPage = new WatchPage(this);
+            watchPage.setWebChromeClient(new WebChromeClient() {
+                @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                    if (!resumed || webFullScreen != null || watchPage == null) {
+                        callback.onCustomViewHidden();
+                        return;
+                    }
+                    webFullScreen = view;
+                    webFullScreenCallback = callback;
+                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+                    root.addView(view, new FrameLayout.LayoutParams(-1, -1));
+                    view.requestFocus();
+                }
+
+                @Override public void onHideCustomView() { hideWebFullScreen(); }
+            });
+            // The website handles credentials. Exclude its view from screenshots and recents.
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            root.addView(watchPage, new FrameLayout.LayoutParams(-1, -1));
+            watchPage.requestFocus();
+            spinner.bringToFront();
+            main.postDelayed(watchTimeout, 30000);
+            watchPage.open(video.watchUrl, guest, new WatchPage.Listener() {
+                @Override public void ready() {
+                    main.removeCallbacks(watchTimeout);
+                    spinner.setVisibility(View.GONE);
+                }
+
+                @Override public void failed(String reason) {
+                    // Remove/destroy the viewer after leaving the WebView callback.
+                    main.post(() -> {
+                        if (!leaving && watchPage != null) watchFailed(reason);
+                    });
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            watchFailed("The built-in web viewer is unavailable.");
         }
-        showState("Only on the website", "No app on this phone opens web pages", null, null, null, null);
+    }
+
+    private void hideWebFullScreen() {
+        if (webFullScreen == null) return;
+        root.removeView(webFullScreen);
+        webFullScreen = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        WebChromeClient.CustomViewCallback callback = webFullScreenCallback;
+        webFullScreenCallback = null;
+        callback.onCustomViewHidden();
+        if (watchPage != null) watchPage.requestFocus();
+    }
+
+    private void closeWatch() {
+        main.removeCallbacks(watchTimeout);
+        if (watchPage == null) return;
+        hideWebFullScreen();
+        WatchPage old = watchPage;
+        watchPage = null;
+        root.removeView(old);
+        old.dispose();
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    }
+
+    private void watchFailed(String reason) {
+        closeWatch();
+        spinner.setVisibility(View.GONE);
+        boolean browser = hasBrowser();
+        showState("Can't open Dreaming here", browser ? reason : reason + " No browser is installed.",
+            "Try playback again", this::retry, browser ? "Open in browser" : null, this::openBrowser);
+    }
+
+    @Override public void onBackPressed() {
+        if (webFullScreen != null) hideWebFullScreen();
+        else if (watchPage == null || !watchPage.goBackWithinPage()) super.onBackPressed();
     }
 
     private void prepared(MediaPlayer mp) {
@@ -311,14 +441,13 @@ public final class PlayerActivity extends BaseActivity {
         spinner.setVisibility(View.GONE);
         prepared = false;
         if (player != null) player.stopPlayback();
-        showState(title, detail, "Try again", () -> {
-            int saved = history.position(video.id);
-            resumeAt = saved > 0 ? saved * 1000 : 0;
-            resolve();
-        }, "Open on the website", () -> {
-            if (openPage(this, video.watchUrl)) finish();
-            else toast("No app on this phone opens web pages");
-        });
+        showState(title, detail, "Try again", this::retry, "Watch on Dreaming", this::openWatch);
+    }
+
+    private void retry() {
+        int saved = history.position(video.id);
+        resumeAt = saved > 0 ? saved * 1000 : 0;
+        resolve();
     }
 
     private void showState(String title, String detail, String action, Runnable act, String other, Runnable otherAct) {
@@ -405,6 +534,14 @@ public final class PlayerActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (watchPage != null) {
+            int key = event.getKeyCode();
+            if (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_SOFT_LEFT) {
+                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) watchMenu();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
         // A state screen (Try again) keeps the ordinary keys.
         if (state != null || !prepared) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
@@ -436,6 +573,16 @@ public final class PlayerActivity extends BaseActivity {
         }
         if (volume(event)) return true;
         return super.dispatchKeyEvent(event);
+    }
+
+    private void watchMenu() {
+        PopupMenu menu = new PopupMenu(this, webFullScreen == null ? watchPage : webFullScreen);
+        menu.getMenu().add("Back to feed").setOnMenuItemClickListener(item -> { finish(); return true; });
+        if (hasBrowser()) menu.getMenu().add("Open in browser").setOnMenuItemClickListener(item -> {
+            openBrowser();
+            return true;
+        });
+        menu.show();
     }
 
     /** Up and Down: the media volume, with the system's own volume bar. */

@@ -29,27 +29,43 @@ final class GuestPlayback {
     }
 
     synchronized Playback resolve(String id) throws IOException {
-        if (guest == null && !startGuest()) return null;
+        if (watchGuest() == null) return Playback.UNAVAILABLE;
 
-        // The official site checks the assigned guest play wall before playback.
-        // Only the known guest-enabled flow plays here. Never request a new guest to
-        // change the result; the watch page can handle sign-in if it is needed.
-        Map<String, Object> account = get("/api/user?timezone=0", guest);
-        if (account == null) return null;
+        // Only the known guest-enabled assignment plays natively. An unknown
+        // response never authorizes media, nor does a catalog "free" label alone.
+        Http.Response current = request("/api/user?timezone=0", guest);
+        if (current.status() == 401 || current.status() == 403) return Playback.SIGN_IN;
+        Map<String, Object> account = body(current);
+        if (account == null) return Playback.UNAVAILABLE;
         Map<String, Object> user = Json.child(account, "user");
-        if (!"B".equals(Json.text(Json.child(user, "abTests"), "conversionFlow"))) return null;
+        String flow = Json.text(Json.child(user, "abTests"), "conversionFlow");
+        if ("A".equals(flow)) return Playback.SIGN_IN;
+        if (!"B".equals(flow)) return Playback.UNAVAILABLE;
 
-        Map<String, Object> details = get("/api/video?id=" + id, guest);
-        if (details == null) return null;
+        Map<String, Object> details = body(request("/api/video?id=" + id, guest));
+        if (details == null) return Playback.UNAVAILABLE;
         Map<String, Object> video = Json.child(details, "video");
         if (!id.equals(Json.text(video, "_id")) || !"es".equals(Json.text(video, "language"))
             || !Boolean.FALSE.equals(video.get("private")) || !Boolean.TRUE.equals(video.get("hasAccess"))) {
-            return null;
+            return Playback.UNAVAILABLE;
         }
         Map<String, Object> sources = Json.child(video, "sources");
-        String hls = rendition(Json.text(sources, "bunny"), id);
+        String hls;
+        try {
+            hls = rendition(Json.text(sources, "bunny"), id);
+        } catch (IOException e) {
+            if (Thread.currentThread().isInterrupted()) throw e;
+            // Try only the other source the service already issued for this video.
+            hls = rendition(Json.text(sources, "cloudflare"), id);
+            if (hls == null) throw e;
+        }
         if (hls == null) hls = rendition(Json.text(sources, "cloudflare"), id);
-        return hls == null ? null : new Playback(hls);
+        return hls == null ? Playback.UNAVAILABLE : new Playback(hls);
+    }
+
+    synchronized String watchGuest() throws IOException {
+        // Web sign-in starts from this same guest, not a new assignment.
+        return guest != null || startGuest() ? guest : null;
     }
 
     private String rendition(String source, String id) throws IOException {
@@ -67,7 +83,7 @@ final class GuestPlayback {
                 return true;
             }
         }
-        Map<String, Object> account = get("/api/newEphemeralAccount", null);
+        Map<String, Object> account = body(request("/api/newEphemeralAccount", null));
         if (account == null) return false;
         String token = Json.text(account, "token");
         if (token == null || !OPAQUE_TOKEN.matcher(token).matches()) return false;
@@ -78,11 +94,14 @@ final class GuestPlayback {
         return true;
     }
 
-    private Map<String, Object> get(String path, String token) throws IOException {
+    private Http.Response request(String path, String token) throws IOException {
         Http.Request request = Http.Request.to(origin.resolve(path)).timeout(15000);
         if (token == null) request.header("Cache-Control", "no-cache");
         else request.header("Authorization", "Bearer " + token);
-        Http.Response response = DreamingCatalog.request(http, request);
+        return DreamingCatalog.request(http, request);
+    }
+
+    private static Map<String, Object> body(Http.Response response) throws IOException {
         if (response.status() == 401 || response.status() == 403 || response.status() == 404) return null;
         Http.requireSuccess(response.status(), "Dreaming Spanish playback");
         try {

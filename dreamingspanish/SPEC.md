@@ -56,7 +56,7 @@ Keys:
   selected row in place on screen.
 - OK on a video opens the player.
 - Menu or the left softkey (on release): Go to difficulty, Easiest first,
-  Open on the website (the selected video's official page), Refresh
+  Watch on Dreaming (the selected video's official page inside the app), Refresh
   (fetches a new snapshot and restarts at the selected difficulty).
 - A digit opens Go to difficulty with that digit typed.
 
@@ -82,14 +82,22 @@ buffers.
   system's bar; 1 to 9 go to that tenth, 0 to the start; Back leaves.
 - It carries on where the video was left (unless within 15 s of the end),
   and remembers the place on leaving, pausing or the flip closing.
-- When the catalog gives no stream (sign-in gate, no supported stream) the
-  official watch page opens in whatever opens web pages, and the player
-  closes; with nothing to open it: "Only on the website" and why.
-- A failed stream or request: "Couldn't play it" / "Couldn't open it",
-  the reason, a Try again button and an "Open on the website" link.
-- The stream URL is short-lived and is never logged, stored or shared.
-- Playback is foreground-only: nothing plays, and the watch page doesn't
-  open, while the player isn't in front. A stream that gets ready, or a
-  hand-over that comes back, in the meantime waits until it is in front again.
+- If the guest session needs sign-in, show “Dreaming requires sign-in” and
+  “Continue on Dreaming”. If the lesson or its media is unavailable, say so
+  instead of implying that signing in will fix it.
+- A failed stream or request: “Couldn't play it” / “Couldn't open it”,
+  a Try again button and “Watch on Dreaming”.
+- The official watch page opens inside the app, on request, using a
+  compatible Android System WebView or Chrome provider. It starts with the
+  same guest assignment and retains an existing web sign-in. Use Dreaming's
+  email sign-in on the page; controls/watch progress there are the site's
+  own. Back leaves or navigates the page; Menu can return to the feed or
+  open a browser if installed. With no suitable viewer, explain the limit
+  and keep retry/Back available. Never switch to another guest to play.
+- Signed stream URLs and credentials are never shown in app messages,
+  written to app history, or shared. The site's session stays in its own
+  WebView storage; app backup is disabled.
+- Playback is foreground-only. A stream or watch page ready in the
+  background waits before playing or opening.
 - The stream is the lowest-bandwidth variant the server lists at 240 lines or
   more, so the player never switches variants or decodes 1080p.

@@ -23,11 +23,14 @@ public final class Fixture implements Catalog {
     public volatile boolean offline;
     /** How long each request takes, to see the spinners. */
     public volatile long delayMillis = 300;
-    /** Whether play() gives a stream (a public sample) or null (the watch page). */
+    /** Optional public sample; otherwise use the mock fallback decision. */
     private final String sampleStream;
 
-    public Fixture(String sampleStream) {
+    private final Playback fallback;
+
+    public Fixture(String sampleStream, boolean signIn) {
         this.sampleStream = sampleStream;
+        this.fallback = signIn ? Playback.SIGN_IN : Playback.UNAVAILABLE;
         for (int i = 0; i < 300; i++) {
             int difficulty = i / 3;
             String level = difficulty < 20 ? "Superbeginner" : difficulty < 45 ? "Beginner"
@@ -85,6 +88,6 @@ public final class Fixture implements Catalog {
     @Override
     public Playback play(Video video) throws IOException {
         wait_();
-        return sampleStream == null ? null : new Playback(sampleStream);
+        return sampleStream == null ? fallback : new Playback(sampleStream);
     }
 }

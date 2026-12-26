@@ -7,6 +7,7 @@ import com.xp3.common.TestServer;
 import com.xp3.common.TestServer.Reply;
 
 import java.io.File;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class CatalogTest {
@@ -96,7 +98,10 @@ public final class CatalogTest {
             t.fails("invalid score", () -> c.from(101));
             t.fails("invalid cursor", () -> c.page("0:-1:48"));
             Catalog invalid = new DreamingCatalog(server.uri("/"), null);
-            t.same("foreign video object cannot nominate an ID", null, invalid.play(first.videos.get(0)));
+            t.same("foreign video object cannot nominate an ID", Playback.Status.UNAVAILABLE,
+                invalid.play(first.videos.get(0)).status);
+            t.same("foreign video object cannot open the embedded watch session", null,
+                invalid.watchGuest(first.videos.get(0)));
         }
     }
 
@@ -139,10 +144,19 @@ public final class CatalogTest {
         AtomicBoolean hasAccess = new AtomicBoolean(true);
         AtomicReference<String> bunny = new AtomicReference<>(BUNNY);
         AtomicReference<String> cf = new AtomicReference<>(CF);
+        AtomicInteger accountStatus = new AtomicInteger(200);
+        AtomicInteger videoStatus = new AtomicInteger(200);
+        AtomicBoolean bunnyOffline = new AtomicBoolean(false);
+        AtomicBoolean invalidPlaylist = new AtomicBoolean(false);
         List<URI> playlists = new ArrayList<>();
         Hls.Reader reader = uri -> {
             playlists.add(uri);
-            return "app.dreaming.com".equals(uri.getHost()) ? MASTER : MEDIA;
+            if (invalidPlaylist.get()) return "not a playlist";
+            if ("app.dreaming.com".equals(uri.getHost())) {
+                if (bunnyOffline.get()) throw new IOException("fixture network failure");
+                return MASTER;
+            }
+            return MEDIA;
         };
         try (TestServer server = new TestServer(r -> {
             if (r.path.equals("/videos/prod/es.json")) return Reply.json(feed(Json.list(row(0, false, 398))));
@@ -151,10 +165,12 @@ public final class CatalogTest {
             }
             if (!("Bearer " + GUEST).equals(r.header("authorization"))) return Reply.of(401, "text/plain", "");
             if (r.path.equals("/api/user?timezone=0")) {
+                if (accountStatus.get() != 200) return Reply.of(accountStatus.get(), "text/plain", "");
                 return Reply.json(Json.write(Json.map("user", Json.map("verified", false,
                     "abTests", Json.map("conversionFlow", flow.get())))));
             }
             if (r.path.equals("/api/video?id=" + ID)) {
+                if (videoStatus.get() != 200) return Reply.of(videoStatus.get(), "text/plain", "");
                 return Reply.json(Json.write(Json.map("video", Json.map("_id", ID, "language", "es",
                     "private", premium.get(), "hasAccess", hasAccess.get(),
                     "sources", Json.map("bunny", bunny.get(), "cloudflare", cf.get(), "youtube", "example-id")))));
@@ -164,32 +180,58 @@ public final class CatalogTest {
             Catalog c = new DreamingCatalog(server.uri("/"), dir, reader);
             Video v = c.page(null).videos.get(0);
             t.same("live score example raw 398", 8, v.difficulty);
-            t.same("account wall hands back to website", null, c.play(v));
+            Playback blocked = c.play(v);
+            t.same("account wall requires official sign-in", Playback.Status.SIGN_IN, blocked.status);
+            t.same("no media URL on sign-in result", null, blocked.url);
+            t.same("web view starts from the existing guest", GUEST, c.watchGuest(v));
             t.same("wall never requests details", 3, server.seen.size());
             t.same("no playlist fetch before access checks", 0, playlists.size());
             Catalog restart = new DreamingCatalog(server.uri("/"), dir, reader);
             Video refreshed = restart.page(null).videos.get(0);
-            t.same("assigned wall persists across restart", null, restart.play(refreshed));
+            t.same("assigned wall persists across restart", Playback.Status.SIGN_IN, restart.play(refreshed).status);
             t.same("wall did not re-register guest", 4, server.seen.size());
+            t.same("web view after restart still uses the original guest", GUEST, restart.watchGuest(refreshed));
+            accountStatus.set(401);
+            t.same("expired guest needs official sign-in", Playback.Status.SIGN_IN, restart.play(refreshed).status);
+            t.same("expired guest isn't replaced", GUEST, restart.watchGuest(refreshed));
+            t.same("expired guest didn't re-register or fetch lesson details", 5, server.seen.size());
+            accountStatus.set(200);
             flow.set("unknown");
-            t.same("unknown assignment fails closed", null, restart.play(refreshed));
+            t.same("unknown assignment fails closed", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
             flow.set("B");
             Playback p = restart.play(refreshed);
             t.same("official Bunny master read", URI.create(BUNNY + "/playlist.m3u8"), playlists.get(0));
             t.same("official Bunny media playlist pinned", BUNNY + "/240p.m3u8", p.url);
-            t.ok("no credential headers passed to the player", p.headers.isEmpty());
+            t.same("stream is explicitly available", Playback.Status.STREAM, p.status);
+            videoStatus.set(403);
+            t.same("lesson-level refusal is unavailable, not a sign-in assignment", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
+            videoStatus.set(200);
             premium.set(true);
-            t.same("recently moved to premium", null, restart.play(refreshed));
+            t.same("recently moved to premium", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
             premium.set(false);
             hasAccess.set(false);
-            t.same("details refuse playback", null, restart.play(refreshed));
+            t.same("details refuse playback", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
             hasAccess.set(true);
+            bunnyOffline.set(true);
+            t.same("approved alternate source after Bunny connection failure", CF + "/manifest/video.m3u8",
+                restart.play(refreshed).url);
+            bunnyOffline.set(false);
+            invalidPlaylist.set(true);
+            t.same("neither approved provider returned a usable playlist", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
+            invalidPlaylist.set(false);
             bunny.set("https://lookalike.example/api/bunny/test-token/" + ID);
             t.same("Cloudflare HLS from official source", CF + "/manifest/video.m3u8", restart.play(refreshed).url);
             cf.set("http://customer-l8n40akujbwklfhd.cloudflarestream.com/token");
-            t.same("unsafe media URLs and YouTube-only fallback", null, restart.play(refreshed));
+            t.same("unsafe media URLs and YouTube-only fallback", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
             bunny.set("https://app.dreaming.com/api/bunny/" + ID);
-            t.same("source without opaque token", null, restart.play(refreshed));
+            t.same("source without opaque token", Playback.Status.UNAVAILABLE,
+                restart.play(refreshed).status);
         } finally {
             Files.deleteIfExists(new File(dir, "free-spanish-v1.json").toPath());
             Files.deleteIfExists(new File(dir, "dreaming-guest-v1").toPath());

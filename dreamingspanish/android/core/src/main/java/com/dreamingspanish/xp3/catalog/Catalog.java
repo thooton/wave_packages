@@ -24,6 +24,9 @@ public interface Catalog {
     /** Fetches a snapshot, invalidating previous cursors only on success. */
     default void refresh() throws IOException { }
 
-    /** Returns null when playback should be handed off to the official watch page. */
+    /** Checks the guest wall and access before offering any native stream. */
     Playback play(Video video) throws IOException;
+
+    /** Same guest for the official watch page. Use only in its first-party WebView origin. */
+    default String watchGuest(Video video) throws IOException { return null; }
 }

@@ -10,7 +10,7 @@ videos Dreaming Spanish marks free are listed; nothing premium.
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :dreamingspanish:core:selfTest :dreamingspanish:app:assembleRelease
 adb install -r dreamingspanish/android/app/build/outputs/apk/release/app-release.apk
-# Made-up videos, no network (stream: they play a public HLS sample; page: they open the watch page; offline: every load fails)
+# Made-up videos: stream (public HLS sample), page (sign-in/no browser), unavailable, offline
 adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stream
 ```
 
@@ -20,10 +20,16 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | --- | --- | --- |
 | Feed | Up / Down | Move between videos; either end loads the next page |
 | Feed | OK | Play the video |
-| Feed | Menu or left softkey | Go to difficulty, Easiest first, Open on the website, Refresh |
+| Feed | Menu or left softkey | Go to difficulty, Easiest first, Watch on Dreaming, Refresh |
 | Feed | 0 to 9 | Start typing a difficulty to go to |
 | Player | OK | Pause or play |
 | Player | Left / Right | Back or forward 10 seconds (30 while held) |
 | Player | Up / Down | Volume |
 | Player | 1 to 9, 0 | Go to that tenth of the video, or its start |
 | Player | Back | Back to the feed, remembering where it stopped |
+
+If Dreaming requires a free account, choose **Continue on Dreaming** and
+use the official watch page's email sign-in. This needs a compatible
+Android System WebView provider. An old or missing provider may prevent the
+site from opening on some Android 8.1 phones; streams Dreaming allows the
+app's guest session to play do not need a WebView.

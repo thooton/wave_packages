@@ -7,8 +7,8 @@ XP3: one feed in difficulty order, a difficulty jump, full-screen playback.
 240x320 mdpi, d-pad driven, no AndroidX or third-party libraries, `:core`
 plain Java `--release 8` running on API 27. Read `SPEC.md` first. Free
 videos only; never list `private` entries, never work around the site's
-sign-up gate, and never add a credential login (the official watch page
-handles sign-in).
+sign-up gate, and never handle account credentials in native code (the
+official watch page handles sign-in).
 
 ## How it reads the site
 
@@ -30,13 +30,22 @@ handles sign-in).
   HLS base becomes the manifest. `Hls` then pins the server-emitted variant
   with the lowest bandwidth at 240 lines or more (480x240 today), so
   NuPlayer never switches variants or decodes 1080p for a 240-pixel screen;
-  the guest token is never sent to playlist or media hosts. Otherwise `play` returns null and the app
-  opens the watch page. `play` only accepts the very `Video` objects the
-  current snapshot listed, so the app hands the player the object
-  (`Source.open`) rather than a copy. Never log or persist the HLS URL.
+  the guest token is never sent to playlist or media hosts. Return explicit
+  sign-in or unavailable states instead of a browser handoff. `play` only
+  accepts the very `Video` objects the current snapshot listed, so the app
+  hands the player the object (`Source.open`) rather than a copy. Never log
+  or persist the HLS URL.
+- **Watch page** (`WatchPage`): offer the official HTTPS watch page in a
+  compatible WebView on demand. Initialize only the official origin with
+  the same existing guest, and never read or replace an existing web token.
+  Dreaming handles its own email sign-in and authorization. No native access
+  to the WebView's signed-in session. No credentials in URLs, Intent extras,
+  backups, or QA captures. Android 8.1 can have a WebView too old for the site;
+  report that explicitly and offer an external browser only if one exists.
 - **Fixture** (`catalog/Fixture`): 300 made-up videos at every score, for
-  QA with `--es fixture stream|page|offline`; `stream` plays Apple's public
-  bipbop HLS sample.
+  QA with `--es fixture stream|page|unavailable|offline`; `stream` plays Apple's
+  public bipbop HLS sample, `page` simulates sign-in plus no browser/viewer,
+  `unavailable` gives no playable media, `offline` fails every request.
 
 ## Layout
 
@@ -46,7 +55,7 @@ handles sign-in).
   `./gradlew :dreamingspanish:core:selfTest`.
 - `android/app`: `MainActivity` (the feed, paging both ways, the Menu and
   the difficulty dialog), `FeedAdapter` (rows and the edge rows),
-  `PlayerActivity` (VideoView, keys, overlay, website hand-off), `History`
+  `PlayerActivity` (VideoView, keys, overlay, official watch fallback), `History`
   (watched, positions, the last difficulty, in the `history` preferences),
   `Source` (the shared catalog and fixture switch), `Look`.
 

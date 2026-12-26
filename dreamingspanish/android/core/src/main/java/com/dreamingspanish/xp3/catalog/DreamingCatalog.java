@@ -95,10 +95,15 @@ final class DreamingCatalog implements Catalog {
     @Override public Playback play(Video video) throws IOException {
         // Do not request details/streams for arbitrary IDs. Only our free snapshot
         // can nominate a video, and its access is rechecked by the watch service.
-        synchronized (this) {
-            if (snapshot == null || !snapshot.contains(video)) return null;
-        }
-        return player.resolve(video.id);
+        return listed(video) ? player.resolve(video.id) : Playback.UNAVAILABLE;
+    }
+
+    @Override public String watchGuest(Video video) throws IOException {
+        return listed(video) ? player.watchGuest() : null;
+    }
+
+    private synchronized boolean listed(Video video) {
+        return snapshot != null && snapshot.contains(video);
     }
 
     static Http.Response request(Http http, Http.Request request) throws IOException {

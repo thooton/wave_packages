@@ -414,13 +414,13 @@ public final class MainActivity extends BaseActivity {
         popup.getMenu().add(0, 1, 0, "Go to difficulty");
         popup.getMenu().add(0, 2, 1, "Easiest first");
         final Video video = selectedVideo();
-        if (video != null && video.watchUrl != null) popup.getMenu().add(0, 3, 2, "Open on the website");
+        if (video != null && video.watchUrl != null) popup.getMenu().add(0, 3, 2, "Watch on Dreaming");
         popup.getMenu().add(0, 4, 3, "Refresh");
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getItemId()) {
                 case 1: askDifficulty(null); return true;
                 case 2: start(-1, false); return true;
-                case 3: PlayerActivity.openPage(this, video.watchUrl); return true;
+                case 3: startActivity(PlayerActivity.intent(this, video, true)); return true;
                 case 4: start(video != null ? video.difficulty : asked, true); return true;
                 default: return false;
             }
