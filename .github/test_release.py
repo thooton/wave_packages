@@ -72,13 +72,13 @@ class ReleaseCheck(unittest.TestCase):
     def test_retired_packages_never_selected(self):
         repo = Path(__file__).resolve().parents[1]
         os.chdir(repo)
-        removed = {'hbsa', 'installer', 'launcher', 'musica', 'source', 'tablet', 'updater', 'video'}
+        removed = {'hbsa', 'installer', 'launcher', 'musica', 'source', 'tablet', 'updater'}
         self.assertTrue(removed <= RETIRED)
         self.assertEqual([], [name for name in sorted(removed) if (repo / name).exists()])
         self.assertEqual({'mods/gallery', 'mods/keyboard', 'mods/launcher', 'mods/messages', 'mods/music'},
                          {m['path'] for m in matrix('mod')})
         self.assertTrue((repo / 'mods/sqlite/wave/package.json').is_file())
-        self.assertTrue({'books'} <= {m['path'] for m in matrix('apk')})
+        self.assertTrue({'books', 'video'} <= {m['path'] for m in matrix('apk')})
         self.assertFalse(RETIRED & {m['path'] for m in matrix('apk')})
 
     def revision(self):

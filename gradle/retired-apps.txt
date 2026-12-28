@@ -7,4 +7,3 @@ musica
 source
 tablet
 updater
-video
