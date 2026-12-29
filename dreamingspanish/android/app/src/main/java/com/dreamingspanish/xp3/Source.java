@@ -18,7 +18,7 @@ final class Source {
     static final String EXTRA_FIXTURE = "fixture";
     /** A short public test stream the fixture plays: Apple's basic bipbop HLS (TS, H.264 and AAC). */
     static final String SAMPLE_STREAM =
-        "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/bipbop_4x3_variant.m3u8";
+        "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear1/prog_index.m3u8";
 
     private static Catalog live;
     private static Fixture fixture;

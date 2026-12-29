@@ -159,24 +159,27 @@ final class Hls {
     }
 
     private static URI child(URI manifest, String target) {
+        URI url = resolve(manifest, target);
+        return url != null && allowed(url) ? url : null;
+    }
+
+    /** Where `target` points from a playlist, or null if it isn't an address. Check it with allowed(). */
+    static URI resolve(URI manifest, String target) {
         if (target == null || target.isEmpty() || target.startsWith("#") || target.length() > 8192) return null;
         try {
-            URI url;
             if (target.charAt(0) == '?') {
                 // URI.resolve loses the final path component for a query-only reference.
                 String base = manifest.toASCIIString();
                 int query = base.indexOf('?');
-                url = URI.create((query < 0 ? base : base.substring(0, query)) + target);
-            } else {
-                url = manifest.resolve(target);
+                return URI.create((query < 0 ? base : base.substring(0, query)) + target);
             }
-            return allowed(url) ? url : null;
+            return manifest.resolve(target);
         } catch (IllegalArgumentException e) {
             return null;
         }
     }
 
-    private static boolean allowed(URI url) {
+    static boolean allowed(URI url) {
         String host = url.getHost();
         return "https".equals(url.getScheme()) && url.getUserInfo() == null && url.getPort() == -1
             && url.getRawFragment() == null && host != null && (AccountPlayback.SITE.equals(host)

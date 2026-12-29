@@ -49,6 +49,16 @@ CAPTCHA.
   manifest URI. Keep `PLAYBACK_TRIAL` off in builds for the catalog. Its
   extra manifest probe and on-screen diagnostic are for private QA only;
   never surface manifest/redirect URLs, unknown codec text or API bodies.
+- **Download** (`Download`, `Loopback`, the app's `Downloads`): every lesson is
+  fetched whole, at full speed, as soon as it opens, and MediaPlayer reads it
+  from a server on 127.0.0.1 with a random path. This is for the battery:
+  streaming fetched a 4-second segment about every 5 seconds, so an LTE radio
+  never got to sleep. Don't add anything that uses the network now and then
+  during playback. Only a finished VOD media playlist with whole segments,
+  plain or AES-128, is kept; for anything else, no room, or a failure before
+  the first picture, `Lesson` plays the stream's own address. Segments go to
+  the app's cache folder on the SD card, else on the phone; keys and
+  addresses are never written.
 - **Fixture** (`catalog/Fixture`): 300 made-up videos at every score, for
   QA with `--es fixture stream|signin|unavailable|offline`; `stream` plays Apple's
   public bipbop HLS sample, `signin` plays it after a made-up sign-in (see `Fixture`),
@@ -57,8 +67,8 @@ CAPTCHA.
 ## Layout
 
 - `android/core`: `catalog/` (`Catalog`, `Video`, `Page`, `Playback`,
-  `DreamingCatalog`, `AccountPlayback`, `Hls`, `SignIn`, `Fixture`), with
-  `CatalogTest` against a loopback `TestServer`, run with
+  `DreamingCatalog`, `AccountPlayback`, `Hls`, `Download`, `Loopback`, `SignIn`,
+  `Fixture`), with `CatalogTest` and `DownloadTest` against a loopback `TestServer`, run with
   `./gradlew :dreamingspanish:core:selfTest`.
 - `android/app`: `MainActivity` (paging both ways, the Menu), `FeedView`
   (virtualized fixed video cards and keypad viewport), `Pictures` (bounded
@@ -67,7 +77,8 @@ CAPTCHA.
   `PlayerActivity` (keys, sign-in dialogs and states), `PlayerBars`,
   `StreamView` (the surface), `Lesson` (the one owner of playback: stream,
   MediaPlayer, audio focus, media session, locks, autoplay), `PlaybackService`
-  (foreground service and notification, only while playing out of sight), `History` (watched, positions, the last
+  (foreground service and notification, only while playing out of sight),
+  `Downloads` (where the lesson is kept, and for how long), `History` (watched, positions, the last
   difficulty, in the `history` preferences), `Source` (the shared catalog
   and fixture switch), `Look` (system typography and labels).
 - `mockups`: render `feed.html` at 240x320 before changing the app's look;
@@ -80,7 +91,7 @@ even from a playlist that declares only audio.
 `Lesson` uses MediaPlayer, not VideoView, on purpose: VideoView writes the whole signed
 URL to the system log each time it opens a stream. Android's own media service
 still logs a segment's URL when fetching it fails, which the app can't turn
-off. After changing playback, check `adb logcat` for the stream's host.
+off; for a downloaded lesson that is only the phone's own address. After changing playback, check `adb logcat` for the stream's host.
 
 ## Look
 

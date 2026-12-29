@@ -102,6 +102,17 @@ resolves or buffers.
   sign-in stops it. Back in the feed, the last one played is selected.
 - A stream that breaks midway, or won't open after another lesson, is tried
   again by itself after 2, 10, 30, 60 and 90 seconds, then shows the failure.
+- Opening a lesson downloads all of it at once, as fast as the network goes,
+  while it plays, so that the radio can sleep for the rest of it. It starts
+  playing as soon as its first part is in; a jump ahead is fetched first.
+  Leaving with Back stops the download.
+- The download is a temporary file of the app, not something to manage: on the
+  SD card if one with room is in, else on the phone if that leaves it at
+  least 600 MB. Only the last lesson is kept, so that coming back to it
+  doesn't fetch it again. It goes when it is finished, when another opens, on
+  Sign out, and at the next start of the app after a day.
+- With no room, or a stream that can't be kept, it is played straight from
+  the network, without a message.
 - Without a sign-in, show “Dreaming requires sign-in” with “Sign in with
   email” and “Create a free account”. Request a code only on user action and
   play only when Dreaming confirms both the account and the lesson. “Have a

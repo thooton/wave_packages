@@ -33,6 +33,10 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | Player | Close the flip, End key | Carry on as audio; the notification pauses or stops it |
 | Headset or car | Play, pause, previous, next | Pause or play; back or forward 30 seconds |
 
+A lesson is downloaded whole when it opens, which lets the phone's radio sleep
+while it plays. Leaving early can therefore use more data than was watched. The copy
+is temporary, on the SD card if there is one, and only the last lesson is kept.
+
 Dreaming needs a free account to watch. Choose **Sign in with email**, or
 **Create a free account** with a name and email, then enter the four-digit
 code Dreaming sends. The app stays signed in until **Sign out** or until

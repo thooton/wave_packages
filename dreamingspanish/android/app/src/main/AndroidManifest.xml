@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Internet, for Dreaming Spanish's free catalog and its videos; cleartext stays off. -->
+    <!-- Internet, for Dreaming Spanish's free catalog and its videos; cleartext stays off
+         except to the phone itself (see res/xml/network.xml). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- A lesson goes on as audio with the flip closed or another app open. -->
@@ -11,6 +12,7 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
+        android:networkSecurityConfig="@xml/network"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

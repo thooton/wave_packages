@@ -66,6 +66,7 @@ public final class MainActivity extends BaseActivity {
         catalog = Source.get(this, getIntent());
         history = new History(this);
         build();
+        if (Lesson.current() == null) new Thread(() -> Downloads.sweep(getApplicationContext()), "dreaming-sweep").start();
         // Its screen was swept away while the lesson carried on: the app opens on the lesson.
         Lesson lesson = Lesson.current();
         boolean back = state == null && lesson != null && lesson.carrying();
@@ -338,6 +339,7 @@ public final class MainActivity extends BaseActivity {
             .add("Refresh", () -> start(video != null ? video.difficulty : asked, true));
         if (catalog.signedIn()) menu.add("Sign out", () -> {
             catalog.signOut();
+            new Thread(() -> Downloads.clear(getApplicationContext()), "dreaming-sweep").start();
             Toast.makeText(this, "Signed out", Toast.LENGTH_SHORT).show();
         });
         menu.show();

@@ -12,7 +12,6 @@ import android.media.MediaMetadata;
 import android.media.MediaPlayer;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
-import android.net.wifi.WifiManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
@@ -20,6 +19,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 
 import com.dreamingspanish.xp3.catalog.Catalog;
+import com.dreamingspanish.xp3.catalog.Download;
 import com.dreamingspanish.xp3.catalog.Playback;
 import com.dreamingspanish.xp3.catalog.Video;
 import com.xp3.common.ui.Ui;
@@ -34,6 +34,9 @@ import java.util.concurrent.ExecutorService;
  * audio, with {@link PlaybackService} keeping the process alive. One that was
  * paused rests instead: it lets go of the decoder and keeps its place. One
  * that ends turns into the next in the feed.
+ *
+ * The whole lesson is downloaded as soon as it opens, so that the radio can
+ * sleep while it plays, and the player reads it from there (see Download).
  *
  * Used on the main thread only. Nothing here may log the stream's URL or an
  * exception about it. MediaPlayer gets the URL as a string: given a Uri, as
@@ -86,13 +89,14 @@ final class Lesson {
     private final History history;
     private final ExecutorService worker = Ui.worker("dreaming-play");
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** For answers that must arrive even after close(), which clears `main`: they hold something to let go of. */
+    private final Handler answers = new Handler(Looper.getMainLooper());
     private final AudioManager audio;
     private final AudioAttributes attributes = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build();
     private final AudioFocusRequest focus;
     private final MediaSession session;
     private final PowerManager.WakeLock awake;
-    private final WifiManager.WifiLock wifi;
 
     private Watcher watcher;
     private SurfaceHolder display;
@@ -117,7 +121,14 @@ final class Lesson {
      */
     private final SurfaceTexture unread = new SurfaceTexture(false);
     private final Surface nowhere = new Surface(unread);
+    /** What the player opens: the download's address on this phone, or else the stream's. */
     private String url;
+    /** The stream's own address, for when the download can't be played. */
+    private String stream;
+    /** The lesson being kept on the card or the phone, or null. It outlives the player, which comes and goes. */
+    private Download download;
+    /** The player has opened this download, so what goes wrong later isn't its doing. */
+    private boolean opened;
     private MediaPlayer player;
     private int state = IDLE;
     /** It has played, so breaking off is worth another go. */
@@ -172,9 +183,6 @@ final class Lesson {
         awake = ((PowerManager) context.getSystemService(Context.POWER_SERVICE))
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "dreaming:audio");
         awake.setReferenceCounted(false);
-        wifi = ((WifiManager) context.getSystemService(Context.WIFI_SERVICE))
-            .createWifiLock(WifiManager.WIFI_MODE_FULL, "dreaming:audio");
-        wifi.setReferenceCounted(false);
         session = new MediaSession(context, "Dreaming");
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
         session.setCallback(new MediaSession.Callback() {
@@ -331,7 +339,7 @@ final class Lesson {
         if (current == this) current = null;
         worker.shutdownNow();
         release();
-        url = null;
+        drop(completed);
         changed();
         main.removeCallbacksAndMessages(null);
         session.release();
@@ -345,7 +353,7 @@ final class Lesson {
     private void resolve() {
         main.removeCallbacks(again);
         release();
-        url = null;
+        drop(false);
         stage = Stage.OPENING;
         final int ask = ++asked;
         final Video video = this.video;
@@ -357,20 +365,35 @@ final class Lesson {
                 // Its text isn't shown: a network or media error can contain a signed URL.
             }
             final Playback got = playback;
-            main.post(() -> {
-                if (!closed && ask == asked) resolved(got);
+            final Download kept = got != null && got.status == Playback.Status.STREAM ? Downloads.start(context, video, got) : null;
+            answers.post(() -> {
+                if (!closed && ask == asked) resolved(got, kept);
+                else if (kept != null) kept.close();
             });
         });
         changed();
     }
 
-    /** `got` is null when Dreaming couldn't be reached. */
-    private void resolved(Playback got) {
+    /** Lets go of the stream and its download, whose files go too if it was `finished`. */
+    private void drop(boolean finished) {
+        url = stream = null;
+        Download old = download;
+        download = null;
+        opened = false;
+        if (old == null) return;
+        old.close();
+        if (finished) new Thread(old::discard, "dreaming-discard").start();
+    }
+
+    /** `got` is null when Dreaming couldn't be reached, and `kept` when the lesson can't be downloaded. */
+    private void resolved(Playback got, Download kept) {
         diagnostic = got == null ? null : got.diagnostic;
         if (got == null) {
             broke("Couldn't open it", "Check your connection and try again.");
         } else if (got.status == Playback.Status.STREAM) {
-            url = got.url;
+            stream = got.url;
+            download = kept;
+            url = kept == null ? stream : kept.url();
             start();
         } else {
             Stage why = got.status == Playback.Status.SIGN_IN ? Stage.SIGN_IN : Stage.UNAVAILABLE;
@@ -399,6 +422,7 @@ final class Lesson {
 
     private void follow(Video next) {
         release();
+        drop(true);
         video = next;
         Source.open(next);
         history.feed(next.difficulty);
@@ -448,6 +472,7 @@ final class Lesson {
     private void prepared() {
         main.removeCallbacks(tooSlow);
         state = PREPARED;
+        opened = true;
         stage = Stage.READY;
         size(player.getVideoWidth(), player.getVideoHeight());
         // Carry on where it was left, unless that was the very end.
@@ -510,6 +535,16 @@ final class Lesson {
     private void broke(String problem, String advice) {
         remember();
         release();
+        if (download != null && (!opened || download.unwritable())) {
+            // The card was taken out or is full, or the player can't make anything of the copy.
+            String direct = stream;
+            drop(false);
+            url = stream = direct;
+            stage = Stage.OPENING;
+            start();
+            changed();
+            return;
+        }
         if ((played || followed) && attempts < AGAIN_AFTER.length) {
             stage = Stage.OPENING;
             main.postDelayed(again, AGAIN_AFTER[attempts++]);
@@ -587,13 +622,8 @@ final class Lesson {
         if (playing()) main.postDelayed(save, SAVE_EVERY);
 
         // On screen, the window keeps the phone awake.
-        if (active && carrying) {
-            awake.acquire();
-            wifi.acquire();
-        } else {
-            if (awake.isHeld()) awake.release();
-            if (wifi.isHeld()) wifi.release();
-        }
+        if (active && carrying) awake.acquire();
+        else if (awake.isHeld()) awake.release();
         main.removeCallbacks(rest);
         if (carrying && !active && !interrupted) main.postDelayed(rest, REST_AFTER);
 
