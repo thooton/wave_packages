@@ -1,8 +1,9 @@
 # Dreaming Spanish, for the Sonim XP3
 
 An endless feed of Dreaming Spanish's free videos for the XP3's 240x320
-screen, d-pad and keypad: easiest first, each row led by its 0 to 100
-difficulty, with a jump to any difficulty and full-screen playback. Only
+screen, d-pad and keypad: easiest first, each video in the colour
+of its 0 to 100 difficulty, from morning gold to deep night, with a jump to
+any difficulty and full-screen playback. Only
 videos Dreaming Spanish marks free are listed; nothing premium.
 
 ## Build and test
@@ -22,6 +23,7 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | Feed | OK | Play the video |
 | Feed | Menu or left softkey | Go to difficulty, Easiest first, Refresh, Sign out |
 | Feed | 0 to 9 | Start typing a difficulty to go to |
+| Go to difficulty | Left / Right | One easier or harder |
 | Player | OK | Pause or play |
 | Player | Left / Right | Back or forward 10 seconds (30 while held) |
 | Player | Up / Down | Volume |

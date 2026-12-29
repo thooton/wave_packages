@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.media.AudioManager;
 import android.media.MediaPlayer;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,7 +21,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.VideoView;
+import android.widget.TextView;
 
 import com.dreamingspanish.xp3.catalog.Catalog;
 import com.dreamingspanish.xp3.catalog.Playback;
@@ -66,7 +65,7 @@ public final class PlayerActivity extends BaseActivity {
     private Catalog catalog;
 
     private FrameLayout root;
-    private VideoView player;
+    private StreamView player;
     private PlayerBars bars;
     private ProgressBar spinner;
     private View state;
@@ -164,7 +163,7 @@ public final class PlayerActivity extends BaseActivity {
         root = new FrameLayout(this);
         root.setBackgroundColor(color(R.color.player_back));
 
-        player = new VideoView(this);
+        player = new StreamView(this);
         player.setFocusable(false);
         root.addView(player, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
@@ -184,7 +183,7 @@ public final class PlayerActivity extends BaseActivity {
             showTime();
         });
         player.setOnErrorListener((mp, what, extra) -> {
-            failed("Couldn't play it", "The phone can't play this stream (" + what + ", " + extra + ")");
+            failed("Couldn't play it", "The phone can't play this stream (" + what + ",\u00A0" + extra + ")");
             return true;
         });
         player.setOnInfoListener((mp, what, extra) -> {
@@ -217,7 +216,7 @@ public final class PlayerActivity extends BaseActivity {
                             try {
                                 starting = true;
                                 if (resumed) main.postDelayed(startTimeout, START_WITHIN);
-                                player.setVideoURI(Uri.parse(got.url));
+                                player.open(got.url);
                             } catch (RuntimeException e) {
                                 failed("Couldn't play it", "The phone can't play this stream.");
                             }
@@ -279,6 +278,10 @@ public final class PlayerActivity extends BaseActivity {
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         signInDialog = dialog;
         dialog.show();
+        TextView words = dialog.findViewById(android.R.id.message);
+        words.setTypeface(Type.regular(this));
+        words.setTextSize(13);
+        words.setTextColor(color(R.color.text_muted));
         Runnable submit = () -> {
             String value = input.getText().toString().trim();
             String called = name == null ? null : name.getText().toString().trim();
@@ -323,6 +326,7 @@ public final class PlayerActivity extends BaseActivity {
         input.setTextSize(14);
         input.setHint(hint);
         input.setInputType(type);
+        input.setTypeface(Type.regular(this));
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
         input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         return input;

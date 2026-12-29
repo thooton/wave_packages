@@ -34,29 +34,35 @@ kept for a day in the app's no-backup files; offline, an older copy is used.
 
 ### Feed
 
-A 30dp header in the deep violet, saying the level (Superbeginner,
-Beginner, Intermediate, Advanced) of the selected video, then the list.
+Difficulty is the time of evening: 0 is morning gold, the forties are
+sunset, 100 is deep night. The colour of each video is its difficulty's, and
+the feed runs up under a clear status bar, with no header.
 
-- A row: the difficulty as a number in a rounded violet-wash chip on the
-  left; the title (up to two lines, ending in "…"); under it, muted, the
-  guides and the length ("Pablo · 9:44"). A video left part way shows
-  "4:10 of 9:44"; a watched one (90% or played to the end) ends in a green
-  "Watched".
-- The selected row is the family focus card.
-- While there is a page before what is loaded, a spinner row sits at the
-  top; while there is a page after, one at the bottom. A failed page turns
-  its row into "Couldn't load more" / "Couldn't load easier videos" with
-  "Try again"; OK on it retries.
+- The selected video is open: its picture across the screen with the length
+  in its corner, then its difficulty in large figures, the title (two lines,
+  or three a size smaller before it is cut), the level (Superbeginner,
+  Beginner, Intermediate, Advanced) and the guides.
+- The one before it is a line above; the next ones are rows below, each with
+  its difficulty and title.
+- A video left part way shows "4:10 of 9:44" and a bar along the foot of its
+  picture, and a ring in its row; a watched one (90% or played to the end)
+  shows a tick.
+- Until a picture arrives, or when it can't be had, the sun or moon of that
+  difficulty over hills stands in its place. Pictures load only for the video
+  the selection rests on and its neighbours, and are kept in the cache.
+- While there is a page before or after what is loaded, that end shows it is
+  loading. A failed page turns into "Couldn't load more" / "Couldn't load
+  easier" with "Try again"; OK on it retries.
 - Opening the app returns to the difficulty last selected.
-- First load: a spinner; failure: "Couldn't load the videos", the reason,
-  and a Try again button. No free videos at all: "No free videos".
+- First load: an arc around the sun or moon; failure: "Couldn't load the
+  videos", the reason, and a Try again button. No free videos at all: "No
+  free videos".
 
 Keys:
 
-- Up / Down move between rows (the platform list). Coming within four rows
-  of the end of what is loaded fetches the next page; Up on the top row (or
-  landing on the top spinner) fetches the page before and keeps the
-  selected row in place on screen.
+- Up / Down move one video at a time, quickly while held. Coming within four
+  videos of either end of what is loaded fetches the next page there, and the
+  selected video stays where it is on screen.
 - OK on a video opens the player.
 - Menu or the left softkey (on release): Go to difficulty, Easiest first,
   Refresh (fetches a new snapshot and restarts at the selected difficulty),
@@ -65,20 +71,21 @@ Keys:
 
 ### Go to difficulty
 
-A dialog with a centred number field (0 to 100, three digits), prefilled
-with the selected video's difficulty and selected, and Go / Cancel. OK in
-the field or Go starts the feed at the first video at or above that score
-(values above 100 count as 100). Past the hardest free video, the feed
-shows the hardest ones with the last selected.
+A card showing the number (0 to 100) in large figures on that difficulty's
+sky, over the whole scale and Go. It starts at the selected video's
+difficulty. Digits type a number (one past 100 starts again), Left / Right
+change it by one, Delete takes the last figure off, Back closes it. OK starts
+the feed at the first video at or above that score. Past the hardest free
+video, the feed shows the hardest ones with the last selected.
 
 ### Player
 
 Black, full screen, the screen kept on. The video fits the width. Over the
-top, the difficulty chip (white on violet) and the title; over the foot, a
-progress bar and "1:23 / 9:44", with "Paused" on the right while paused.
-They show on start, on any key, and while paused, and hide 3 seconds after
-the last key while playing. A spinner shows while the stream resolves or
-buffers.
+top, in the difficulty's colour, the difficulty and the title; over the foot,
+a progress bar, the time so far and the length, with "Paused" by the time
+while paused. They show on start, on any key, and while paused, and hide 3
+seconds after the last key while playing. A spinner shows while the stream
+resolves or buffers.
 
 - OK (or play/pause) pauses and plays; Left / Right go back or forward 10
   seconds, 30 while held; Up / Down change the media volume with the
@@ -100,7 +107,8 @@ buffers.
 - A failed stream or request, or one that takes over 45 seconds to start:
   “Couldn't play it” / “Couldn't open it” and a Try again button.
 - Signed stream URLs and credentials are never shown in app messages,
-  written to app history, or shared. App backup is disabled.
+  written to app history or by the app to the system log, or shared. App
+  backup is disabled.
 - Playback is foreground-only. A stream or sign-in result ready in the
   background waits for the player to be shown.
 - Prefer the lowest-bandwidth compatible variant at 240 lines or more, or
