@@ -39,7 +39,7 @@ Android system Roboto, a white surface, and a blue d-pad focus outline. The
 outline has no effect on a card's contents or size.
 
 - Each compact row has a fixed 80×45 dp thumbnail on the left with duration
-  in the corner. On the right are up to two lines of title and a large, bold
+  in the corner. On the right are up to two lines of title and a prominent
   score next to the word “Difficulty.” Titles, photos and scores are visible
   without selecting the video; no color encodes difficulty.
 - A partially watched video shows its saved position below the thumbnail and

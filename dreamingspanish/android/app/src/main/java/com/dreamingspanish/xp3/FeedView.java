@@ -59,7 +59,9 @@ final class FeedView extends View {
     private final TextPaint title = Look.text(this, 14, true);
     private final TextPaint meta = Look.text(this, 11, false);
     private final TextPaint length = Look.text(this, 10, true);
-    private final TextPaint score = Look.text(this, 25, Look.BOLD);
+    private final TextPaint score = Look.text(this, 23, false);
+    // Retain the existing score slot so changing its type size doesn't resize cards.
+    private final TextPaint scoreSlot = Look.text(this, 25, Look.BOLD);
     private final RectF box = new RectF();
     private final Path shape = new Path();
     private final LruCache<String, CardText> words = new LruCache<>(80);
@@ -98,7 +100,7 @@ final class FeedView extends View {
     private int titleWidth() { return Math.max(1, width() - detailsLeft() - inset()); }
     private int line() { return Math.max(px(16), title.getFontMetricsInt(null)); }
     private int statusHeight() { return meta.getFontMetricsInt(null); }
-    private int scoreHeight() { return score.getFontMetricsInt(null); }
+    private int scoreHeight() { return scoreSlot.getFontMetricsInt(null); }
     private int card() {
         int media = px(THUMB_HEIGHT) + px(1) + statusHeight();
         int details = 2 * line() + scoreHeight();
