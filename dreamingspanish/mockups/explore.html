@@ -1,0 +1,65 @@
+<!doctype html><meta charset=utf8><title>Dreaming: six directions</title><link rel=stylesheet href=base.css>
+<style>
+/* 1 Luna */
+.luna .app,.luna{background:#120e2b;color:#f3efff;font-family:Figtree}
+.luna .row{height:60px;display:flex;align-items:center;padding:0 10px 0 8px;gap:9px;border-radius:12px;margin:0 4px}
+.luna .row.on{background:#2b2360}
+.luna .t{font-weight:500;font-size:13px;line-height:15px}.luna .m{font-size:11.5px;color:#a79fd0;margin-top:3px}
+/* 2 Función */
+.fun,.fun .app{background:#0d0c10;color:#fff;font-family:'Barlow Semi Condensed'}
+.fun .line{height:33px;display:flex;align-items:center;gap:8px;padding:0 8px;color:#a9a6b3;font-size:13.5px;font-weight:500}
+.fun .line b{font:20px 'Big Shoulders Display';color:#e9e7ef;width:26px;text-align:center}
+.fun .pic{width:240px;height:135px;position:relative;background-size:cover}
+/* 3 Lotería */
+.lot,.lot .app{background:#1d5b52;font-family:'Zilla Slab';color:#1b1a17}
+.lot .card{position:absolute;background:#f6e9cb;border-radius:7px;border:4px solid #f6e9cb;box-shadow:0 2px 0 #0005}
+.lot .in{border:1.5px solid #1b1a17;border-radius:4px;overflow:hidden;height:100%;position:relative}
+/* 4 Azulejo */
+.azu,.azu .app{background:#f4efe6;font-family:'Alegreya Sans';color:#172033}
+.azu .row{height:61px;display:flex;align-items:center;gap:10px;padding:0 9px}
+.azu .row.on{background:#ffd65a}
+.azu .t{font-weight:700;font-size:14.5px;line-height:15.5px}.azu .m{font-size:12.5px;color:#5b6173;margin-top:2px;font-weight:500}
+.azu .row.on .m{color:#4c3f12}
+/* 5 Dial */
+.dial,.dial .app{background:#e9e4d8;font-family:'Barlow Semi Condensed';color:#201d1a}
+/* 6 Crepúsculo */
+.cre{font-family:Bric}.cre .app{color:#fff}
+.menu{position:absolute;z-index:5}
+</style>
+<h2>1 · Luna</h2><p class=note>The moon waxes with the difficulty: a sliver at 0, full at 100. A sky strip up top is the whole scale; the moon crosses it as you scroll.</p><div class=set id=luna></div>
+<h2>2 · Función</h2><p class=note>A tiny cinema. The video under the D-pad opens to a full-width picture with its number as a ticket; the rest wait as one-line listings.</p><div class=set id=fun></div>
+<h2>3 · Lotería</h2><p class=note>Every video is a lotería card: number in the corner, picture, name on the foot.</p><div class=set id=lot></div>
+<h2>4 · Azulejo</h2><p class=note>Spanish house-number tiles on whitewash; the street climbs.</p><div class=set id=azu></div>
+<h2>5 · Dial</h2><p class=note>A radio dial: the feed is tuned along a 0 to 100 scale, needle at the selected video.</p><div class=set id=dial></div>
+<h2>6 · Crepúsculo</h2><p class=note>Colour is the difficulty: dawn at 0, sunset in the middle, deep night at 100. Type only.</p><div class=set id=cre></div>
+<script src=data.js></script><script src=lib.js></script><script>
+const stars=(n,h,s=7)=>{let o='',x=s;for(let i=0;i<n;i++){x=(x*73+41)%997;const a=x%240;x=(x*73+41)%997;o+=`<circle cx=${a} cy=${x%h} r=${i%5?.6:1.1} fill="#fff" opacity=${.35+(x%5)/9} />`}return o};
+/* 1 */
+function moonDisc(d,r,num){return `<svg width=${2*r} height=${2*r} viewBox="${-r} ${-r} ${2*r} ${2*r}" style="flex:none"><circle r=${r} fill="#8d82cf"/><path d="${moon(d/100,r)}" fill="#ffe9a8"/>${num?`<text text-anchor=middle y=${r*.32} font-family="Caprasimo" font-size=${r*.92} fill="#17103a">${d}</text>`:''}</svg>`}
+function luna(list,s,from){const v=list[s];const x=20+v.d*2;const y=44-24*Math.sin(Math.PI*v.d/100);
+ return `<svg class=abs width=240 height=56 style="background:linear-gradient(#120e2b,#33276b)">${stars(26,50)}<path d="M12,52Q120,-14 228,52" fill=none stroke="#8d82cf" stroke-dasharray="1 4"/><g transform="translate(${x},${y+2})"><circle r=17 fill="#ffe9a8" opacity=.12 /><circle r=11 fill="#5d4fa8"/><path d="${moon(v.d/100,11)}" fill="#ffe9a8"/></g></svg><div class=abs style="top:59px;left:0;right:0">`+
+ list.slice(from,from+4).map((w,i)=>`<div class="row ${i+from==s?'on':''}">${moonDisc(w.d,20,1)}<div style="min-width:0;flex:1"><div class="t c2">${w.t}</div><div class="m c1">${w.w?'✓ ':''}${META(w)}</div></div></div>`).join('')+'</div>'}
+phone('luna','luna',luna(LOW,3,2),'#c9c1f0');phone('luna','luna',luna(MID,4,3),'#c9c1f0');phone('luna','luna',luna(HIGH,1,0),'#c9c1f0');
+/* 2 */
+function fun(list,s){const v=list[s],l=w=>w?`<div class=line><b>${w.d}</b><span class=c1 style="flex:1">${w.t}</span></div>`:'<div class=line></div>';
+ return l(list[s-1])+`<div class=pic style="background-image:url(${IMG(v)})"><div class=abs style="left:0;bottom:0;background:#ffcf33;color:#0d0c10;font:34px/36px 'Big Shoulders Display';padding:0 9px 0 8px;height:36px">${v.d}</div><div class=abs style="right:0;bottom:0;background:#0d0c10d0;font:600 12px/18px 'Barlow Semi Condensed';padding:0 6px">${T(v.s)}</div>${v.p?`<div class=abs style="left:0;bottom:-3px;height:3px;background:#ffcf33;width:${v.p/v.s*240}px"></div>`:''}</div><div style="height:62px;padding:8px 8px 0"><div class=c2 style="font:600 16px/17px 'Barlow Semi Condensed'">${v.t}</div><div class=c1 style="font-size:12.5px;color:#a9a6b3;margin-top:3px">${G(v)}</div></div>`+l(list[s+1])+l(list[s+2])}
+phone('fun','fun',fun(LOW,3),'#a9a6b3');phone('fun','fun',fun(MID,4),'#a9a6b3');phone('fun','fun',fun(HIGH,1),'#a9a6b3');
+/* 3 */
+const LC={superbeginner:'#d6452b',beginner:'#e08a13',intermediate:'#2f6d9e',advanced:'#6b2c6f'};
+function lcard(v,x,y,w,big){const ph=w*9/16;return `<div class=card style="left:${x}px;top:${y}px;width:${w}px;${big?'':'opacity:.55;'}"><div class=in><div class=c1 style="font:${big?26:20}px/${big?27:21}px 'Rozha One';padding:0 5px;display:flex;justify-content:space-between;color:${LC[v.l]}"><span>${v.d}</span>${big?`<span style="font:600 12px/27px 'Zilla Slab';color:#1b1a17">${T(v.s)}</span>`:''}</div><img src="${IMG(v)}" style="width:100%;height:${ph-10}px;object-fit:cover;display:block"><div class=c2 style="text-align:center;font:600 ${big?14.5:13}px/15px 'Zilla Slab';padding:4px 5px 0;height:${big?37:22}px">${v.t}</div><div class=c1 style="text-align:center;font:500 12px 'Zilla Slab';padding-bottom:5px">${G(v)}</div></div></div>`}
+function lot(list,s){return (s?lcard(list[s-1],26,-168,188):'')+lcard(list[s],16,34,208,1)+lcard(list[s+1],26,252,188)}
+phone('lot','lot',lot(LOW,3),'#cfe6df');phone('lot','lot',lot(MID,4),'#cfe6df');phone('lot','lot',lot(HIGH,1),'#cfe6df');
+/* 4 */
+function tile(d,c='#1f4fa3'){const q='<path d="M0,0H13Q12,6 8,7Q7,12 0,13Z"/>';return `<svg width=46 height=46 viewBox="0 0 46 46" style="flex:none"><rect width=46 height=46 rx=2 fill="#fffdf7" stroke="#cfc7b6"/><g fill="${c}">${q}<g transform="translate(46,0)scale(-1,1)">${q}</g><g transform="translate(0,46)scale(1,-1)">${q}</g><g transform="translate(46,46)scale(-1,-1)">${q}</g></g><rect x=4.5 y=4.5 width=37 height=37 fill=none stroke="#e2a92b" stroke-width=1 /><text x=23 y=31.5 text-anchor=middle font-family=Gloock font-size=24 fill="${c}">${d}</text></svg>`}
+function azu(list,s,f){return `<div class=abs style="top:0;width:240px;height:8px;background:repeating-linear-gradient(90deg,#1f4fa3 0 8px,#fffdf7 8px 16px)"></div><div class=abs style="top:9px;left:0;right:0">`+list.slice(f,f+5).map((w,i)=>`<div class="row ${i+f==s?'on':''}">${tile(w.d)}<div style="flex:1;min-width:0"><div class="t c2">${w.t}</div><div class="m c1">${META(w)}${w.w?' · <span style="color:#1e7b34">Watched</span>':''}</div></div></div>`).join('')+'</div>'}
+phone('azu','azu',azu(LOW,3,1),'#172033');phone('azu','azu',azu(MID,4,2),'#172033');phone('azu','azu',azu(HIGH,1,0),'#172033');
+/* 5 */
+function dial(list,s){const v=list[s];let t='';for(let d=0;d<=100;d++){const y=118+(d-v.d)*9;if(y<-8||y>304)continue;t+=`<rect x=${d%5?30:d%10?24:18} y=${y} width=${d%5?10:d%10?16:22} height=1.5 fill="#201d1a" opacity=${d%5?.45:1} />`+(d%10?'':`<text x=2 y=${y+5} font-family="Chivo Mono" font-size=11>${d}</text>`)}
+ const r=(w,y,o)=>w?`<div class=abs style="left:52px;right:8px;top:${y}px;opacity:${o};display:flex;gap:7px"><b style="font:22px/24px 'Barlow Condensed';color:#d5411c;width:22px">${w.d}</b><div class=c2 style="flex:1;font:500 13.5px/15px 'Barlow Semi Condensed'">${w.t}</div></div>`:'';
+ return `<svg class=abs width=42 height=296 style="background:#f7f3ea;border-right:1.5px solid #201d1a">${t}</svg>`+r(list[s-1],16,.75)+`<div class=abs style="left:0;top:56px;right:0;height:128px;"><div class=abs style="left:0;top:61px;width:52px;height:3px;background:#d5411c"></div><div class=abs style="left:50px;right:0;top:0;bottom:0;background:#201d1a;color:#f7f3ea;padding:6px 9px"><div style="font:58px/54px 'Barlow Condensed';color:#ff6a3d">${v.d}</div><div class=c2 style="font:600 15px/16.5px 'Barlow Semi Condensed'">${v.t}</div><div class=c1 style="font:500 12px 'Barlow Semi Condensed';color:#b9b2a4;margin-top:3px">${META(v)}</div></div></div>`+r(list[s+1],194,.75)+r(list[s+2],230,.75)+r(list[s+3],266,.75)}
+phone('dial','dial',dial(LOW,3),'#201d1a');phone('dial','dial',dial(MID,4),'#201d1a');phone('dial','dial',dial(HIGH,1),'#201d1a');
+/* 6 */
+const SK=[[0,'#ffd27a'],[18,'#ffab5e'],[36,'#f4694f'],[52,'#b93a78'],[68,'#5a2f97'],[84,'#2a2470'],[100,'#0f1038']];
+function cre(list,s,f){let y=0;return list.slice(f,f+6).map((w,i)=>{const c=ramp(SK,w.d),n=i+f==s,ink=w.d<30?'#3a1408':'#fff',h=n?116:46;const o=`<div class=abs style="left:0;right:0;top:${y}px;height:${h}px;background:${n?c:mix(c,'#000000',.08+.05*Math.abs(i+f-s))};color:${ink};padding:0 10px;display:flex;gap:9px;align-items:center"><span style="font:800 ${n?64:24}px/1 Bric;letter-spacing:-.04em;width:${n?78:32}px;flex:none">${w.d}</span><div style="min-width:0;flex:1"><div class="${n?'c3':'c2'}" style="font:600 ${n?15:12.5}px/${n?17:14}px Bric">${w.t}</div>${n?`<div style="font:400 12px/14px Bric;margin-top:4px">${G(w)}<br>${T(w.s)}</div>`:''}</div></div>`;y+=h;return o}).join('')}
+for(const[l,s,f]of[[LOW,3,2],[MID,4,3],[HIGH,1,0]]){const c=ramp(SK,l[s].d);phone('cre','cre',cre(l,s,f),l[s].d<30?'#3a1408':'#fff').style.background=mix(c,'#000000',.15)}
+</script>
