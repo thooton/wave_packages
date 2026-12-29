@@ -73,8 +73,8 @@ public final class PlayerActivity extends BaseActivity {
     private String playbackDiagnostic;
 
     private boolean prepared;
-    /** Where to start or carry on, in ms; -1 when the player has it. */
-    private int resumeAt = -1;
+    /** Saved history for the first open. StreamView owns position across surface changes. */
+    private int initialPosition;
     /** Whether it should be playing (as opposed to paused by the user). */
     private boolean wanted = true;
     private boolean leaving;
@@ -110,7 +110,7 @@ public final class PlayerActivity extends BaseActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
         int saved = history.position(video.id);
-        resumeAt = saved > 0 ? saved * 1000 : 0;
+        initialPosition = saved * 1000;
         build();
         resolve();
     }
@@ -119,10 +119,9 @@ public final class PlayerActivity extends BaseActivity {
     protected void onPause() {
         resumed = false;
         super.onPause();
-        if (player != null && prepared) {
-            resumeAt = player.getCurrentPosition();
-            remember(resumeAt);
+        if (player != null) {
             player.pause();
+            if (prepared) remember(player.getCurrentPosition());
         }
         main.removeCallbacks(tick);
         main.removeCallbacks(startTimeout);
@@ -134,7 +133,6 @@ public final class PlayerActivity extends BaseActivity {
         resumed = true;
         if (starting) main.postDelayed(startTimeout, START_WITHIN);
         if (prepared && wanted) {
-            if (resumeAt >= 0) player.seekTo(resumeAt);
             player.start();
             flash();
         }
@@ -178,7 +176,6 @@ public final class PlayerActivity extends BaseActivity {
         player.setOnCompletionListener(mp -> {
             history.finished(video.id);
             wanted = false;
-            resumeAt = 0;
             setChrome(true);
             showTime();
         });
@@ -431,8 +428,10 @@ public final class PlayerActivity extends BaseActivity {
         spinner.setVisibility(View.GONE);
         int duration = player.getDuration();
         // Carry on where it was left, unless that was the very end.
-        if (resumeAt > 0 && (duration <= 0 || resumeAt < duration - 15000)) player.seekTo(resumeAt);
-        resumeAt = -1;
+        if (initialPosition > 0 && (duration <= 0 || initialPosition < duration - 15000)) {
+            player.seekTo(initialPosition);
+        }
+        initialPosition = 0;
         if (wanted && resumed) {
             player.start();
             flash();
@@ -455,7 +454,7 @@ public final class PlayerActivity extends BaseActivity {
 
     private void retry() {
         int saved = history.position(video.id);
-        resumeAt = saved > 0 ? saved * 1000 : 0;
+        initialPosition = saved * 1000;
         resolve();
     }
 
@@ -490,9 +489,9 @@ public final class PlayerActivity extends BaseActivity {
 
     private void showTime() {
         int duration = prepared ? player.getDuration() : video.durationSeconds * 1000;
-        int at = prepared ? player.getCurrentPosition() : Math.max(0, resumeAt);
+        int at = prepared ? player.getCurrentPosition() : initialPosition;
         if (duration <= 0) duration = video.durationSeconds * 1000;
-        bars.time(at, duration, prepared && !player.isPlaying());
+        bars.time(at, duration, prepared && !wanted);
     }
 
     private void remember(int ms) {
@@ -551,7 +550,7 @@ public final class PlayerActivity extends BaseActivity {
     }
 
     private void toggle() {
-        if (player.isPlaying()) {
+        if (wanted) {
             player.pause();
             wanted = false;
             remember(player.getCurrentPosition());

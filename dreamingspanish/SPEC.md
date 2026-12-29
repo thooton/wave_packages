@@ -87,7 +87,9 @@ resolves or buffers.
   seconds, 30 while held; Up / Down change the media volume with the
   system's bar; 1 to 9 go to that tenth, 0 to the start; Back leaves.
 - It carries on where the video was left (unless within 15 s of the end),
-  and remembers the place on leaving, pausing or the flip closing.
+  and remembers the place on leaving, pausing or the flip closing. After
+  switching apps, the player keeps its time visible without flashing 0:00,
+  and resumes only if it was playing before the switch.
 - Without a sign-in, show “Dreaming requires sign-in” with “Sign in with
   email” and “Create a free account”. Request a code only on user action and
   play only when Dreaming confirms both the account and the lesson. “Have a

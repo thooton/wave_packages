@@ -33,8 +33,12 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     private boolean surface;
     /** Whether to play as soon as it can. */
     private boolean wanted;
-    /** Where to start once it can, in ms. */
-    private int seekTo;
+    /** The logical position while reopening or seeking; -1 when the decoder has it. */
+    private int seekTo = -1;
+    /** Only one native seek at a time; the user can queue a newer target. */
+    private int seekingTo = -1;
+    private int duration = -1;
+    private boolean completed;
     private int videoWidth;
     private int videoHeight;
 
@@ -56,7 +60,9 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
 
     void open(String url) {
         this.url = url;
-        seekTo = 0;
+        seekTo = -1;
+        duration = -1;
+        completed = false;
         open();
         requestLayout();
     }
@@ -69,8 +75,13 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
         player = mp;
         state = PREPARING;
         mp.setOnPreparedListener(this::prepared);
-        mp.setOnVideoSizeChangedListener((p, width, height) -> size(width, height));
+        mp.setOnSeekCompleteListener(this::sought);
+        mp.setOnVideoSizeChangedListener((p, width, height) -> {
+            if (p == player) size(width, height);
+        });
         mp.setOnCompletionListener(p -> {
+            if (p != player) return;
+            completed = true;
             wanted = false;
             if (onCompletion != null) onCompletion.onCompletion(p);
         });
@@ -78,7 +89,7 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
             fail(p, what, extra);
             return true;
         });
-        mp.setOnInfoListener((p, what, extra) -> onInfo != null && onInfo.onInfo(p, what, extra));
+        mp.setOnInfoListener((p, what, extra) -> p == player && onInfo != null && onInfo.onInfo(p, what, extra));
         try {
             mp.setDataSource(url);
             mp.setDisplay(getHolder());
@@ -91,16 +102,33 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     }
 
     private void prepared(MediaPlayer mp) {
+        if (mp != player) return;
         state = READY;
         size(mp.getVideoWidth(), mp.getVideoHeight());
-        // The listener may seek, start or stop it.
+        // The listener may supply an initial seek from history or stop playback.
         if (onPrepared != null) onPrepared.onPrepared(mp);
-        if (state != READY) return;
-        if (seekTo > 0) seekTo(seekTo);
-        if (wanted) start();
+        advance();
+    }
+
+    private void sought(MediaPlayer mp) {
+        if (mp != player || seekingTo < 0) return;
+        if (seekTo == seekingTo) seekTo = -1;
+        seekingTo = -1;
+        advance();
+    }
+
+    private void advance() {
+        if (state != READY || seekingTo >= 0) return;
+        if (seekTo >= 0) {
+            seekingTo = seekTo;
+            player.seekTo(seekingTo);
+        } else if (wanted && !player.isPlaying()) {
+            player.start();
+        }
     }
 
     private void fail(MediaPlayer mp, int what, int extra) {
+        if (mp != player) return;
         state = FAILED;
         wanted = false;
         if (onError != null) onError.onError(mp, what, extra);
@@ -115,8 +143,9 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     }
 
     void start() {
-        if (state == READY) player.start();
+        completed = false;
         wanted = true;
+        advance();
     }
 
     void pause() {
@@ -125,12 +154,9 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     }
 
     void seekTo(int ms) {
-        if (state == READY) {
-            player.seekTo(ms);
-            seekTo = 0;
-        } else {
-            seekTo = ms;
-        }
+        completed = false;
+        seekTo = ms;
+        advance();
     }
 
     boolean isPlaying() {
@@ -138,10 +164,12 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     }
 
     int getDuration() {
-        return state == READY ? player.getDuration() : -1;
+        if (state == READY) duration = player.getDuration();
+        return duration;
     }
 
     int getCurrentPosition() {
+        if (seekTo >= 0) return seekTo;
         return state == READY ? player.getCurrentPosition() : 0;
     }
 
@@ -149,6 +177,8 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     void stopPlayback() {
         url = null;
         wanted = false;
+        seekTo = -1;
+        duration = -1;
         release();
     }
 
@@ -157,6 +187,7 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
         player.release();
         player = null;
         state = IDLE;
+        seekingTo = -1;
         audio.abandonAudioFocusRequest(focus);
     }
 
@@ -172,7 +203,11 @@ final class StreamView extends SurfaceView implements SurfaceHolder.Callback {
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         surface = false;
-        wanted = false;
+        if (state == READY && !completed) {
+            int at = getCurrentPosition();
+            seekTo = at > 0 ? at : -1;
+            getDuration();
+        }
         release();
     }
 
