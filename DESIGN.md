@@ -411,13 +411,13 @@ family, as people know it from their iPhones. It was drawn first in
 
 ## Dreaming: vertical video feed
 
-One headerless list in difficulty order. At 240×320, the focused card
-and part of its neighbor fit below the status bar. Cards share the same
-layout: a 16:9 thumbnail with a duration badge, a two-line title area,
-and a small, plainly labeled difficulty score. Use the Android system
-sans-serif and medium weights, with white and neutral gray surfaces. Blue
-marks the d-pad focus, never the score. Focus only changes the outline
-and details background; the card never expands, and its image never fades.
+One headerless list in difficulty order, with several full lessons visible
+at once at 240×320. Each compact row pairs an 80×45 dp thumbnail (duration in
+its corner, watch status below) with a two-line title area and a large, bold
+25sp score labeled Difficulty. Use Android system Roboto on white and pale
+neutral surfaces. Blue marks the d-pad focus, never the score. Focus only
+changes the outline and row background; the card never expands, and its
+image never fades.
 
 The viewport scrolls just enough to keep the selected card in view. Load
 visible thumbnails first and prefetch a few in each direction; use a fixed

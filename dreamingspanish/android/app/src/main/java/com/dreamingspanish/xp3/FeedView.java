@@ -36,6 +36,8 @@ final class FeedView extends View {
     private static final int LOOK_AHEAD = 4;
     private static final int LOOK_BACK = 3;
     private static final int FOLLOW_MS = 45;
+    private static final int THUMB_WIDTH = 80;
+    private static final int THUMB_HEIGHT = 45;
 
     private final float density = getResources().getDisplayMetrics().density;
     private final History history;
@@ -56,7 +58,8 @@ final class FeedView extends View {
     private final Paint image = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final TextPaint title = Look.text(this, 14, true);
     private final TextPaint meta = Look.text(this, 11, false);
-    private final TextPaint length = Look.text(this, 11, true);
+    private final TextPaint length = Look.text(this, 10, true);
+    private final TextPaint score = Look.text(this, 25, Look.BOLD);
     private final RectF box = new RectF();
     private final Path shape = new Path();
     private final LruCache<String, CardText> words = new LruCache<>(80);
@@ -66,8 +69,10 @@ final class FeedView extends View {
         super(context);
         this.history = history;
         this.listener = listener;
-        pictures = new Pictures(context, px(224), px(126), this::invalidate);
+        pictures = new Pictures(context, px(THUMB_WIDTH), px(THUMB_HEIGHT), this::invalidate);
         title.setColor(context.getColor(R.color.text));
+        score.setColor(context.getColor(R.color.text));
+        length.setColor(0xFFFFFFFF);
         setBackgroundColor(context.getColor(R.color.surface));
         setId(View.generateViewId());
         setFocusable(true);
@@ -85,13 +90,20 @@ final class FeedView extends View {
     }
 
     private int pad() { return px(8); }
-    private int gap() { return px(8); }
+    private int gap() { return px(4); }
+    private int inset() { return px(5); }
     private int gutter() { return px(4); }
     private int width() { return Math.max(1, getWidth() - 2 * pad()); }
-    private int picture() { return Math.round(width() * 9f / 16); }
+    private int detailsLeft() { return inset() + px(THUMB_WIDTH) + px(8); }
+    private int titleWidth() { return Math.max(1, width() - detailsLeft() - inset()); }
     private int line() { return Math.max(px(16), title.getFontMetricsInt(null)); }
-    private int badge() { return meta.getFontMetricsInt(null) + px(4); }
-    private int card() { return picture() + 2 * line() + badge() + px(12); }
+    private int statusHeight() { return meta.getFontMetricsInt(null); }
+    private int scoreHeight() { return score.getFontMetricsInt(null); }
+    private int card() {
+        int media = px(THUMB_HEIGHT) + px(1) + statusHeight();
+        int details = 2 * line() + scoreHeight();
+        return 2 * inset() + Math.max(media, details);
+    }
     private int stride() { return card() + gap(); }
     private int edgeHeight() { return Math.max(px(54), 2 * line() + px(8)); }
 
@@ -269,43 +281,47 @@ final class FeedView extends View {
 
     private void drawCard(Canvas canvas, Video video, boolean focused) {
         box.set(0, 0, width(), card());
-        roundedClip(canvas);
-        if (focused) canvas.drawColor(color(R.color.selected));
+        roundedClip(canvas, px(6));
+        canvas.drawColor(color(focused ? R.color.selected : R.color.card_surface));
         CardText text = words.get(video.id);
-        if (text == null || text.title.getWidth() != width() - 2 * pad()) {
+        if (text == null || text.title.getWidth() != titleWidth()) {
             text = new CardText(video);
             words.put(video.id, text);
         }
-        drawPicture(canvas, video, text.duration);
-        float labelY = picture() + px(5);
         canvas.save();
-        canvas.translate(pad(), labelY);
+        canvas.translate(inset(), inset());
+        drawPicture(canvas, video, text.duration);
+        canvas.restore();
+
+        canvas.save();
+        canvas.translate(detailsLeft(), inset());
         text.title.draw(canvas);
         canvas.restore();
-        float y = labelY + 2 * line() + px(2);
-        float right = pad() + meta.measureText(text.score) + px(10);
-        box.set(pad(), y, right, y + badge());
-        fill.setColor(color(R.color.tile));
-        canvas.drawRoundRect(box, px(3), px(3), fill);
-        meta.setColor(color(R.color.score_ink));
-        canvas.drawText(text.score, pad() + px(5), Look.baseline(meta, box.centerY()), meta);
+        float scoreY = inset() + 2 * line() + scoreHeight() / 2f;
+        canvas.drawText(text.score, detailsLeft(), Look.baseline(score, scoreY), score);
+        meta.setColor(color(R.color.text_muted));
+        float labelX = detailsLeft() + score.measureText(text.score) + px(5);
+        String label = TextUtils.ellipsize("Difficulty", meta, Math.max(0, width() - inset() - labelX),
+            TextUtils.TruncateAt.END).toString();
+        canvas.drawText(label, labelX, Look.baseline(meta, scoreY), meta);
+
         String status = history.watched(video.id) ? "✓ Watched"
             : history.position(video.id) > 0 ? time(video) : "";
         if (!status.isEmpty()) {
-            meta.setColor(color(R.color.text_muted));
-            float x = right + px(6);
-            canvas.drawText(TextUtils.ellipsize(status, meta, Math.max(0, width() - x - pad()),
-                TextUtils.TruncateAt.END).toString(), x, Look.baseline(meta, box.centerY()), meta);
+            float y = inset() + px(THUMB_HEIGHT) + px(1) + statusHeight() / 2f;
+            canvas.drawText(TextUtils.ellipsize(status, meta, px(THUMB_WIDTH),
+                TextUtils.TruncateAt.END).toString(), inset(), Look.baseline(meta, y), meta);
         }
         if (focused) outline(canvas, card());
     }
 
     private void drawPicture(Canvas canvas, Video video, String time) {
-        int width = width();
-        int height = picture();
+        int width = px(THUMB_WIDTH);
+        int height = px(THUMB_HEIGHT);
         Bitmap bitmap = pictures.get(video);
+        box.set(0, 0, width, height);
+        roundedClip(canvas, px(3));
         if (bitmap != null) {
-            box.set(0, 0, width, height);
             canvas.drawBitmap(bitmap, null, box, image);
         } else {
             fill.setColor(color(R.color.tile));
@@ -322,11 +338,11 @@ final class FeedView extends View {
         }
         if (video.durationSeconds > 0) {
             float w = length.measureText(time) + px(8);
-            int base = height - px(6);
-            box.set(width - px(6) - w, base - badge(), width - px(6), base);
+            int base = height - px(3);
+            int badge = length.getFontMetricsInt(null) + px(2);
+            box.set(width - px(3) - w, base - badge, width - px(3), base);
             fill.setColor(0xDD181A1D);
-            canvas.drawRoundRect(box, px(3), px(3), fill);
-            length.setColor(0xFFFFFFFF);
+            canvas.drawRoundRect(box, px(2), px(2), fill);
             canvas.drawText(time, box.left + px(4), Look.baseline(length, box.centerY()), length);
             int resume = history.position(video.id);
             if (resume > 0) {
@@ -340,7 +356,7 @@ final class FeedView extends View {
 
     private void drawEdge(Canvas canvas, int row) {
         box.set(0, 0, width(), edgeHeight());
-        roundedClip(canvas);
+        roundedClip(canvas, px(6));
         canvas.drawColor(color(row == selected ? R.color.selected : R.color.tile));
         String label = edgeText(row);
         float middle = edgeHeight() / 2f;
@@ -354,9 +370,9 @@ final class FeedView extends View {
         if (row == selected) outline(canvas, edgeHeight());
     }
 
-    private void roundedClip(Canvas canvas) {
+    private void roundedClip(Canvas canvas, int radius) {
         shape.rewind();
-        shape.addRoundRect(box, px(6), px(6), Path.Direction.CW);
+        shape.addRoundRect(box, radius, radius, Path.Direction.CW);
         canvas.clipPath(shape);
     }
 
@@ -390,13 +406,13 @@ final class FeedView extends View {
 
         CardText(Video video) {
             title = StaticLayout.Builder.obtain(video.title, 0, video.title.length(), FeedView.this.title,
-                Math.max(1, width() - 2 * pad()))
+                titleWidth())
                 .setIncludePad(false)
                 .setLineSpacing(line() - FeedView.this.title.getFontMetricsInt(null), 1)
                 .setMaxLines(2)
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .build();
-            score = Look.score(video.difficulty);
+            score = String.valueOf(video.difficulty);
             duration = Look.time(video.durationSeconds);
         }
     }

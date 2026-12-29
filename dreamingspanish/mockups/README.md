@@ -7,8 +7,8 @@ pictures come from Dreaming's public image host; no copies are kept here.
 - `feed.html`: the current fixed-card vertical feed, rendered before the
   app was changed. Includes the initial viewport, keypad scroll, Menu,
   numeric difficulty jump, and the feed with images pending after a jump.
-  Uses normal sans-serif typography, plain difficulty labels and the same
-  thumbnail slot for every video.
+  Uses Roboto, large bold difficulty numbers and the same small thumbnail
+  slot for every video.
 
 ## Historical mockups (1.0.6)
 

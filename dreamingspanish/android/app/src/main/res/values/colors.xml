@@ -4,7 +4,7 @@
     <color name="text">#17191C</color>
     <color name="text_muted">#525A65</color>
     <color name="tile">#E9EDF1</color>
-    <color name="score_ink">#303740</color>
+    <color name="card_surface">#F5F7FA</color>
     <color name="selected">#EEF5FF</color>
     <color name="accent">#1760B9</color>
     <color name="progress">#4A94EE</color>

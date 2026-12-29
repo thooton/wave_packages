@@ -35,14 +35,16 @@ kept for a day in the app's no-backup files; offline, an older copy is used.
 ### Feed
 
 There is no app header. All videos are stacked in one continuous feed with
-Android system type, a white surface, and a blue d-pad focus outline. The
+Android system Roboto, a white surface, and a blue d-pad focus outline. The
 outline has no effect on a card's contents or size.
 
-- Each video has the same fixed 16:9 thumbnail area, duration in the corner,
-  up to two lines of title, and a visible “Difficulty N” label. Titles and
-  scores are visible without selecting the video; no color encodes difficulty.
-- A partially watched video shows its saved position and a bar below the
-  picture. Completed videos (90% or played to the end) show “Watched.”
+- Each compact row has a fixed 80×45 dp thumbnail on the left with duration
+  in the corner. On the right are up to two lines of title and a large, bold
+  score next to the word “Difficulty.” Titles, photos and scores are visible
+  without selecting the video; no color encodes difficulty.
+- A partially watched video shows its saved position below the thumbnail and
+  a bar at the picture’s bottom edge. Completed videos (90% or played to the
+  end) show “Watched.”
 - Visible and nearby thumbnails are loaded and cached before focus reaches
   them where possible. A missing or pending picture uses a neutral play
   placeholder in the same space. Pictures do not expand or fade on focus.

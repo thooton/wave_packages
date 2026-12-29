@@ -8,15 +8,21 @@ import android.view.View;
 
 import java.util.Locale;
 
-/** System typography and labels shared by the feed and player. */
+/** Android system Roboto and labels shared by the feed and player. */
 final class Look {
+    private static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
+    static final Typeface BOLD = Typeface.create("sans-serif", Typeface.BOLD);
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     private Look() {}
 
     static TextPaint text(View view, float sp, boolean medium) {
+        return text(view, sp, medium ? MEDIUM : REGULAR);
+    }
+
+    static TextPaint text(View view, float sp, Typeface typeface) {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        paint.setTypeface(medium ? MEDIUM : Typeface.DEFAULT);
+        paint.setTypeface(typeface);
         paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
             view.getResources().getDisplayMetrics()));
         return paint;
