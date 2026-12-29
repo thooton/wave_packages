@@ -25,7 +25,7 @@ final class DreamingCatalog implements Catalog {
     private final URI origin;
     private final Http http = new Http();
     private final File cache;
-    private final GuestPlayback player;
+    private final AccountPlayback player;
     private List<Video> snapshot;
     private int generation;
 
@@ -40,7 +40,7 @@ final class DreamingCatalog implements Catalog {
     DreamingCatalog(URI origin, File privateDir, Hls.Reader playlists, boolean inspectRendition) {
         this.origin = origin;
         cache = privateDir == null ? null : new File(privateDir, "free-spanish-v1.json");
-        player = new GuestPlayback(http, origin, privateDir,
+        player = new AccountPlayback(http, origin, privateDir,
             playlists == null ? uri -> Hls.fetch(http, uri) : playlists, inspectRendition);
     }
 
@@ -106,12 +106,24 @@ final class DreamingCatalog implements Catalog {
         return player.requestCode(email);
     }
 
+    @Override public SignIn createAccount(String name, String email) throws IOException {
+        return player.createAccount(name, email);
+    }
+
     @Override public SignIn verifyCode(String code) throws IOException {
         return player.verifyCode(code);
     }
 
-    @Override public String watchGuest(Video video) throws IOException {
-        return listed(video) ? player.watchGuest() : null;
+    @Override public void haveCode(String email) {
+        player.haveCode(email);
+    }
+
+    @Override public boolean signedIn() {
+        return player.signedIn();
+    }
+
+    @Override public void signOut() {
+        player.signOut();
     }
 
     private synchronized boolean listed(Video video) {

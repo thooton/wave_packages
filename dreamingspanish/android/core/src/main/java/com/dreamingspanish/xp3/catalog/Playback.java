@@ -1,6 +1,6 @@
 package com.dreamingspanish.xp3.catalog;
 
-/** The official guest playback decision. Never log, cache or share a stream URL. */
+/** Dreaming's playback decision for the signed-in account. Never log, cache or share a stream URL. */
 public final class Playback {
     public enum Status { STREAM, SIGN_IN, UNAVAILABLE }
 
@@ -9,7 +9,7 @@ public final class Playback {
 
     public final Status status;
     public final String diagnostic;
-    // The signed URL authorizes playback. Never send a guest credential to media hosts.
+    // The signed URL authorizes playback. Never send the account's token to media hosts.
     public final String url;
 
     Playback(String url) {

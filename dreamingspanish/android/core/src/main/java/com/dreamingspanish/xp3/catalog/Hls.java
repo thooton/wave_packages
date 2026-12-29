@@ -179,8 +179,8 @@ final class Hls {
     private static boolean allowed(URI url) {
         String host = url.getHost();
         return "https".equals(url.getScheme()) && url.getUserInfo() == null && url.getPort() == -1
-            && url.getRawFragment() == null && host != null && (GuestPlayback.SITE.equals(host)
-            || GuestPlayback.CLOUDFLARE.equals(host) || host.endsWith(".b-cdn.net"));
+            && url.getRawFragment() == null && host != null && (AccountPlayback.SITE.equals(host)
+            || AccountPlayback.CLOUDFLARE.equals(host) || host.endsWith(".b-cdn.net"));
     }
 
     private static final class Variant {

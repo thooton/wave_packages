@@ -1,6 +1,7 @@
 package com.dreamingspanish.xp3.catalog;
 
 import com.xp3.common.Check;
+import com.xp3.common.Disk;
 import com.xp3.common.Json;
 import com.xp3.common.TestServer;
 import com.xp3.common.TestServer.Reply;
@@ -41,8 +42,8 @@ public final class CatalogTest {
         Check t = new Check();
         t.run("free catalog", () -> catalog(t));
         t.run("private storage and refresh", () -> cache(t));
-        t.run("official guest playback", () -> playback(t));
-        t.run("native email-code sign-in", () -> emailCode(t));
+        t.run("account playback", () -> playback(t));
+        t.run("sign-in", () -> signingIn(t));
         t.run("pin HLS renditions", () -> hls(t));
         if (!t.report()) throw new AssertionError("Dreaming Spanish catalog tests failed");
     }
@@ -73,8 +74,6 @@ public final class CatalogTest {
             t.same("round 0.5 upward", 1, first.videos.get(3).difficulty);
             t.same("guide and level", "Guide/Superbeginner", first.videos.get(0).guides.get(0)
                 + "/" + first.videos.get(0).level);
-            t.same("official watch URL", "https://app.dreaming.com/spanish/watch?id=" + id(55),
-                first.videos.get(0).watchUrl);
             Set<String> ids = new HashSet<>();
             int previous = -1;
             for (Page p = first; ; p = c.page(p.next)) {
@@ -101,8 +100,6 @@ public final class CatalogTest {
             Catalog invalid = new DreamingCatalog(server.uri("/"), null);
             t.same("foreign video object cannot nominate an ID", Playback.Status.UNAVAILABLE,
                 invalid.play(first.videos.get(0)).status);
-            t.same("foreign video object cannot open the embedded watch session", null,
-                invalid.watchGuest(first.videos.get(0)));
         }
     }
 
@@ -138,11 +135,16 @@ public final class CatalogTest {
         }
     }
 
+    private static final String ACCOUNT = "fixture-verified-session";
+
     private static void playback(Check t) throws Exception {
-        File dir = Files.createTempDirectory("ds-guest").toFile();
-        AtomicReference<String> flow = new AtomicReference<>("A");
+        File dir = Files.createTempDirectory("ds-account").toFile();
+        File accountFile = new File(dir, "dreaming-account-v1");
+        AtomicBoolean verified = new AtomicBoolean(true);
+        AtomicBoolean parental = new AtomicBoolean(false);
         AtomicBoolean premium = new AtomicBoolean(false);
         AtomicBoolean hasAccess = new AtomicBoolean(true);
+        AtomicReference<List<Object>> tags = new AtomicReference<>(Json.list("news"));
         AtomicReference<String> bunny = new AtomicReference<>(BUNNY);
         AtomicReference<String> cf = new AtomicReference<>(CF);
         AtomicInteger accountStatus = new AtomicInteger(200);
@@ -161,69 +163,62 @@ public final class CatalogTest {
         };
         try (TestServer server = new TestServer(r -> {
             if (r.path.equals("/videos/prod/es.json")) return Reply.json(feed(Json.list(row(0, false, 398))));
-            if (r.path.equals("/api/newEphemeralAccount") && r.header("authorization").isEmpty()) {
-                return Reply.json(Json.write(Json.map("token", GUEST)));
-            }
-            if (!("Bearer " + GUEST).equals(r.header("authorization"))) return Reply.of(401, "text/plain", "");
+            if (!("Bearer " + ACCOUNT).equals(r.header("authorization"))) return Reply.of(401, "text/plain", "");
             if (r.path.equals("/api/user?timezone=0")) {
                 if (accountStatus.get() != 200) return Reply.of(accountStatus.get(), "text/plain", "");
-                return Reply.json(Json.write(Json.map("user", Json.map("verified", false,
-                    "abTests", Json.map("conversionFlow", flow.get())))));
+                return Reply.json(Json.write(Json.map("user", Json.map("verified", verified.get(),
+                    "parentalControls", parental.get()))));
             }
             if (r.path.equals("/api/video?id=" + ID)) {
                 if (videoStatus.get() != 200) return Reply.of(videoStatus.get(), "text/plain", "");
                 return Reply.json(Json.write(Json.map("video", Json.map("_id", ID, "language", "es",
-                    "private", premium.get(), "hasAccess", hasAccess.get(),
+                    "private", premium.get(), "hasAccess", hasAccess.get(), "tags", tags.get(),
                     "sources", Json.map("bunny", bunny.get(), "cloudflare", cf.get(), "youtube", "example-id")))));
             }
             return Reply.of(404, "text/plain", "");
         })) {
-            Catalog c = new DreamingCatalog(server.uri("/"), dir, reader);
-            Video v = c.page(null).videos.get(0);
+            // 1.0.4 kept a guest here, and played for some guests.
+            Disk.write(new File(dir, "dreaming-guest-v1"), GUEST, true);
+            Catalog guest = new DreamingCatalog(server.uri("/"), dir, reader);
+            Video v = guest.page(null).videos.get(0);
             t.same("live score example raw 398", 8, v.difficulty);
-            Playback blocked = c.play(v);
-            t.same("account wall requires official sign-in", Playback.Status.SIGN_IN, blocked.status);
+            Playback blocked = guest.play(v);
+            t.same("a guest needs to sign in", Playback.Status.SIGN_IN, blocked.status);
             t.same("no media URL on sign-in result", null, blocked.url);
-            t.same("web view starts from the existing guest", GUEST, c.watchGuest(v));
-            t.same("wall never requests details", 3, server.seen.size());
-            t.same("no playlist fetch before access checks", 0, playlists.size());
-            Catalog restart = new DreamingCatalog(server.uri("/"), dir, reader);
-            Video refreshed = restart.page(null).videos.get(0);
-            t.same("assigned wall persists across restart", Playback.Status.SIGN_IN, restart.play(refreshed).status);
-            t.same("wall did not re-register guest", 4, server.seen.size());
-            t.same("web view after restart still uses the original guest", GUEST, restart.watchGuest(refreshed));
-            accountStatus.set(401);
-            t.same("expired guest needs official sign-in", Playback.Status.SIGN_IN, restart.play(refreshed).status);
-            t.same("expired guest isn't replaced", GUEST, restart.watchGuest(refreshed));
-            t.same("expired guest didn't re-register or fetch lesson details", 5, server.seen.size());
-            accountStatus.set(200);
-            flow.set("unknown");
-            t.same("unknown assignment fails closed", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
-            flow.set("B");
-            Playback p = restart.play(refreshed);
+            t.same("nothing but the catalog requested for a guest", 1, server.seen.size());
+            t.same("no playlist fetch for a guest", 0, playlists.size());
+            t.ok("a guest isn't signed in", !guest.signedIn());
+
+            Disk.write(accountFile, ACCOUNT, true);
+            Catalog c = new DreamingCatalog(server.uri("/"), dir, reader);
+            t.ok("sign-in kept across restarts", c.signedIn());
+            Video video = c.page(null).videos.get(0);
+            Playback p = c.play(video);
             t.same("official Bunny master read", URI.create(BUNNY + "/playlist.m3u8"), playlists.get(0));
             t.same("official Bunny media playlist pinned", BUNNY + "/240p.m3u8", p.url);
             t.same("stream is explicitly available", Playback.Status.STREAM, p.status);
             videoStatus.set(403);
-            t.same("lesson-level refusal is unavailable, not a sign-in assignment", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
+            t.same("lesson-level refusal is unavailable", Playback.Status.UNAVAILABLE, c.play(video).status);
             videoStatus.set(200);
             premium.set(true);
-            t.same("recently moved to premium", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
+            t.same("recently moved to premium", Playback.Status.UNAVAILABLE, c.play(video).status);
             premium.set(false);
             hasAccess.set(false);
-            t.same("details refuse playback", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
+            t.same("details refuse playback", Playback.Status.UNAVAILABLE, c.play(video).status);
             hasAccess.set(true);
+            parental.set(true);
+            t.same("parental controls allow ordinary lessons", Playback.Status.STREAM, c.play(video).status);
+            tags.set(Json.list("crime", "18+"));
+            t.same("parental controls block 18+ lessons", Playback.Status.UNAVAILABLE, c.play(video).status);
+            parental.set(false);
+            t.same("18+ lessons without them", Playback.Status.STREAM, c.play(video).status);
             bunnyOffline.set(true);
             t.same("approved alternate source after Bunny connection failure", CF + "/manifest/video.m3u8",
-                restart.play(refreshed).url);
+                c.play(video).url);
             bunnyOffline.set(false);
             invalidPlaylist.set(true);
             t.same("neither approved provider returned a usable playlist", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
+                c.play(video).status);
             invalidPlaylist.set(false);
             Catalog trial = new DreamingCatalog(server.uri("/"), dir, uri -> {
                 if (uri.toString().endsWith("/240p.m3u8")) {
@@ -238,101 +233,180 @@ public final class CatalogTest {
                 inspected.diagnostic.contains("Selected playlist: HTTP 200") && inspected.diagnostic.contains("EXT-X-MAP: yes")
                     && !inspected.diagnostic.contains("private-init-path") && !inspected.diagnostic.contains("test-url-token"));
             bunny.set("https://lookalike.example/api/bunny/test-token/" + ID);
-            t.same("Cloudflare HLS from official source", CF + "/manifest/video.m3u8", restart.play(refreshed).url);
+            t.same("Cloudflare HLS from official source", CF + "/manifest/video.m3u8", c.play(video).url);
             cf.set("http://customer-l8n40akujbwklfhd.cloudflarestream.com/token");
-            t.same("unsafe media URLs and YouTube-only fallback", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
+            t.same("unsafe media URLs and YouTube-only fallback", Playback.Status.UNAVAILABLE, c.play(video).status);
             bunny.set("https://app.dreaming.com/api/bunny/" + ID);
-            t.same("source without opaque token", Playback.Status.UNAVAILABLE,
-                restart.play(refreshed).status);
+            t.same("source without opaque token", Playback.Status.UNAVAILABLE, c.play(video).status);
+
+            accountStatus.set(403);
+            t.same("a refused check isn't a sign-out", Playback.Status.UNAVAILABLE, c.play(video).status);
+            accountStatus.set(503);
+            t.fails("Dreaming down isn't a sign-out", () -> c.play(video));
+            t.ok("still signed in", c.signedIn() && accountFile.isFile());
+            accountStatus.set(401);
+            t.same("ended session needs sign-in", Playback.Status.SIGN_IN, c.play(video).status);
+            t.ok("ended session forgotten", !c.signedIn() && !accountFile.exists());
+
+            accountStatus.set(200);
+            Disk.write(accountFile, ACCOUNT, true);
+            Catalog again = new DreamingCatalog(server.uri("/"), dir, reader);
+            verified.set(false);
+            t.same("unverified account needs sign-in", Playback.Status.SIGN_IN,
+                again.play(again.page(null).videos.get(0)).status);
+            t.ok("unverified session forgotten", !again.signedIn() && !accountFile.exists());
+            Disk.write(accountFile, ACCOUNT, true);
+            Catalog out = new DreamingCatalog(server.uri("/"), dir, reader);
+            out.signOut();
+            t.ok("sign out deletes the session", !out.signedIn() && !accountFile.exists());
         } finally {
             Files.deleteIfExists(new File(dir, "free-spanish-v1.json").toPath());
             Files.deleteIfExists(new File(dir, "dreaming-guest-v1").toPath());
+            Files.deleteIfExists(accountFile.toPath());
             Files.delete(dir.toPath());
         }
     }
 
-    private static void emailCode(Check t) throws Exception {
+    private static void signingIn(Check t) throws Exception {
         String email = "learner@example.invalid";
-        String real = "fixture-verified-session";
-        AtomicInteger sendStatus = new AtomicInteger(200);
-        AtomicBoolean codeEnabled = new AtomicBoolean(true);
-        AtomicBoolean verified = new AtomicBoolean(false);
-        AtomicBoolean allowLesson = new AtomicBoolean(false);
-        AtomicBoolean premium = new AtomicBoolean(false);
-        AtomicInteger guestRequests = new AtomicInteger();
-        AtomicInteger lessonRequests = new AtomicInteger();
-        AtomicInteger playlistReads = new AtomicInteger();
+        String stale = "expired-guest-token";
+        File dir = Files.createTempDirectory("ds-sign-in").toFile();
+        File guestFile = new File(dir, "dreaming-guest-v1");
+        File accountFile = new File(dir, "dreaming-account-v1");
+        Disk.write(guestFile, stale, true);
+        AtomicReference<Reply> guest = new AtomicReference<>(Reply.json(Json.write(Json.map("token", GUEST))));
+        AtomicReference<Reply> ask = new AtomicReference<>();
+        AtomicReference<Reply> verify = new AtomicReference<>();
+        AtomicBoolean verified = new AtomicBoolean(true);
+        AtomicInteger userStatus = new AtomicInteger(200);
+        AtomicInteger guests = new AtomicInteger();
+        AtomicReference<String> sent = new AtomicReference<>("");
+        Reply session = Reply.json(Json.write(Json.map("token", ACCOUNT)));
+        Reply codeSent = Reply.json("{\"loginWithCodeEnabled\":true}");
         try (TestServer server = new TestServer(r -> {
             String bearer = r.header("authorization");
-            boolean preAuth = ("Bearer " + GUEST).equals(bearer);
-            boolean authorized = ("Bearer " + real).equals(bearer);
-            if (r.path.equals("/videos/prod/es.json") && bearer.isEmpty()) {
-                return Reply.json(feed(Json.list(row(0, false, 398))));
+            if (r.path.equals("/videos/prod/es.json")) return Reply.json(feed(Json.list(row(0, false, 398))));
+            if (r.path.equals("/api/newEphemeralAccount?language=es") && bearer.isEmpty()) {
+                guests.incrementAndGet();
+                return guest.get();
             }
-            if (r.path.equals("/api/newEphemeralAccount") && bearer.isEmpty()) {
-                guestRequests.incrementAndGet();
-                return Reply.json(Json.write(Json.map("token", GUEST)));
+            if (r.path.equals("/api/user?timezone=0") && ("Bearer " + ACCOUNT).equals(bearer)) {
+                if (userStatus.get() != 200) return Reply.of(userStatus.get(), "text/plain", "");
+                return Reply.json(Json.write(Json.map("user", Json.map("verified", verified.get()))));
             }
-            if (r.path.equals("/api/signIn") && preAuth && r.method.equals("POST")
-                    && r.header("content-type").equals("application/json")
-                    && r.body.equals(Json.write(Json.map("email", email)))) {
-                if (sendStatus.get() != 200) return Reply.of(sendStatus.get(), "text/plain", "");
-                return Reply.json(Json.write(Json.map("loginWithCodeEnabled", codeEnabled.get())));
-            }
-            if (r.path.equals("/api/verify") && preAuth && r.method.equals("POST")) {
-                return r.body.equals(Json.write(Json.map("email", email, "code", "0214")))
-                    ? Reply.json(Json.write(Json.map("token", real))) : Reply.of(403, "text/plain", "");
-            }
-            if ((r.path.equals("/api/user?timezone=0") && preAuth) || (r.path.equals("/api/user") && authorized)) {
-                return Reply.json(Json.write(Json.map("user", Json.map("verified", authorized && verified.get(),
-                    "abTests", Json.map("conversionFlow", "A")))));
-            }
-            if (r.path.equals("/api/video?id=" + ID) && authorized) {
-                lessonRequests.incrementAndGet();
-                return Reply.json(Json.write(Json.map("video", Json.map("_id", ID, "language", "es",
-                    "private", premium.get(), "hasAccess", allowLesson.get(), "sources", Json.map("bunny", BUNNY)))));
-            }
-            return Reply.of(401, "text/plain", "");
+            if (!("Bearer " + GUEST).equals(bearer)) return error(401, "unauthorized");
+            sent.set(r.method + " " + r.path + " " + r.header("content-type") + " " + r.body);
+            if (r.path.equals("/api/signIn") || r.path.equals("/api/signUp")) return ask.get();
+            if (r.path.equals("/api/verify")) return verify.get();
+            return Reply.of(404, "text/plain", "");
         })) {
-            Catalog c = new DreamingCatalog(server.uri("/"), null, uri -> {
-                playlistReads.incrementAndGet();
-                return manifest(uri, MEDIA);
-            });
-            Video video = c.page(null).videos.get(0);
-            t.same("guest wall requests sign-in", Playback.Status.SIGN_IN, c.play(video).status);
-            t.same("verify requires a prior request", SignIn.REJECTED, c.verifyCode("0214"));
+            Catalog c = new DreamingCatalog(server.uri("/"), dir, uri -> manifest(uri, MEDIA));
+            t.same("no code without asking for one", SignIn.REJECTED, c.verifyCode("0214"));
             t.same("invalid email rejected locally", SignIn.REJECTED, c.requestCode("not-an-address"));
-            sendStatus.set(429);
-            t.same("rate limit is honored", SignIn.RATE_LIMITED, c.requestCode(email));
-            sendStatus.set(200);
-            codeEnabled.set(false);
-            t.same("server can disable email-code sign-in", SignIn.UNAVAILABLE, c.requestCode(email));
-            t.same("disabled sign-in cannot verify", SignIn.REJECTED, c.verifyCode("0214"));
-            codeEnabled.set(true);
-            t.same("email code requested with the original guest", SignIn.CODE_SENT, c.requestCode(email));
-            t.same("invalid format rejected", SignIn.REJECTED, c.verifyCode("12345"));
-            t.same("server's incorrect-code refusal", SignIn.REJECTED, c.verifyCode("1111"));
-            t.same("token alone without verified account is not enough", SignIn.REJECTED, c.verifyCode("0214"));
-            t.same("unverified account still blocked", Playback.Status.SIGN_IN, c.play(video).status);
-            t.same("no lesson lookup before sign-in", 0, lessonRequests.get());
-            t.same("same guest can request again", SignIn.CODE_SENT, c.requestCode(email));
-            verified.set(true);
-            t.same("code plus verified account signs in", SignIn.SIGNED_IN, c.verifyCode("0214"));
-            t.same("watch page never receives native account credential", GUEST, c.watchGuest(video));
-            t.same("verification doesn't override lesson refusal", Playback.Status.UNAVAILABLE, c.play(video).status);
-            allowLesson.set(true);
-            premium.set(true);
-            t.same("verified account still cannot watch premium", Playback.Status.UNAVAILABLE, c.play(video).status);
-            t.same("no calls to media yet", 0, playlistReads.get());
-            premium.set(false);
-            t.same("native free media granted by server", BUNNY + "/playlist.m3u8", c.play(video).url);
-            t.same("exactly one guest reused for the entire flow", 1, guestRequests.get());
-            t.same("one media request after permission", 1, playlistReads.get());
+            t.same("a new account needs a name", SignIn.NAME_REFUSED, c.createAccount(" ", email));
+            t.same("a new account needs an email", SignIn.REJECTED, c.createAccount("Ana", "ana"));
+            t.same("nothing requested yet", 0, server.seen.size());
+
+            ask.set(codeSent);
+            t.same("expired guest is replaced to ask for a code", SignIn.CODE_SENT, c.requestCode(email));
+            t.same("one new guest", 1, guests.get());
+            t.same("new guest kept", GUEST, Disk.read(guestFile, 4096));
+            t.same("asks for a code", "POST /api/signIn application/json {\"email\":\"" + email + "\"}", sent.get());
+            t.same("invalid format rejected locally", SignIn.REJECTED, c.verifyCode("12345"));
+            verify.set(error(403, "wrong_code"));
+            t.same("wrong code", SignIn.REJECTED, c.verifyCode("1111"));
+            verify.set(session);
             verified.set(false);
-            t.same("removed verification blocks future playback", Playback.Status.SIGN_IN, c.play(video).status);
-            t.same("no further media reads", 1, playlistReads.get());
+            t.same("a token without a verified account is not enough", SignIn.UNAVAILABLE, c.verifyCode("0214"));
+            t.ok("not signed in", !c.signedIn() && !accountFile.exists());
+            t.same("a code is only used once", SignIn.REJECTED, c.verifyCode("0214"));
+
+            verified.set(true);
+            t.same("ask again", SignIn.CODE_SENT, c.requestCode(email));
+            t.same("code signs in", SignIn.SIGNED_IN, c.verifyCode("0214"));
+            t.same("sends the code and email", "POST /api/verify application/json "
+                + Json.write(Json.map("code", "0214", "email", email)), sent.get());
+            t.ok("signed in and kept", c.signedIn() && ACCOUNT.equals(Disk.read(accountFile, 4096)));
+            c.signOut();
+
+            ask.set(Reply.json("{}"));
+            t.same("account created", SignIn.CODE_SENT, c.createAccount(" Ana ", email));
+            t.same("asks for the account", "POST /api/signUp application/json "
+                + Json.write(Json.map("name", "Ana", "email", email, "language", "es")), sent.get());
+            t.same("new account's code signs in", SignIn.SIGNED_IN, c.verifyCode("0007"));
+            t.same("sends only the code", "POST /api/verify application/json {\"code\":\"0007\"}", sent.get());
+            c.signOut();
+            Catalog restart = new DreamingCatalog(server.uri("/"), dir, uri -> manifest(uri, MEDIA));
+            restart.haveCode(null);
+            t.same("new account's code works after a restart", SignIn.SIGNED_IN, restart.verifyCode("0007"));
+            t.same("same guest throughout", 1, guests.get());
+            c.haveCode(email);
+            t.same("earlier code for an account", SignIn.SIGNED_IN, c.verifyCode("0214"));
+            c.signOut();
+            c.haveCode("not-an-address");
+            t.same("earlier code needs an email", SignIn.REJECTED, c.verifyCode("0214"));
+
+            Object[][] refusals = {
+                {error(403, "no_user"), SignIn.NO_ACCOUNT},
+                {error(403, "user_exists"), SignIn.HAS_ACCOUNT},
+                {error(403, "email_already_in_use"), SignIn.HAS_ACCOUNT},
+                {error(406, "email_not_found"), SignIn.EMAIL_REFUSED},
+                {error(406, "inactive_recipient"), SignIn.EMAIL_REFUSED},
+                {error(422, "name_not_allowed"), SignIn.NAME_REFUSED},
+                {error(429, "too_many_login_attempts"), SignIn.EMAIL_LIMIT},
+                {error(429, "too_many_signup_attempts"), SignIn.EMAIL_LIMIT},
+                {Reply.of(429, "text/html", "<html>"), SignIn.RATE_LIMITED},
+                {error(400, "captcha_required"), SignIn.CAPTCHA},
+                {error(400, "bad"), SignIn.REJECTED},
+                {Reply.of(403, "text/html", "<html>"), SignIn.UNAVAILABLE},
+                {Reply.of(503, "text/plain", ""), SignIn.UNAVAILABLE},
+            };
+            for (Object[] refusal : refusals) {
+                ask.set((Reply) refusal[0]);
+                t.same("code refused: " + refusal[1], refusal[1], c.requestCode(email));
+                t.same("account refused: " + refusal[1], refusal[1], c.createAccount("Ana", email));
+                t.same("no code to enter after " + refusal[1], SignIn.REJECTED, c.verifyCode("0214"));
+            }
+            for (String off : Arrays.asList("{\"loginWithCodeEnabled\":false}", "{}")) {
+                ask.set(Reply.json(off));
+                t.same("codes paused: " + off, SignIn.CODES_PAUSED, c.requestCode(email));
+            }
+
+            c.haveCode(email);
+            verify.set(error(403, "max_retries_reached"));
+            t.same("too many wrong codes", SignIn.CODES_PAUSED, c.verifyCode("0214"));
+            verify.set(error(403, "token_expired"));
+            t.same("expired code", SignIn.CODE_EXPIRED, c.verifyCode("0214"));
+            verify.set(Reply.of(429, "application/json", "{}"));
+            t.same("verify rate limit", SignIn.RATE_LIMITED, c.verifyCode("0214"));
+            verify.set(Reply.json("{}"));
+            t.same("no session in the reply", SignIn.UNAVAILABLE, c.verifyCode("0214"));
+
+            c.haveCode(email);
+            verify.set(session);
+            userStatus.set(503);
+            t.same("a spent code survives a failed confirmation", SignIn.SIGNED_IN, c.verifyCode("0214"));
+            Video video = c.page(null).videos.get(0);
+            t.fails("account is checked before playback", () -> c.play(video));
+            userStatus.set(401);
+            t.same("refused session signs out", Playback.Status.SIGN_IN, c.play(video).status);
+
+            c.haveCode(null);
+            verify.set(error(401, "unauthorized"));
+            t.same("code for a guest that has gone", SignIn.CODE_EXPIRED, c.verifyCode("0214"));
+            t.ok("that guest is forgotten", !guestFile.exists());
+            guest.set(Reply.of(429, "text/plain", "Too many"));
+            t.same("no more guests from this network", SignIn.RATE_LIMITED, c.requestCode(email));
+        } finally {
+            Files.deleteIfExists(new File(dir, "free-spanish-v1.json").toPath());
+            Files.deleteIfExists(guestFile.toPath());
+            Files.deleteIfExists(accountFile.toPath());
+            Files.delete(dir.toPath());
         }
+    }
+
+    private static Reply error(int status, String type) {
+        return Reply.of(status, "application/json", Json.write(Json.map("message", "No.", "errorType", type)));
     }
 
     private static Hls.Manifest manifest(URI uri, String body) {

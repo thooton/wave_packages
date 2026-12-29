@@ -9,9 +9,9 @@ import com.dreamingspanish.xp3.catalog.Video;
 
 /**
  * The one catalog the screens share: Dreaming Spanish's free videos, or with
- * `am start ... --es fixture stream|page|unavailable|offline` made-up ones
- * (stream: public sample; page: sign-in with no web viewer; unavailable:
- * no media; offline: every request fails).
+ * `am start ... --es fixture stream|signin|unavailable|offline` made-up ones
+ * (stream: public sample; signin: the same after a made-up email-code sign-in;
+ * unavailable: no media; offline: every request fails).
  */
 final class Source {
 
@@ -31,8 +31,7 @@ final class Source {
         String mode = intent == null ? null : intent.getStringExtra(EXTRA_FIXTURE);
         if (mode != null) {
             if (fixture == null || !mode.equals(fixtureMode)) {
-                boolean signIn = "page".equals(mode);
-                fixture = new Fixture(signIn || "unavailable".equals(mode) ? null : SAMPLE_STREAM, signIn);
+                fixture = new Fixture("unavailable".equals(mode) ? null : SAMPLE_STREAM, "signin".equals(mode));
                 fixture.offline = "offline".equals(mode);
                 fixtureMode = mode;
             }

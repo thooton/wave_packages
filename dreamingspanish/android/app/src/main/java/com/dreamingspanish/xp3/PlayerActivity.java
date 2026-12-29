@@ -1,7 +1,6 @@
 package com.dreamingspanish.xp3;
 
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -24,8 +23,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.webkit.WebChromeClient;
-import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.VideoView;
@@ -45,8 +42,9 @@ import java.util.concurrent.ExecutorService;
  * One video, full screen on black. OK plays and pauses; Left and Right go
  * back and forward 10 seconds (30 while held); Up and Down change the volume;
  * 1 to 9 go to that tenth of the video and 0 to its start; Back leaves,
- * remembering where. When Dreaming Spanish has no stream the phone can play
- * for it (or wants a sign-in first), offer the official watch page in the app.
+ * remembering where. Without a sign-in, it asks for an email, or a name and an
+ * email for a new account, and then the code Dreaming sends. Everything
+ * happens here: nothing ever opens a browser or a web view.
  */
 public final class PlayerActivity extends BaseActivity {
 
@@ -54,35 +52,15 @@ public final class PlayerActivity extends BaseActivity {
     private static final int STEP = 10000;
     private static final int LONG_STEP = 30000;
 
-    private static final String WATCH = "watch";
+    /** How long a stream may take to start before saying so. */
+    private static final int START_WITHIN = 45000;
 
     static Intent intent(Context context, Video video) {
-        return intent(context, video, false);
-    }
-
-    static Intent intent(Context context, Video video, boolean watch) {
         Source.open(video);
-        Intent intent = new Intent(context, PlayerActivity.class).putExtra(WATCH, watch);
+        Intent intent = new Intent(context, PlayerActivity.class);
         String fixture = Source.fixtureMode();
         if (fixture != null) intent.putExtra(Source.EXTRA_FIXTURE, fixture);
         return intent;
-    }
-
-    private Intent browserIntent() {
-        return new Intent(Intent.ACTION_VIEW, Uri.parse(video.watchUrl)).addCategory(Intent.CATEGORY_BROWSABLE);
-    }
-
-    private boolean hasBrowser() {
-        return Source.fixtureMode() == null && browserIntent().resolveActivity(getPackageManager()) != null;
-    }
-
-    private void openBrowser() {
-        try {
-            startActivity(browserIntent());
-            finish();
-        } catch (ActivityNotFoundException | SecurityException e) {
-            toast("No browser is available.");
-        }
     }
 
     private final ExecutorService worker = Ui.worker("dreaming-play");
@@ -100,11 +78,8 @@ public final class PlayerActivity extends BaseActivity {
     private TextView paused;
     private ProgressBar spinner;
     private View state;
-    private WatchPage watchPage;
     private AlertDialog signInDialog;
     private String playbackDiagnostic;
-    private View webFullScreen;
-    private WebChromeClient.CustomViewCallback webFullScreenCallback;
 
     private boolean prepared;
     /** Where to start or carry on, in ms; -1 when the player has it. */
@@ -113,14 +88,15 @@ public final class PlayerActivity extends BaseActivity {
     private boolean wanted = true;
     private boolean leaving;
     private boolean resumed;
-    private Runnable pendingWatch;
     private Runnable pendingSignIn;
-    private final Runnable watchTimeout = () -> watchFailed("Dreaming's watch page didn't load in time.");
+    /** A stream has been handed to the player, which hasn't got it ready yet. */
+    private boolean starting;
+    private final Runnable startTimeout = () -> failed("Couldn't play it", "The video took too long to start. Check your connection.");
 
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            showTime();
+            if (state == null) showTime();
             main.postDelayed(this, 500);
         }
     };
@@ -145,33 +121,27 @@ public final class PlayerActivity extends BaseActivity {
         int saved = history.position(video.id);
         resumeAt = saved > 0 ? saved * 1000 : 0;
         build();
-        if (in.getBooleanExtra(WATCH, false)) openWatch();
-        else resolve();
+        resolve();
     }
 
     @Override
     protected void onPause() {
         resumed = false;
         super.onPause();
-        if (watchPage != null) watchPage.pausePage();
         if (player != null && prepared) {
             resumeAt = player.getCurrentPosition();
             remember(resumeAt);
             player.pause();
         }
         main.removeCallbacks(tick);
+        main.removeCallbacks(startTimeout);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (watchPage != null) watchPage.onResume();
-        if (pendingWatch != null) {
-            Runnable next = pendingWatch;
-            pendingWatch = null;
-            next.run();
-        }
+        if (starting) main.postDelayed(startTimeout, START_WITHIN);
         if (prepared && wanted) {
             if (resumeAt >= 0) player.seekTo(resumeAt);
             player.start();
@@ -188,10 +158,8 @@ public final class PlayerActivity extends BaseActivity {
     @Override
     protected void onDestroy() {
         leaving = true;
-        pendingWatch = null;
         pendingSignIn = null;
         if (signInDialog != null) signInDialog.dismiss();
-        closeWatch();
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
         if (player != null) player.stopPlayback();
@@ -306,6 +274,8 @@ public final class PlayerActivity extends BaseActivity {
                     switch (got.status) {
                         case STREAM:
                             try {
+                                starting = true;
+                                if (resumed) main.postDelayed(startTimeout, START_WITHIN);
                                 player.setVideoURI(Uri.parse(got.url));
                             } catch (RuntimeException e) {
                                 failed("Couldn't play it", "The phone can't play this stream.");
@@ -313,47 +283,51 @@ public final class PlayerActivity extends BaseActivity {
                             break;
                         case SIGN_IN:
                             spinner.setVisibility(View.GONE);
-                            if (Source.fixtureMode() != null) {
-                                showState("Dreaming requires sign-in", "Continue on Dreaming to sign in or create a free account.",
-                                    "Continue on Dreaming", this::openWatch, null, null);
-                            } else {
-                                showState("Dreaming requires sign-in", "Sign in with your Dreaming account to watch here.",
-                                    "Sign in with email", () -> signInInput(false), "Watch on Dreaming", this::openWatch);
-                            }
+                            showState("Dreaming requires sign-in", "Sign in with your Dreaming account, or create one for free.",
+                                "Sign in with email", () -> signInInput(Ask.EMAIL), "Create a free account", () -> signInInput(Ask.ACCOUNT));
                             break;
                         case UNAVAILABLE:
-                            failed("Video unavailable", "Dreaming didn't provide a playable free stream for this session.");
+                            failed("Video unavailable", "Dreaming didn't offer a free stream this phone can play.");
                             break;
                     }
                 });
             } catch (Exception e) {
                 // Don't show exception text: a network/media error can contain a signed URL.
                 runOnUiThread(() -> {
-                    if (!leaving) failed("Couldn't open it", "Check your connection or try the Dreaming watch page.");
+                    if (!leaving) failed("Couldn't open it", "Check your connection and try again.");
                 });
             }
         });
     }
 
-    private void signInInput(boolean enteringCode) {
-        EditText input = new EditText(this);
-        input.setSingleLine(true);
-        input.setSaveEnabled(false);
-        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        input.setHint(enteringCode ? "4-digit code" : "Email address");
-        input.setInputType(enteringCode ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(enteringCode ? 4 : 254)});
-        input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+    /** What a sign-in dialog asks for. */
+    private enum Ask { EMAIL, ACCOUNT, CODE }
+
+    /** What the awaited code came from: an EMAIL sign-in, or a new ACCOUNT. */
+    private Ask asked = Ask.EMAIL;
+
+    private void signInInput(Ask ask) {
+        boolean code = ask == Ask.CODE;
+        EditText name = ask == Ask.ACCOUNT ? field("Name", 60,
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PERSON_NAME | InputType.TYPE_TEXT_FLAG_CAP_WORDS) : null;
+        EditText input = code
+            ? field("4-digit code", 4, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+            : field("Email address", 254, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         LinearLayout body = vertical();
         body.setPadding(dp(16), 0, dp(16), 0);
+        if (name != null) {
+            name.setImeOptions(EditorInfo.IME_ACTION_NEXT | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            body.addView(name);
+        }
         body.addView(input);
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle(enteringCode ? "Enter the email code" : "Sign in to Dreaming")
-            .setMessage(enteringCode ? "Enter the code Dreaming sent to your email."
-                : "Use the email for your existing Dreaming account.")
-            .setView(body).setPositiveButton(enteringCode ? "Verify" : "Send code", null)
-            .setNegativeButton("Cancel", null).create();
+            .setTitle(code ? "Enter the email code" : name != null ? "Create account" : "Sign in to Dreaming")
+            .setMessage(code ? "Enter the code Dreaming sent to your email."
+                : name != null ? "Dreaming will email you a code." : "Use the email for your Dreaming account.")
+            .setView(body).setPositiveButton(code ? "Verify" : "Send code", null)
+            // Only two buttons fit across; Back cancels.
+            .setNegativeButton(code ? "Cancel" : "Have a code", null).create();
         dialog.setOnDismissListener(d -> {
             input.setText("");
             signInDialog = null;
@@ -363,187 +337,147 @@ public final class PlayerActivity extends BaseActivity {
         dialog.show();
         Runnable submit = () -> {
             String value = input.getText().toString().trim();
-            if (!(enteringCode ? value.matches("[0-9]{4}") : value.matches("[^\\s@]+@[^\\s@]+"))) {
-                input.setError(enteringCode ? "Enter four digits." : "Enter your email address.");
+            String called = name == null ? null : name.getText().toString().trim();
+            if (called != null && called.isEmpty()) {
+                refuse(name, "Enter your name.");
+            } else if (!value.matches(code ? "[0-9]{4}" : "[^\\s@]+@[^\\s@]+")) {
+                refuse(input, code ? "Enter four digits." : "Enter your email address.");
+            } else {
+                dialog.dismiss();
+                signIn(ask, called, value);
+            }
+        };
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> submit.run());
+        if (!code) dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
+            String value = input.getText().toString().trim();
+            // A new account's code says whose it is; another needs its email.
+            if (name == null && !value.matches("[^\\s@]+@[^\\s@]+")) {
+                refuse(input, "Enter your email address.");
                 return;
             }
             dialog.dismiss();
-            signIn(enteringCode, value);
-        };
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> submit.run());
+            asked = ask;
+            catalog.haveCode(name == null ? value : null);
+            signInInput(Ask.CODE);
+        });
         input.setOnEditorActionListener((v, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            // IME_NULL is the Enter key itself.
+            if (action != EditorInfo.IME_ACTION_DONE && action != EditorInfo.IME_NULL) return false;
             submit.run();
             return true;
         });
+        (name != null ? name : input).requestFocus();
+    }
+
+    private EditText field(String hint, int limit, int type) {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setSaveEnabled(false);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setHint(hint);
+        input.setInputType(type);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        return input;
+    }
+
+    private static void refuse(EditText input, String why) {
+        input.setError(why);
         input.requestFocus();
     }
 
-    private void signIn(boolean enteringCode, String value) {
+    private void signIn(Ask ask, String name, String value) {
         clearState();
         spinner.setVisibility(View.VISIBLE);
+        if (ask != Ask.CODE) asked = ask;
         worker.submit(() -> {
-            SignIn result;
+            SignIn result = null; // no answer from Dreaming
             try {
-                result = enteringCode ? catalog.verifyCode(value) : catalog.requestCode(value);
-            } catch (IOException | RuntimeException ignored) {
-                result = SignIn.UNAVAILABLE;
-            }
+                result = ask == Ask.CODE ? catalog.verifyCode(value)
+                    : ask == Ask.ACCOUNT ? catalog.createAccount(name, value) : catalog.requestCode(value);
+            } catch (IOException | RuntimeException ignored) { }
             final SignIn outcome = result;
             runOnUiThread(() -> {
                 if (leaving) return;
-                Runnable next = () -> showSignInResult(enteringCode, outcome);
+                Runnable next = () -> showSignInResult(ask, outcome);
                 if (resumed) next.run();
                 else pendingSignIn = next;
             });
         });
     }
 
-    private void showSignInResult(boolean enteringCode, SignIn result) {
+    /** `result` is null when Dreaming couldn't be reached. */
+    private void showSignInResult(Ask ask, SignIn result) {
         spinner.setVisibility(View.GONE);
+        Runnable email = () -> signInInput(Ask.EMAIL);
+        Runnable account = () -> signInInput(Ask.ACCOUNT);
+        Runnable code = () -> signInInput(Ask.CODE);
+        Runnable restart = () -> signInInput(asked);
+        Runnable again = ask == Ask.CODE ? code : restart;
+        if (result == null) {
+            showState("Couldn't reach Dreaming", "Check your connection and try again.", "Try again", again, null, null);
+            return;
+        }
         switch (result) {
             case SIGNED_IN:
                 retry();
                 return;
             case CODE_SENT:
-                showState("Check your email", "Dreaming sent a four-digit code.", "Enter code",
-                    () -> signInInput(true), "Use another email", () -> signInInput(false));
-                signInInput(true);
+                showState("Check your email", "Dreaming sent a four-digit code.", "Enter code", code, "Use another email", restart);
+                signInInput(Ask.CODE);
+                return;
+            case NO_ACCOUNT:
+                showState("No Dreaming account", "Dreaming has no account for that email.",
+                    "Create a free account", account, "Use another email", email);
+                return;
+            case HAS_ACCOUNT:
+                showState("Already an account", "That email already has a Dreaming account. Sign in with it instead.",
+                    "Sign in with email", email, "Use another email", account);
+                return;
+            case EMAIL_REFUSED:
+                showState("Couldn't email you", "Check the address for typos. If you marked Dreaming's email as spam, write to contact@dreamingspanish.com.",
+                    "Use another email", restart, null, null);
+                return;
+            case NAME_REFUSED:
+                showState("Name not allowed", "Dreaming doesn't accept that name. Choose a different one.", "Try again", account, null, null);
+                return;
+            case CODE_EXPIRED:
+                showState("Code expired", "Ask Dreaming for a new code.", "Request a new code", restart, null, null);
+                return;
+            case CODES_PAUSED:
+                showState("Codes are paused", "To protect your account, Dreaming paused sign-in codes. Use the button in its email on another device, then try again.",
+                    "Try again", restart, null, null);
+                return;
+            case EMAIL_LIMIT:
+                showState("Too many code emails", "Dreaming won't send more codes today. Use the last code it sent, or try again tomorrow.",
+                    "Try again", restart, null, null);
                 return;
             case RATE_LIMITED:
-                showState("Try again later", "Dreaming is limiting sign-in attempts.",
-                    "Back to playback", this::retry, null, null);
+                showState("Too many tries", "Dreaming is limiting sign-in attempts. Wait a few minutes, then try again.",
+                    "Try again", again, null, null);
+                return;
+            case CAPTCHA:
+                showState("Dreaming wants a CAPTCHA", asked == Ask.ACCOUNT
+                        ? "This app can't show it. Try again later, or create the account on another device and sign in here."
+                        : "This app can't show it. Try again later.",
+                    "Try again", restart, null, null);
                 return;
             case REJECTED:
-                if (enteringCode) {
-                    showState("Code not accepted", "Check the code or request a new one.",
-                        "Enter code", () -> signInInput(true), "Request a new code", () -> signInInput(false));
+                if (ask == Ask.CODE) {
+                    showState("Code not accepted", "Check the code or request a new one.", "Enter code", code, "Request a new code", restart);
                 } else {
-                    showState("Couldn't send a code", "Check your email or sign in on Dreaming.",
-                        "Try again", () -> signInInput(false), "Watch on Dreaming", this::openWatch);
+                    showState("Couldn't send a code", "Dreaming didn't accept that email address.", "Try again", restart, null, null);
                 }
                 return;
             default:
-                showState("Sign-in unavailable", "Dreaming didn't accept an email-code sign-in this time.",
-                    "Try again", () -> signInInput(false), "Watch on Dreaming", this::openWatch);
+                showState("Couldn't sign in", "Dreaming didn't complete the sign-in. Try again in a few minutes.", "Try again", restart, null, null);
         }
-    }
-
-    private void openWatch() {
-        clearState();
-        if (Source.fixtureMode() != null) {
-            watchFailed("The built-in web viewer is unavailable.");
-            return;
-        }
-        try {
-            if (!WatchPage.supported(this)) {
-                watchFailed("This phone's web viewer is too old for Dreaming. Update Android System WebView if available.");
-                return;
-            }
-        } catch (RuntimeException | LinkageError e) {
-            watchFailed("The built-in web viewer is unavailable.");
-            return;
-        }
-        spinner.setVisibility(View.VISIBLE);
-        worker.submit(() -> {
-            String guest = null;
-            try {
-                guest = catalog.watchGuest(video);
-            } catch (Exception ignored) { }
-            final String session = guest;
-            runOnUiThread(() -> {
-                if (leaving) return;
-                Runnable next = () -> {
-                    if (session == null) watchFailed("Couldn't start the official Dreaming session.");
-                    else showWatch(session);
-                };
-                if (resumed) next.run();
-                else pendingWatch = next;
-            });
-        });
-    }
-
-    private void showWatch(String guest) {
-        try {
-            watchPage = new WatchPage(this);
-            watchPage.setWebChromeClient(new WebChromeClient() {
-                @Override public void onShowCustomView(View view, CustomViewCallback callback) {
-                    if (!resumed || webFullScreen != null || watchPage == null) {
-                        callback.onCustomViewHidden();
-                        return;
-                    }
-                    webFullScreen = view;
-                    webFullScreenCallback = callback;
-                    getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                    root.addView(view, new FrameLayout.LayoutParams(-1, -1));
-                    view.requestFocus();
-                }
-
-                @Override public void onHideCustomView() { hideWebFullScreen(); }
-            });
-            // The website handles credentials. Exclude its view from screenshots and recents.
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-            root.addView(watchPage, new FrameLayout.LayoutParams(-1, -1));
-            watchPage.requestFocus();
-            spinner.bringToFront();
-            main.postDelayed(watchTimeout, 30000);
-            watchPage.open(video.watchUrl, guest, new WatchPage.Listener() {
-                @Override public void ready() {
-                    main.removeCallbacks(watchTimeout);
-                    spinner.setVisibility(View.GONE);
-                }
-
-                @Override public void failed(String reason) {
-                    // Remove/destroy the viewer after leaving the WebView callback.
-                    main.post(() -> {
-                        if (!leaving && watchPage != null) watchFailed(reason);
-                    });
-                }
-            });
-        } catch (RuntimeException | LinkageError e) {
-            watchFailed("The built-in web viewer is unavailable.");
-        }
-    }
-
-    private void hideWebFullScreen() {
-        if (webFullScreen == null) return;
-        root.removeView(webFullScreen);
-        webFullScreen = null;
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        WebChromeClient.CustomViewCallback callback = webFullScreenCallback;
-        webFullScreenCallback = null;
-        callback.onCustomViewHidden();
-        if (watchPage != null) watchPage.requestFocus();
-    }
-
-    private void closeWatch() {
-        main.removeCallbacks(watchTimeout);
-        if (watchPage == null) return;
-        hideWebFullScreen();
-        WatchPage old = watchPage;
-        watchPage = null;
-        root.removeView(old);
-        old.dispose();
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-    }
-
-    private void watchFailed(String reason) {
-        closeWatch();
-        spinner.setVisibility(View.GONE);
-        boolean browser = hasBrowser();
-        showState("Can't open Dreaming here", browser ? reason : reason + " No browser is installed.",
-            "Try playback again", this::retry, browser ? "Open in browser" : null, this::openBrowser);
-    }
-
-    @Override public void onBackPressed() {
-        if (webFullScreen != null) hideWebFullScreen();
-        else if (watchPage == null || !watchPage.goBackWithinPage()) super.onBackPressed();
     }
 
     private void prepared(MediaPlayer mp) {
         prepared = true;
+        starting = false;
+        main.removeCallbacks(startTimeout);
         spinner.setVisibility(View.GONE);
         int duration = player.getDuration();
         // Carry on where it was left, unless that was the very end.
@@ -556,6 +490,8 @@ public final class PlayerActivity extends BaseActivity {
     }
 
     private void failed(String title, String detail) {
+        starting = false;
+        main.removeCallbacks(startTimeout);
         spinner.setVisibility(View.GONE);
         prepared = false;
         if (player != null) player.stopPlayback();
@@ -563,7 +499,7 @@ public final class PlayerActivity extends BaseActivity {
             showState(title, detail, "Try again", this::retry, "Playback details", () -> new AlertDialog.Builder(this)
                 .setTitle("Playback details").setMessage(playbackDiagnostic).setPositiveButton("Close", null).show());
         } else {
-            showState(title, detail, "Try again", this::retry, "Watch on Dreaming", this::openWatch);
+            showState(title, detail, "Try again", this::retry, null, null);
         }
     }
 
@@ -657,14 +593,6 @@ public final class PlayerActivity extends BaseActivity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (watchPage != null) {
-            int key = event.getKeyCode();
-            if (key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_SOFT_LEFT) {
-                if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) watchMenu();
-                return true;
-            }
-            return super.dispatchKeyEvent(event);
-        }
         // A state screen (Try again) keeps the ordinary keys.
         if (state != null || !prepared) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
@@ -696,16 +624,6 @@ public final class PlayerActivity extends BaseActivity {
         }
         if (volume(event)) return true;
         return super.dispatchKeyEvent(event);
-    }
-
-    private void watchMenu() {
-        PopupMenu menu = new PopupMenu(this, webFullScreen == null ? watchPage : webFullScreen);
-        menu.getMenu().add("Back to feed").setOnMenuItemClickListener(item -> { finish(); return true; });
-        if (hasBrowser()) menu.getMenu().add("Open in browser").setOnMenuItemClickListener(item -> {
-            openBrowser();
-            return true;
-        });
-        menu.show();
     }
 
     /** Up and Down: the media volume, with the system's own volume bar. */

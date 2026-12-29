@@ -10,7 +10,7 @@ public interface Catalog {
         return live(null);
     }
 
-    /** Use the app's private, non-backed-up directory for metadata and its guest session. */
+    /** Use the app's private, non-backed-up directory for metadata and the sign-in. */
     static Catalog live(File privateDir) {
         return live(privateDir, false);
     }
@@ -29,15 +29,26 @@ public interface Catalog {
     /** Fetches a snapshot, invalidating previous cursors only on success. */
     default void refresh() throws IOException { }
 
-    /** Checks the guest wall and access before offering any native stream. */
+    /** Offers a native stream only to a signed-in account Dreaming lets watch this lesson. */
     Playback play(Video video) throws IOException;
 
     /** Requests a one-time code through Dreaming. No media can be requested by this call. */
     default SignIn requestCode(String email) throws IOException { return SignIn.UNAVAILABLE; }
 
-    /** Submits the emailed code against the same guest session that requested it. */
+    /** Asks Dreaming to create a free account; it emails a code to finish with. */
+    default SignIn createAccount(String name, String email) throws IOException { return SignIn.UNAVAILABLE; }
+
+    /**
+     * Goes on with a code already emailed, without asking for another: for the
+     * account with this email, or with null for the account being created.
+     */
+    default void haveCode(String email) { }
+
+    /** Submits the emailed code for the last requestCode, createAccount or haveCode. */
     default SignIn verifyCode(String code) throws IOException { return SignIn.UNAVAILABLE; }
 
-    /** Same guest for the official watch page. Use only in its first-party WebView origin. */
-    default String watchGuest(Video video) throws IOException { return null; }
+    /** Whether a sign-in is kept. Safe on the main thread, as is signOut. */
+    default boolean signedIn() { return false; }
+
+    default void signOut() { }
 }

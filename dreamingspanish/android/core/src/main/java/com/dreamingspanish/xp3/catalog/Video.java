@@ -13,7 +13,6 @@ public final class Video {
     public final String level;
     public final List<String> guides;
     public final String thumbnailUrl;
-    public final String watchUrl;
     final double rawDifficulty;
 
     Video(String id, String title, double rawDifficulty, int durationSeconds, String level,
@@ -26,6 +25,5 @@ public final class Video {
         this.level = level;
         this.guides = Collections.unmodifiableList(new ArrayList<>(guides));
         this.thumbnailUrl = "https://d36f3pr6g3yfev.cloudfront.net/" + id + ".jpg";
-        this.watchUrl = "https://app.dreaming.com/spanish/watch?id=" + id;
     }
 }

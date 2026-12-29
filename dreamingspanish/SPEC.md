@@ -12,10 +12,12 @@ option to jump to a chosen difficulty, and playback when a video is opened.
 - Premium (private) videos, anything behind a subscription, or a way
   around a sign-up gate. Only entries the official catalog marks
   `"private": false` (and Spanish) are listed, and playback is only what
-  Dreaming's guest or verified account is explicitly allowed to play.
-- Passwords, stored email addresses or codes, or sharing sessions across
-  native and web playback. Native sign-in uses an existing account's email
-  and Dreaming's four-digit code.
+  Dreaming allows the signed-in, verified account to play.
+- A browser, WebView or web page anywhere, including as a fallback or in an
+  error message's action.
+- Passwords, or stored names, email addresses or codes. Signing in takes an
+  account's email and Dreaming's four-digit code; creating an account takes a
+  name and email, then the code.
 - Guessed scores: a video with no difficulty is left out, never shown as 0.
 - Several feeds, tabs, filters, search or recommendations. One feed.
 - Touch as the way to drive it.
@@ -57,8 +59,8 @@ Keys:
   selected row in place on screen.
 - OK on a video opens the player.
 - Menu or the left softkey (on release): Go to difficulty, Easiest first,
-  Watch on Dreaming (the selected video's official page inside the app), Refresh
-  (fetches a new snapshot and restarts at the selected difficulty).
+  Refresh (fetches a new snapshot and restarts at the selected difficulty),
+  and Sign out while signed in.
 - A digit opens Go to difficulty with that digit typed.
 
 ### Go to difficulty
@@ -83,26 +85,24 @@ buffers.
   system's bar; 1 to 9 go to that tenth, 0 to the start; Back leaves.
 - It carries on where the video was left (unless within 15 s of the end),
   and remembers the place on leaving, pausing or the flip closing.
-- If playback requires sign-in, show “Dreaming requires sign-in” with
-  “Sign in with email” and the optional official watch page. Request a code
-  only on user action, confirm it on Dreaming, and play natively only when
-  both the account and lesson are authorized. Dialogs block screen capture;
-  the verified session stays in app memory until the process stops. If the
-  lesson or media is unavailable, do not imply sign-in will fix it.
-- A failed stream or request: “Couldn't play it” / “Couldn't open it”,
-  a Try again button and “Watch on Dreaming”.
-- The official watch page opens inside the app, on request, using a
-  compatible Android System WebView or Chrome provider. It starts with the
-  same guest assignment and retains an existing web sign-in. Use Dreaming's
-  email sign-in on the page; controls/watch progress there are the site's
-  own. Back leaves or navigates the page; Menu can return to the feed or
-  open a browser if installed. With no suitable viewer, explain the limit
-  and keep retry/Back available. Never switch to another guest to play.
+- Without a sign-in, show “Dreaming requires sign-in” with “Sign in with
+  email” and “Create a free account”. Request a code only on user action and
+  play only when Dreaming confirms both the account and the lesson. “Have a
+  code” enters one already emailed. Enter submits; Back cancels. The dialogs
+  block screen capture and have two buttons, which is all that fits.
+- The verified session is kept across restarts, and forgotten on Sign out or
+  when Dreaming refuses it.
+- Say in plain words which refusal it was: no account, already an account,
+  address or name not accepted, wrong or expired code, codes paused, daily
+  email limit, too many tries, CAPTCHA wanted, or no answer. Each has a retry
+  or the next useful step. A CAPTCHA can't be shown and is never got around.
+- If the lesson or media is unavailable, do not imply sign-in will fix it.
+- A failed stream or request, or one that takes over 45 seconds to start:
+  “Couldn't play it” / “Couldn't open it” and a Try again button.
 - Signed stream URLs and credentials are never shown in app messages,
-  written to app history, or shared. The site's session stays in its own
-  WebView storage; app backup is disabled.
-- Playback is foreground-only. A stream or watch page ready in the
-  background waits before playing or opening.
+  written to app history, or shared. App backup is disabled.
+- Playback is foreground-only. A stream or sign-in result ready in the
+  background waits for the player to be shown.
 - Prefer the lowest-bandwidth compatible variant at 240 lines or more, or
   the lowest-bandwidth compatible one when none reach 240. Use AVC when a
   master advertises codecs; skip variants whose audio would be lost by

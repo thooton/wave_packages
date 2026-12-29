@@ -6,8 +6,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Made-up videos at every score, for the UI and QA: no network. Their watch
- * pages are well-formed but name no real video.
+ * Made-up videos at every score, for the UI and QA: no network. With sign-in
+ * on, any email gets a code: 1234 is right, 0000 pauses codes and 9999 has
+ * expired. The emails in ask(), such as none@ and limit@, fail instead.
  */
 public final class Fixture implements Catalog {
     static final int PAGE = 20;
@@ -26,11 +27,13 @@ public final class Fixture implements Catalog {
     /** Optional public sample; otherwise use the mock fallback decision. */
     private final String sampleStream;
 
-    private final Playback fallback;
+    private final boolean signIn;
+    private volatile boolean signedIn;
+    private String challenge;
 
     public Fixture(String sampleStream, boolean signIn) {
         this.sampleStream = sampleStream;
-        this.fallback = signIn ? Playback.SIGN_IN : Playback.UNAVAILABLE;
+        this.signIn = signIn;
         for (int i = 0; i < 300; i++) {
             int difficulty = i / 3;
             String level = difficulty < 20 ? "Superbeginner" : difficulty < 45 ? "Beginner"
@@ -88,6 +91,62 @@ public final class Fixture implements Catalog {
     @Override
     public Playback play(Video video) throws IOException {
         wait_();
-        return sampleStream == null ? fallback : new Playback(sampleStream);
+        if (signIn && !signedIn) return Playback.SIGN_IN;
+        return sampleStream == null ? Playback.UNAVAILABLE : new Playback(sampleStream);
+    }
+
+    @Override
+    public SignIn requestCode(String email) throws IOException {
+        return ask(email, email);
+    }
+
+    @Override
+    public SignIn createAccount(String name, String email) throws IOException {
+        return ask(email, "new");
+    }
+
+    private SignIn ask(String email, String asked) throws IOException {
+        wait_();
+        challenge = null;
+        switch (email.substring(0, email.indexOf('@'))) {
+            case "offline": throw new IOException("No connection");
+            case "none": return SignIn.NO_ACCOUNT;
+            case "has": return SignIn.HAS_ACCOUNT;
+            case "spam": return SignIn.EMAIL_REFUSED;
+            case "name": return SignIn.NAME_REFUSED;
+            case "limit": return SignIn.EMAIL_LIMIT;
+            case "many": return SignIn.RATE_LIMITED;
+            case "paused": return SignIn.CODES_PAUSED;
+            case "captcha": return SignIn.CAPTCHA;
+            case "down": return SignIn.UNAVAILABLE;
+            default:
+                challenge = asked;
+                return SignIn.CODE_SENT;
+        }
+    }
+
+    @Override
+    public void haveCode(String email) {
+        challenge = email == null ? "new" : email;
+    }
+
+    @Override
+    public SignIn verifyCode(String code) throws IOException {
+        wait_();
+        if ("0000".equals(code)) return SignIn.CODES_PAUSED;
+        if ("9999".equals(code)) return SignIn.CODE_EXPIRED;
+        if (challenge == null || !"1234".equals(code)) return SignIn.REJECTED;
+        signedIn = true;
+        return SignIn.SIGNED_IN;
+    }
+
+    @Override
+    public boolean signedIn() {
+        return signedIn;
+    }
+
+    @Override
+    public void signOut() {
+        signedIn = false;
     }
 }

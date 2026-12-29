@@ -10,7 +10,7 @@ videos Dreaming Spanish marks free are listed; nothing premium.
 ```bash
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :dreamingspanish:core:selfTest :dreamingspanish:app:assembleRelease
 adb install -r dreamingspanish/android/app/build/outputs/apk/release/app-release.apk
-# Made-up videos: stream (public HLS sample), page (sign-in/no browser), unavailable, offline
+# Made-up videos: stream (public HLS sample), signin (email code 1234), unavailable, offline
 adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stream
 ```
 
@@ -20,7 +20,7 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | --- | --- | --- |
 | Feed | Up / Down | Move between videos; either end loads the next page |
 | Feed | OK | Play the video |
-| Feed | Menu or left softkey | Go to difficulty, Easiest first, Watch on Dreaming, Refresh |
+| Feed | Menu or left softkey | Go to difficulty, Easiest first, Refresh, Sign out |
 | Feed | 0 to 9 | Start typing a difficulty to go to |
 | Player | OK | Pause or play |
 | Player | Left / Right | Back or forward 10 seconds (30 while held) |
@@ -28,8 +28,8 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | Player | 1 to 9, 0 | Go to that tenth of the video, or its start |
 | Player | Back | Back to the feed, remembering where it stopped |
 
-When Dreaming requires sign-in, choose **Sign in with email** and enter
-Dreaming's four-digit code for your existing account. Authorized free lessons
-play natively without a browser or WebView. The native session stays in memory
-while the app process runs. The optional official watch page has its own
-sign-in and requires a compatible Android WebView.
+Dreaming needs a free account to watch. Choose **Sign in with email**, or
+**Create a free account** with a name and email, then enter the four-digit
+code Dreaming sends. The app stays signed in until **Sign out** or until
+Dreaming ends the session. Everything is native: no browser or WebView is
+used or needed.
