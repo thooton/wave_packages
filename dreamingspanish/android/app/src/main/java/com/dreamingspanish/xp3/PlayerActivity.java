@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.media.AudioManager;
-import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -24,7 +23,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.dreamingspanish.xp3.catalog.Catalog;
-import com.dreamingspanish.xp3.catalog.Playback;
 import com.dreamingspanish.xp3.catalog.SignIn;
 import com.dreamingspanish.xp3.catalog.Video;
 import com.xp3.common.ui.BaseActivity;
@@ -34,21 +32,19 @@ import java.io.IOException;
 import java.util.concurrent.ExecutorService;
 
 /**
- * One video, full screen on black. OK plays and pauses; Left and Right go
+ * One video after another, full screen on black. OK plays and pauses; Left and Right go
  * back and forward 10 seconds (30 while held); Up and Down change the volume;
- * 1 to 9 go to that tenth of the video and 0 to its start; Back leaves,
- * remembering where. Without a sign-in, it asks for an email, or a name and an
- * email for a new account, and then the code Dreaming sends. Everything
- * happens here: nothing ever opens a browser or a web view.
+ * 1 to 9 go to that tenth of the video and 0 to its start; Back ends it,
+ * remembering where. Leaving any other way (the flip, the End key) lets the
+ * {@link Lesson}, which does the playing, carry on as audio. Without a sign-in, it asks for an email, or
+ * a name and an email for a new account, and then the code Dreaming sends.
+ * Everything happens here: nothing ever opens a browser or a web view.
  */
 public final class PlayerActivity extends BaseActivity {
 
     private static final int SHOWN_FOR = 3000;
     private static final int STEP = 10000;
     private static final int LONG_STEP = 30000;
-
-    /** How long a stream may take to start before saying so. */
-    private static final int START_WITHIN = 45000;
 
     static Intent intent(Context context, Video video) {
         Source.open(video);
@@ -58,10 +54,9 @@ public final class PlayerActivity extends BaseActivity {
         return intent;
     }
 
-    private final ExecutorService worker = Ui.worker("dreaming-play");
+    private final ExecutorService worker = Ui.worker("dreaming-sign-in");
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Video video;
-    private History history;
+    private Lesson lesson;
     private Catalog catalog;
 
     private FrameLayout root;
@@ -70,19 +65,13 @@ public final class PlayerActivity extends BaseActivity {
     private ProgressBar spinner;
     private View state;
     private AlertDialog signInDialog;
-    private String playbackDiagnostic;
-
-    private boolean prepared;
-    /** Saved history for the first open. StreamView owns position across surface changes. */
-    private int initialPosition;
-    /** Whether it should be playing (as opposed to paused by the user). */
-    private boolean wanted = true;
+    /** The stage the screen shows, and whether it was playing, to notice a change. */
+    private Lesson.Stage shown;
+    private boolean playing;
     private boolean leaving;
     private boolean resumed;
     private Runnable pendingSignIn;
-    /** A stream has been handed to the player, which hasn't got it ready yet. */
-    private boolean starting;
-    private final Runnable startTimeout = () -> failed("Couldn't play it", "The video took too long to start. Check your connection.");
+    private final Lesson.Watcher watcher = this::render;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -92,50 +81,48 @@ public final class PlayerActivity extends BaseActivity {
         }
     };
     private final Runnable hide = () -> {
-        if (player != null && player.isPlaying()) setChrome(false);
+        if (lesson.playing()) setChrome(false);
     };
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Intent in = getIntent();
-        video = Source.opened();
+        Video video = Source.opened();
         // Started again after the process went: back to the feed, which reloads.
         if (video == null) {
             finish();
             return;
         }
-        history = new History(this);
         catalog = Source.get(this, in);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // The one already there, when coming back to a lesson that carried on without a screen.
+        lesson = Lesson.open(this, video, catalog);
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
-        int saved = history.position(video.id);
-        initialPosition = saved * 1000;
         build();
-        resolve();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (lesson == null) return;
+        // Another screen opened another lesson.
+        if (lesson.closed()) finish();
+        else lesson.watch(watcher);
     }
 
     @Override
     protected void onPause() {
         resumed = false;
         super.onPause();
-        if (player != null) {
-            player.pause();
-            if (prepared) remember(player.getCurrentPosition());
-        }
         main.removeCallbacks(tick);
-        main.removeCallbacks(startTimeout);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (starting) main.postDelayed(startTimeout, START_WITHIN);
-        if (prepared && wanted) {
-            player.start();
-            flash();
-        }
+        if (lesson == null || lesson.closed()) return;
+        if (lesson.wanted()) flash();
         if (pendingSignIn != null) {
             Runnable next = pendingSignIn;
             pendingSignIn = null;
@@ -145,13 +132,26 @@ public final class PlayerActivity extends BaseActivity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        if (lesson != null) lesson.unwatch(watcher);
+    }
+
+    /** Back, which ends the lesson. Android taking the screen away doesn't come through here. */
+    @Override
+    public void finish() {
+        if (lesson != null) lesson.close();
+        super.finish();
+    }
+
+    @Override
     protected void onDestroy() {
         leaving = true;
         pendingSignIn = null;
         if (signInDialog != null) signInDialog.dismiss();
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
-        if (player != null) player.stopPlayback();
+        if (lesson != null && !lesson.carrying()) lesson.close();
         super.onDestroy();
     }
 
@@ -161,80 +161,58 @@ public final class PlayerActivity extends BaseActivity {
         root = new FrameLayout(this);
         root.setBackgroundColor(color(R.color.player_back));
 
-        player = new StreamView(this);
+        player = new StreamView(this, lesson);
         player.setFocusable(false);
         root.addView(player, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        bars = new PlayerBars(this, video);
+        bars = new PlayerBars(this);
         root.addView(bars, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(this);
         spinner.setIndeterminateTintList(ColorStateList.valueOf(0xFFFFFFFF));
         root.addView(spinner, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
 
-        player.setOnPreparedListener(this::prepared);
-        player.setOnCompletionListener(mp -> {
-            history.finished(video.id);
-            wanted = false;
-            setChrome(true);
-            showTime();
-        });
-        player.setOnErrorListener((mp, what, extra) -> {
-            failed("Couldn't play it", "The phone can't play this stream (" + what + ",\u00A0" + extra + ")");
-            return true;
-        });
-        player.setOnInfoListener((mp, what, extra) -> {
-            if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) spinner.setVisibility(View.VISIBLE);
-            else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END || what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) spinner.setVisibility(View.GONE);
-            return false;
-        });
-
         root.setFocusable(true);
         root.setDefaultFocusHighlightEnabled(false);
         setContentView(root);
         root.requestFocus();
+        bars.video(lesson.video());
         showTime();
     }
 
-    /** Asks the catalog for a stream, off the main thread. */
-    private void resolve() {
-        playbackDiagnostic = null;
-        clearState();
-        wanted = true;
-        spinner.setVisibility(View.VISIBLE);
-        worker.submit(() -> {
-            try {
-                Playback got = catalog.play(video);
-                runOnUiThread(() -> {
-                    if (leaving) return;
-                    playbackDiagnostic = got.diagnostic;
-                    switch (got.status) {
-                        case STREAM:
-                            try {
-                                starting = true;
-                                if (resumed) main.postDelayed(startTimeout, START_WITHIN);
-                                player.open(got.url);
-                            } catch (RuntimeException e) {
-                                failed("Couldn't play it", "The phone can't play this stream.");
-                            }
-                            break;
-                        case SIGN_IN:
-                            spinner.setVisibility(View.GONE);
-                            showState("Dreaming requires sign-in", "Sign in with your Dreaming account, or create one for free.",
-                                "Sign in with email", () -> signInInput(Ask.EMAIL), "Create a free account", () -> signInInput(Ask.ACCOUNT));
-                            break;
-                        case UNAVAILABLE:
-                            failed("Video unavailable", "Dreaming didn't offer a free stream this phone can play.");
-                            break;
-                    }
-                });
-            } catch (Exception e) {
-                // Don't show exception text: a network/media error can contain a signed URL.
-                runOnUiThread(() -> {
-                    if (!leaving) failed("Couldn't open it", "Check your connection and try again.");
-                });
+    /** Shows what the lesson is doing now. */
+    private void render() {
+        Lesson.Stage stage = lesson.stage();
+        spinner.setVisibility(lesson.waiting() ? View.VISIBLE : View.GONE);
+        player.size(lesson.width(), lesson.height());
+        // Paused, finished or asking for something, the phone may sleep.
+        root.setKeepScreenOn(lesson.wanted());
+        if (stage != shown) {
+            shown = stage;
+            clearState();
+            switch (stage) {
+                case SIGN_IN:
+                    showState("Dreaming requires sign-in", "Sign in with your Dreaming account, or create one for free.",
+                        "Sign in with email", () -> signInInput(Ask.EMAIL), "Create a free account", () -> signInInput(Ask.ACCOUNT));
+                    break;
+                case UNAVAILABLE:
+                    showFailure("Video unavailable", "Dreaming didn't offer a free stream this phone can play.");
+                    break;
+                case FAILED:
+                    showFailure(lesson.problem(), lesson.advice());
+                    break;
             }
-        });
+        }
+        boolean now = stage == Lesson.Stage.READY && lesson.wanted();
+        if (now && !playing) {
+            flash();
+        } else if (!now) {
+            setChrome(true);
+            main.removeCallbacks(hide);
+        }
+        playing = now;
+        bars.video(lesson.video());
+        showTime();
     }
 
     /** What a sign-in dialog asks for. */
@@ -367,7 +345,7 @@ public final class PlayerActivity extends BaseActivity {
         }
         switch (result) {
             case SIGNED_IN:
-                retry();
+                lesson.retry();
                 return;
             case CODE_SENT:
                 showState("Check your email", "Dreaming sent a four-digit code.", "Enter code", code, "Use another email", restart);
@@ -421,41 +399,14 @@ public final class PlayerActivity extends BaseActivity {
         }
     }
 
-    private void prepared(MediaPlayer mp) {
-        prepared = true;
-        starting = false;
-        main.removeCallbacks(startTimeout);
-        spinner.setVisibility(View.GONE);
-        int duration = player.getDuration();
-        // Carry on where it was left, unless that was the very end.
-        if (initialPosition > 0 && (duration <= 0 || initialPosition < duration - 15000)) {
-            player.seekTo(initialPosition);
-        }
-        initialPosition = 0;
-        if (wanted && resumed) {
-            player.start();
-            flash();
-        }
-    }
-
-    private void failed(String title, String detail) {
-        starting = false;
-        main.removeCallbacks(startTimeout);
-        spinner.setVisibility(View.GONE);
-        prepared = false;
-        if (player != null) player.stopPlayback();
-        if (BuildConfig.PLAYBACK_TRIAL && playbackDiagnostic != null) {
-            showState(title, detail, "Try again", this::retry, "Playback details", () -> new AlertDialog.Builder(this)
-                .setTitle("Playback details").setMessage(playbackDiagnostic).setPositiveButton("Close", null).show());
+    private void showFailure(String title, String detail) {
+        String diagnostic = lesson.diagnostic();
+        if (BuildConfig.PLAYBACK_TRIAL && diagnostic != null) {
+            showState(title, detail, "Try again", lesson::retry, "Playback details", () -> new AlertDialog.Builder(this)
+                .setTitle("Playback details").setMessage(diagnostic).setPositiveButton("Close", null).show());
         } else {
-            showState(title, detail, "Try again", this::retry, null, null);
+            showState(title, detail, "Try again", lesson::retry, null, null);
         }
-    }
-
-    private void retry() {
-        int saved = history.position(video.id);
-        initialPosition = saved * 1000;
-        resolve();
     }
 
     private void showState(String title, String detail, String action, Runnable act, String other, Runnable otherAct) {
@@ -488,15 +439,7 @@ public final class PlayerActivity extends BaseActivity {
     }
 
     private void showTime() {
-        int duration = prepared ? player.getDuration() : video.durationSeconds * 1000;
-        int at = prepared ? player.getCurrentPosition() : initialPosition;
-        if (duration <= 0) duration = video.durationSeconds * 1000;
-        bars.time(at, duration, prepared && !wanted);
-    }
-
-    private void remember(int ms) {
-        int duration = prepared && player.getDuration() > 0 ? player.getDuration() / 1000 : video.durationSeconds;
-        history.left(video.id, ms / 1000, duration);
+        bars.time(lesson.position(), lesson.duration(), lesson.stage() == Lesson.Stage.READY && !lesson.wanted());
     }
 
     // ---- Keys ---------------------------------------------------------------
@@ -504,7 +447,7 @@ public final class PlayerActivity extends BaseActivity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         // A state screen (Try again) keeps the ordinary keys.
-        if (state != null || !prepared) {
+        if (state != null || lesson.stage() != Lesson.Stage.READY) {
             if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event);
             if (state != null) return super.dispatchKeyEvent(event);
             if (!volume(event)) return super.dispatchKeyEvent(event);
@@ -513,7 +456,7 @@ public final class PlayerActivity extends BaseActivity {
         int key = event.getKeyCode();
         boolean down = event.getAction() == KeyEvent.ACTION_DOWN;
         if (Ui.isOk(key) || key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_SPACE) {
-            if (down && event.getRepeatCount() == 0) toggle();
+            if (down && event.getRepeatCount() == 0) lesson.toggle();
             return true;
         }
         if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT
@@ -521,14 +464,15 @@ public final class PlayerActivity extends BaseActivity {
             if (down) {
                 int step = event.getRepeatCount() > 3 ? LONG_STEP : STEP;
                 boolean back = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_MEDIA_REWIND;
-                seek(player.getCurrentPosition() + (back ? -step : step));
+                lesson.step(back ? -step : step);
+                flash();
             }
             return true;
         }
         if (key >= KeyEvent.KEYCODE_0 && key <= KeyEvent.KEYCODE_9) {
             if (down && event.getRepeatCount() == 0) {
-                int duration = player.getDuration();
-                if (duration > 0) seek((int) ((long) duration * (key - KeyEvent.KEYCODE_0) / 10));
+                lesson.seek((int) ((long) lesson.duration() * (key - KeyEvent.KEYCODE_0) / 10));
+                flash();
             }
             return true;
         }
@@ -547,29 +491,5 @@ public final class PlayerActivity extends BaseActivity {
                 AudioManager.FLAG_SHOW_UI);
         }
         return true;
-    }
-
-    private void toggle() {
-        if (wanted) {
-            player.pause();
-            wanted = false;
-            remember(player.getCurrentPosition());
-            setChrome(true);
-            main.removeCallbacks(hide);
-        } else if (resumed) {
-            wanted = true;
-            player.start();
-            flash();
-        }
-        showTime();
-    }
-
-    private void seek(int ms) {
-        int duration = player.getDuration();
-        if (ms < 0) ms = 0;
-        if (duration > 0 && ms > duration - 1000) ms = Math.max(0, duration - 1000);
-        player.seekTo(ms);
-        flash();
-        showTime();
     }
 }

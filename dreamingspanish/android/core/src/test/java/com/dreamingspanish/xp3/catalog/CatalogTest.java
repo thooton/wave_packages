@@ -95,6 +95,13 @@ public final class CatalogTest {
                 c.page(before.next).videos.get(0).id);
             t.same("same page after forward and backward", seek.videos.get(0).id,
                 c.page(c.page(seek.next).prev).videos.get(0).id);
+            Video last = seek.videos.get(0);
+            t.same("next within a page", seek.videos.get(1).id, c.next(last).id);
+            t.same("next across a page", c.page(first.next).videos.get(0).id, c.next(first.videos.get(first.videos.size() - 1)).id);
+            int walked = 1;
+            last = first.videos.get(0);
+            for (Video v; (v = c.next(last)) != null; last = v) walked++;
+            t.same("next goes through the whole feed and stops", 59, walked);
             t.fails("invalid score", () -> c.from(101));
             t.fails("invalid cursor", () -> c.page("0:-1:48"));
             Catalog invalid = new DreamingCatalog(server.uri("/"), null);

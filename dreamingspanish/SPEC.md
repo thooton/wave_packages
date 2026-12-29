@@ -76,7 +76,7 @@ shows the hardest ones with the last selected.
 
 ### Player
 
-Black, full screen, the screen kept on. The video fits the width. Over the
+Black, full screen, the screen kept on while playing. The video fits the width. Over the
 top, on a neutral dark panel, the title and difficulty; over the foot,
 a progress bar, the time so far and the length, with "Paused" by the time
 while paused. They show on start, on any key, and while paused, and hide 3
@@ -87,9 +87,21 @@ resolves or buffers.
   seconds, 30 while held; Up / Down change the media volume with the
   system's bar; 1 to 9 go to that tenth, 0 to the start; Back leaves.
 - It carries on where the video was left (unless within 15 s of the end),
-  and remembers the place on leaving, pausing or the flip closing. After
-  switching apps, the player keeps its time visible without flashing 0:00,
-  and resumes only if it was playing before the switch.
+  and remembers the place on leaving and pausing, and every 30 seconds.
+- Left while playing in any way but Back (the flip, the screen going off, the
+  End key, another app), it carries on as audio, with a notification to pause
+  or stop it; OK on that, or opening the app, returns to it with the picture.
+  Left while paused, it stays paused, keeps its place and shows no
+  notification. Coming back never flashes 0:00.
+- Headset and car buttons play, pause, and go back or forward (30 seconds
+  for previous and next). Unplugging pauses. A call pauses it and gives it
+  back. Paused out of sight, it lets go of everything after 30 minutes.
+- When a lesson ends, the next in the feed starts, on screen or as audio,
+  from its saved place if it has one. After the last, it stops. One that
+  Dreaming doesn't offer is passed over, five in a row at most; a needed
+  sign-in stops it. Back in the feed, the last one played is selected.
+- A stream that breaks midway, or won't open after another lesson, is tried
+  again by itself after 2, 10, 30, 60 and 90 seconds, then shows the failure.
 - Without a sign-in, show “Dreaming requires sign-in” with “Sign in with
   email” and “Create a free account”. Request a code only on user action and
   play only when Dreaming confirms both the account and the lesson. “Have a
@@ -107,8 +119,7 @@ resolves or buffers.
 - Signed stream URLs and credentials are never shown in app messages,
   written to app history or by the app to the system log, or shared. App
   backup is disabled.
-- Playback is foreground-only. A stream or sign-in result ready in the
-  background waits for the player to be shown.
+- A sign-in result ready in the background waits for the player to be shown.
 - Prefer the lowest-bandwidth compatible variant at 240 lines or more, or
   the lowest-bandwidth compatible one when none reach 240. Use AVC when a
   master advertises codecs; skip variants whose audio would be lost by

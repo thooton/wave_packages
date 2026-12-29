@@ -49,14 +49,29 @@ public final class MainActivity extends BaseActivity {
     /** The difficulty the feed was last asked to start from, for Try again; -1 for the start. */
     private int asked = -1;
     private JumpDialog jump;
+    /** The video last opened, or last played after it: the feed keeps up with the player. */
+    private Video playing = Source.opened();
+    /** The one to select when the feed has started over, if it is there. */
+    private Video landing;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        // Opened first from elsewhere (Wave, say) and now from the launcher or the notification,
+        // Android puts a second feed over the player. What is under it is what was wanted.
+        if (!isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+            finish();
+            return;
+        }
         catalog = Source.get(this, getIntent());
         history = new History(this);
         build();
+        // Its screen was swept away while the lesson carried on: the app opens on the lesson.
+        Lesson lesson = Lesson.current();
+        boolean back = state == null && lesson != null && lesson.carrying();
+        if (back) landing = lesson.video();
         start(history.feed(), false);
+        if (back) startActivity(PlayerActivity.intent(this, lesson.video()));
     }
 
     @Override
@@ -74,12 +89,23 @@ public final class MainActivity extends BaseActivity {
         super.onResume();
         // Back from the player: its row may now be watched, or part watched.
         feed.invalidate();
+        Video video = Source.opened();
+        if (video == playing) return;
+        playing = video;
+        int row = videos.indexOf(video);
+        if (starting) return;
+        if (row >= 0) {
+            feed.select(row);
+        } else {
+            landing = video;
+            start(video.difficulty, false);
+        }
     }
 
     @Override
     protected void onDestroy() {
         worker.shutdownNow();
-        feed.shutdown();
+        if (feed != null) feed.shutdown();
         super.onDestroy();
     }
 
@@ -173,6 +199,9 @@ public final class MainActivity extends BaseActivity {
             return;
         }
         feed.show(videos, before(), after());
+        int row = videos.indexOf(landing);
+        if (row >= 0) feed.select(row);
+        landing = null;
         showFeed();
     }
 
@@ -261,7 +290,7 @@ public final class MainActivity extends BaseActivity {
     private void open(int position) {
         if (starting) return;
         Video video = feed.selectedVideo();
-        if (video != null) startActivity(PlayerActivity.intent(this, video));
+        if (video != null) startActivity(PlayerActivity.intent(this, playing = video));
         else if (position < 0) loadPrev();
         else loadNext();
     }

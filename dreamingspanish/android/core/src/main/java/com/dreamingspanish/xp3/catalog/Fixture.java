@@ -84,6 +84,12 @@ public final class Fixture implements Catalog {
     }
 
     @Override
+    public Video next(Video video) {
+        int next = all.indexOf(video) + 1;
+        return next < all.size() ? all.get(next) : null;
+    }
+
+    @Override
     public void refresh() throws IOException {
         wait_();
     }

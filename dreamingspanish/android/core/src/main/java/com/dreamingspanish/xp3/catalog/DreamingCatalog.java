@@ -28,6 +28,8 @@ final class DreamingCatalog implements Catalog {
     private final AccountPlayback player;
     private List<Video> snapshot;
     private int generation;
+    /** The site's Easy order. */
+    private static final Comparator<Video> EASY = Comparator.comparingDouble((Video v) -> v.rawDifficulty).thenComparing(v -> v.id);
 
     DreamingCatalog(URI origin, File privateDir) {
         this(origin, privateDir, null);
@@ -73,6 +75,13 @@ final class DreamingCatalog implements Catalog {
             else hi = mid;
         }
         return forwardFrom(lo);
+    }
+
+    @Override public synchronized Video next(Video video) throws IOException {
+        if (snapshot == null) load();
+        // By its place rather than itself: a newer snapshot may have come since, without it.
+        for (Video other : snapshot) if (EASY.compare(other, video) > 0) return other;
+        return null;
     }
 
     @Override public synchronized void refresh() throws IOException {
@@ -207,7 +216,7 @@ final class DreamingCatalog implements Catalog {
                 free.add(new Video(id, title, difficulty, seconds, level(Json.text(row, "level")), guides));
             }
             free.removeIf(v -> duplicates.contains(v.id)); // Do not choose between conflicting flags.
-            free.sort(Comparator.comparingDouble((Video v) -> v.rawDifficulty).thenComparing(v -> v.id));
+            free.sort(EASY);
             if (!free.isEmpty()) return free;
         } catch (IllegalArgumentException ignored) { }
         throw new IOException("Dreaming Spanish returned no readable free videos.");

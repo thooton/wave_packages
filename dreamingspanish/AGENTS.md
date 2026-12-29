@@ -65,13 +65,19 @@ CAPTCHA.
   prefetch queue and image caches, with synthetic thumbnails for fixtures),
   `JumpDialog`, `MenuCard`, `StateView` (messages and waiting),
   `PlayerActivity` (keys, sign-in dialogs and states), `PlayerBars`,
-  `StreamView` (the video), `History` (watched, positions, the last
+  `StreamView` (the surface), `Lesson` (the one owner of playback: stream,
+  MediaPlayer, audio focus, media session, locks, autoplay), `PlaybackService`
+  (foreground service and notification, only while playing out of sight), `History` (watched, positions, the last
   difficulty, in the `history` preferences), `Source` (the shared catalog
   and fixture switch), `Look` (system typography and labels).
 - `mockups`: render `feed.html` at 240x320 before changing the app's look;
   see its README for the renderer and historical designs.
 
-`StreamView` replaces VideoView on purpose: VideoView writes the whole signed
+Out of sight, `Lesson` moves the picture to a surface nobody reads. Without any
+surface, Android 8.1 keeps every undecoded video packet, about 7 MB a minute,
+even from a playlist that declares only audio.
+
+`Lesson` uses MediaPlayer, not VideoView, on purpose: VideoView writes the whole signed
 URL to the system log each time it opens a stream. Android's own media service
 still logs a segment's URL when fetching it fails, which the app can't turn
 off. After changing playback, check `adb logcat` for the stream's host.

@@ -3,7 +3,8 @@
 An endless feed of Dreaming Spanish's free videos for the XP3's 240x320
 screen, d-pad and keypad: one vertical stream, easiest first, with a
 thumbnail, title and 0 to 100 difficulty on every video. Jump to any
-difficulty or open a video for full-screen playback. Only videos Dreaming
+difficulty or open a video for full-screen playback, and close the flip to
+go on listening. When a lesson ends, the next one starts. Only videos Dreaming
 Spanish marks free are listed; nothing premium.
 
 ## Build and test
@@ -28,7 +29,9 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | Player | Left / Right | Back or forward 10 seconds (30 while held) |
 | Player | Up / Down | Volume |
 | Player | 1 to 9, 0 | Go to that tenth of the video, or its start |
-| Player | Back | Back to the feed, remembering where it stopped |
+| Player | Back | Stop and go back to the feed, remembering where it stopped |
+| Player | Close the flip, End key | Carry on as audio; the notification pauses or stops it |
+| Headset or car | Play, pause, previous, next | Pause or play; back or forward 30 seconds |
 
 Dreaming needs a free account to watch. Choose **Sign in with email**, or
 **Create a free account** with a name and email, then enter the four-digit

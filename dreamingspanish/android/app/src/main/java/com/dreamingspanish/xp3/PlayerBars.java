@@ -12,7 +12,7 @@ import com.dreamingspanish.xp3.catalog.Video;
 
 /** Title, difficulty, progress and time on the player's neutral chrome. */
 final class PlayerBars extends View {
-    private final Video video;
+    private Video video;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint title = Look.text(this, 14, true);
     private final TextPaint clock = Look.text(this, 12, false);
@@ -23,13 +23,20 @@ final class PlayerBars extends View {
     private int duration;
     private boolean paused;
 
-    PlayerBars(Context context, Video video) {
+    PlayerBars(Context context) {
         super(context);
-        this.video = video;
         panel = context.getColor(R.color.player_panel);
         progress = context.getColor(R.color.progress);
         title.setColor(context.getColor(R.color.on_dark));
         clock.setColor(context.getColor(R.color.on_dark_muted));
+    }
+
+    void video(Video video) {
+        if (video == this.video) return;
+        this.video = video;
+        words = null;
+        this.duration = -1;
+        invalidate();
     }
 
     void time(int at, int duration, boolean paused) {
