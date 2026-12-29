@@ -77,6 +77,16 @@ final class DreamingCatalog implements Catalog {
         return forwardFrom(lo);
     }
 
+    @Override public synchronized Video previous(Video video) throws IOException {
+        if (snapshot == null) load();
+        // As with next(), use its place even if a refresh removed it.
+        for (int i = snapshot.size() - 1; i >= 0; i--) {
+            Video other = snapshot.get(i);
+            if (EASY.compare(other, video) < 0) return other;
+        }
+        return null;
+    }
+
     @Override public synchronized Video next(Video video) throws IOException {
         if (snapshot == null) load();
         // By its place rather than itself: a newer snapshot may have come since, without it.

@@ -14,13 +14,15 @@ import com.dreamingspanish.xp3.catalog.Video;
 
 /**
  * Keeps the app running while a lesson plays with no screen showing it, and
- * says so in a notification: OK on it opens the lesson, and it can be paused
- * or stopped there. Everything else is {@link Lesson}'s.
+ * says so in a notification: OK on it opens the lesson, with controls to
+ * skip lessons, pause or stop. Everything else is {@link Lesson}'s.
  */
 public final class PlaybackService extends Service {
 
     private static final String CHANNEL = "playing";
     private static final int ID = 1;
+    private static final String PREVIOUS = "previous";
+    private static final String NEXT = "next";
     private static final String TOGGLE = "toggle";
     private static final String STOP = "stop";
 
@@ -55,6 +57,8 @@ public final class PlaybackService extends Service {
         }
         String action = intent == null ? null : intent.getAction();
         if (TOGGLE.equals(action)) lesson.toggle();
+        else if (PREVIOUS.equals(action)) lesson.skip(false);
+        else if (NEXT.equals(action)) lesson.skip(true);
         else if (STOP.equals(action)) lesson.stop();
         if (lesson.carrying()) show(lesson);
         return START_NOT_STICKY;
@@ -76,9 +80,11 @@ public final class PlaybackService extends Service {
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setShowWhen(false)
+            .addAction(action(R.drawable.ic_previous, "Previous lesson", PREVIOUS))
             .addAction(action(playing ? R.drawable.ic_pause : R.drawable.ic_playing, playing ? "Pause" : "Play", TOGGLE))
+            .addAction(action(R.drawable.ic_next, "Next lesson", NEXT))
             .addAction(action(R.drawable.ic_stop, "Stop", STOP))
-            .setStyle(new Notification.MediaStyle().setMediaSession(lesson.token()).setShowActionsInCompactView(0, 1))
+            .setStyle(new Notification.MediaStyle().setMediaSession(lesson.token()).setShowActionsInCompactView(0, 1, 2))
             .build());
     }
 

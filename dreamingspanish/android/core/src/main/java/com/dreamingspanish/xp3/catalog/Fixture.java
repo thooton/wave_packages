@@ -84,6 +84,12 @@ public final class Fixture implements Catalog {
     }
 
     @Override
+    public Video previous(Video video) {
+        int index = all.indexOf(video);
+        return index > 0 ? all.get(index - 1) : null;
+    }
+
+    @Override
     public Video next(Video video) {
         int next = all.indexOf(video) + 1;
         return next < all.size() ? all.get(next) : null;

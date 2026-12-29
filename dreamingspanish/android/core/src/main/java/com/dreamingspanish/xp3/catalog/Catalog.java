@@ -26,6 +26,9 @@ public interface Catalog {
     /** Starts at the first video with a displayed difficulty at or above the given score. */
     Page from(int difficulty) throws IOException;
 
+    /** The video before this one in the feed, or null before the first. */
+    Video previous(Video video) throws IOException;
+
     /** The video after this one in the feed, or null after the last. */
     Video next(Video video) throws IOException;
 

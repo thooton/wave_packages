@@ -41,6 +41,7 @@ public final class CatalogTest {
     public static void run() throws Exception {
         Check t = new Check();
         t.run("free catalog", () -> catalog(t));
+        t.run("fixture lesson neighbors", () -> fixtureNeighbors(t));
         t.run("private storage and refresh", () -> cache(t));
         t.run("account playback", () -> playback(t));
         t.run("sign-in", () -> signingIn(t));
@@ -61,6 +62,7 @@ public final class CatalogTest {
         rows.add(row(62, false, 200));
         rows.add(row(62, true, 200)); // ambiguous access
         rows.add(row(63, false, 199.5)); // fractional score, round after scaling
+        rows.add(row(65, false, 212)); // same score, higher id
         rows.add(row(64, false, 212));
         try (TestServer server = new TestServer(r -> Reply.json(feed(rows)))) {
             Catalog c = new DreamingCatalog(server.uri("/"), null);
@@ -84,13 +86,13 @@ public final class CatalogTest {
                 }
                 if (p.next == null) break;
             }
-            t.same("free, scored and unique only", 59, ids.size());
+            t.same("free, scored and unique only", 60, ids.size());
             t.same("upper clamp", 100, previous);
             t.same("one request across all pages", 1, server.seen.size());
             Page seek = c.from(10);
             t.same("seek lands on first matching score", id(8), seek.videos.get(0).id);
             Page before = c.page(seek.prev);
-            t.same("short page before jump", 11, before.videos.size());
+            t.same("short page before jump", 12, before.videos.size());
             t.same("short page preserves same jump page", seek.videos.get(0).id,
                 c.page(before.next).videos.get(0).id);
             t.same("same page after forward and backward", seek.videos.get(0).id,
@@ -98,16 +100,38 @@ public final class CatalogTest {
             Video last = seek.videos.get(0);
             t.same("next within a page", seek.videos.get(1).id, c.next(last).id);
             t.same("next across a page", c.page(first.next).videos.get(0).id, c.next(first.videos.get(first.videos.size() - 1)).id);
+            t.same("previous across a page", first.videos.get(first.videos.size() - 1),
+                c.previous(c.page(first.next).videos.get(0)));
+            t.same("previous breaks score ties by id", id(64), c.previous(first.videos.get(4)).id);
+            t.same("no wrap before the first lesson", null, c.previous(first.videos.get(0)));
             int walked = 1;
             last = first.videos.get(0);
-            for (Video v; (v = c.next(last)) != null; last = v) walked++;
-            t.same("next goes through the whole feed and stops", 59, walked);
+            for (Video v; (v = c.next(last)) != null; last = v) {
+                t.same("previous returns the same lesson object", last, c.previous(v));
+                walked++;
+            }
+            t.same("next goes through the whole feed and stops", 60, walked);
+            t.same("navigation uses the snapshot without more requests", 1, server.seen.size());
             t.fails("invalid score", () -> c.from(101));
             t.fails("invalid cursor", () -> c.page("0:-1:48"));
             Catalog invalid = new DreamingCatalog(server.uri("/"), null);
             t.same("foreign video object cannot nominate an ID", Playback.Status.UNAVAILABLE,
                 invalid.play(first.videos.get(0)).status);
         }
+    }
+
+    private static void fixtureNeighbors(Check t) throws Exception {
+        Fixture fixture = new Fixture(null, false);
+        fixture.delayMillis = 0;
+        Page first = fixture.page(null);
+        Video firstLesson = first.videos.get(0);
+        Video pageEnd = first.videos.get(first.videos.size() - 1);
+        Video pageStart = fixture.page(first.next).videos.get(0);
+        Page last = fixture.from(99);
+        t.same("fixture previous at the start", null, fixture.previous(firstLesson));
+        t.same("fixture previous across pages", pageEnd, fixture.previous(pageStart));
+        t.same("fixture next across pages", pageStart, fixture.next(pageEnd));
+        t.same("fixture next at the end", null, fixture.next(last.videos.get(last.videos.size() - 1)));
     }
 
     private static void cache(Check t) throws Exception {

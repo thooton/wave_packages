@@ -65,7 +65,6 @@ final class Lesson {
     private static final int REST_AFTER = 30 * 60 * 1000;
 
     private static final int STEP = 10000;
-    private static final int LONG_STEP = 30000;
 
     private static Lesson current;
 
@@ -192,9 +191,8 @@ final class Lesson {
             @Override public void onSeekTo(long ms) { seek((int) ms); }
             @Override public void onRewind() { step(-STEP); }
             @Override public void onFastForward() { step(STEP); }
-            // Cars and headsets often have only these two.
-            @Override public void onSkipToPrevious() { step(-LONG_STEP); }
-            @Override public void onSkipToNext() { step(LONG_STEP); }
+            @Override public void onSkipToPrevious() { skip(false); }
+            @Override public void onSkipToNext() { skip(true); }
         }, main);
         describe();
     }
@@ -315,6 +313,15 @@ final class Lesson {
         changed();
     }
 
+    /** Previous/next changes lessons, not the position. At either end, leave playback alone. */
+    void skip(boolean forward) {
+        if (canSkip()) move(forward, null);
+    }
+
+    private boolean canSkip() {
+        return !closed && (watcher != null || carrying) && stage != Stage.SIGN_IN;
+    }
+
     /** From the notification or a headset. The lesson stays where it was for when the app is opened again. */
     void stop() {
         pause();
@@ -397,36 +404,45 @@ final class Lesson {
             start();
         } else {
             Stage why = got.status == Playback.Status.SIGN_IN ? Stage.SIGN_IN : Stage.UNAVAILABLE;
-            if (why == Stage.UNAVAILABLE && followed && skipped++ < MOST_SKIPPED) next(() -> end(why));
+            if (why == Stage.UNAVAILABLE && followed && skipped++ < MOST_SKIPPED) move(true, () -> end(why));
             else end(why);
         }
     }
 
-    /** Goes on to the video after this one in the feed, unless there is none or it was paused meanwhile. */
-    private void next(Runnable otherwise) {
-        final int ask = ++asked;
-        final Video video = this.video;
+    /** Looks up a neighbor in the whole feed. Only autoplay has a fallback when it can't advance. */
+    private void move(boolean forward, Runnable otherwise) {
+        boolean automatic = otherwise != null;
+        final int ask = automatic ? ++asked : asked;
+        final Video from = video;
         worker.submit(() -> {
-            Video next = null;
+            Video neighbor = null;
             try {
-                next = catalog.next(video);
+                neighbor = forward ? catalog.next(from) : catalog.previous(from);
             } catch (IOException | RuntimeException ignored) { }
-            final Video got = next;
+            final Video got = neighbor;
             main.post(() -> {
-                if (closed || ask != asked) return;
-                if (got != null && wanted) follow(got);
-                else otherwise.run();
+                if (closed || video != from) return;
+                if (automatic) {
+                    if (ask != asked) return;
+                    if (got != null && wanted) follow(got, true);
+                    else otherwise.run();
+                } else if (got != null && canSkip()) {
+                    // Don't cancel a pending open or autoplay until we know we can switch.
+                    follow(got, false);
+                }
             });
         });
     }
 
-    private void follow(Video next) {
+    private void follow(Video next, boolean automatic) {
+        remember();
         release();
         drop(true);
         video = next;
         Source.open(next);
         history.feed(next.difficulty);
-        followed = true;
+        followed = automatic;
+        if (!automatic) skipped = 0;
         played = completed = false;
         attempts = 0;
         duration = -1;
@@ -520,7 +536,7 @@ final class Lesson {
     private void finished() {
         history.finished(video.id);
         completed = true;
-        next(() -> {
+        move(true, () -> {
             wanted = false;
             if (watcher == null) rest();
             else changed();

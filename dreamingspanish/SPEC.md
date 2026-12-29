@@ -89,13 +89,18 @@ resolves or buffers.
 - It carries on where the video was left (unless within 15 s of the end),
   and remembers the place on leaving and pausing, and every 30 seconds.
 - Left while playing in any way but Back (the flip, the screen going off, the
-  End key, another app), it carries on as audio, with a notification to pause
-  or stop it; OK on that, or opening the app, returns to it with the picture.
+  End key, another app), it carries on as audio, with a notification to
+  skip lessons, pause, or stop it (Stop is in the expanded notification);
+  OK on that, or opening the app, returns to it with the picture.
   Left while paused, it stays paused, keeps its place and shows no
   notification. Coming back never flashes 0:00.
-- Headset and car buttons play, pause, and go back or forward (30 seconds
-  for previous and next). Unplugging pauses. A call pauses it and gives it
-  back. Paused out of sight, it lets go of everything after 30 minutes.
+- Previous and Next on the headset, car, or notification select the adjacent
+  lesson in feed order, from its saved place if it has one. They keep the
+  player playing or paused as it was. Previous on the first lesson and Next
+  on the last do nothing. Dedicated seek controls, including the player's
+  Left and Right keys, still seek within the current lesson.
+- Unplugging pauses. A call pauses it and gives it back. Paused out of sight,
+  it lets go of everything after 30 minutes.
 - When a lesson ends, the next in the feed starts, on screen or as audio,
   from its saved place if it has one. After the last, it stops. One that
   Dreaming doesn't offer is passed over, five in a row at most; a needed
