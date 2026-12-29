@@ -12,9 +12,10 @@ option to jump to a chosen difficulty, and playback when a video is opened.
 - Premium (private) videos, anything behind a subscription, or a way
   around a sign-up gate. Only entries the official catalog marks
   `"private": false` (and Spanish) are listed, and playback is only what
-  the official guest flow allows.
-- An in-app login or any handling of the user's credentials: when the site
-  wants a sign-in, the official watch page is opened instead.
+  Dreaming's guest or verified account is explicitly allowed to play.
+- Passwords, stored email addresses or codes, or sharing sessions across
+  native and web playback. Native sign-in uses an existing account's email
+  and Dreaming's four-digit code.
 - Guessed scores: a video with no difficulty is left out, never shown as 0.
 - Several feeds, tabs, filters, search or recommendations. One feed.
 - Touch as the way to drive it.
@@ -82,9 +83,12 @@ buffers.
   system's bar; 1 to 9 go to that tenth, 0 to the start; Back leaves.
 - It carries on where the video was left (unless within 15 s of the end),
   and remembers the place on leaving, pausing or the flip closing.
-- If the guest session needs sign-in, show “Dreaming requires sign-in” and
-  “Continue on Dreaming”. If the lesson or its media is unavailable, say so
-  instead of implying that signing in will fix it.
+- If playback requires sign-in, show “Dreaming requires sign-in” with
+  “Sign in with email” and the optional official watch page. Request a code
+  only on user action, confirm it on Dreaming, and play natively only when
+  both the account and lesson are authorized. Dialogs block screen capture;
+  the verified session stays in app memory until the process stops. If the
+  lesson or media is unavailable, do not imply sign-in will fix it.
 - A failed stream or request: “Couldn't play it” / “Couldn't open it”,
   a Try again button and “Watch on Dreaming”.
 - The official watch page opens inside the app, on request, using a
@@ -99,5 +103,12 @@ buffers.
   WebView storage; app backup is disabled.
 - Playback is foreground-only. A stream or watch page ready in the
   background waits before playing or opening.
-- The stream is the lowest-bandwidth variant the server lists at 240 lines or
-  more, so the player never switches variants or decodes 1080p.
+- Prefer the lowest-bandwidth compatible variant at 240 lines or more, or
+  the lowest-bandwidth compatible one when none reach 240. Use AVC when a
+  master advertises codecs; skip variants whose audio would be lost by
+  pinning a single playlist. Follow at most three manifest redirects, only
+  to the established HTTPS media allowlist, without account credentials.
+- A private trial can check the selected playlist for fragmented MP4 and
+  show playback details on failure. Details include only HTTP statuses,
+  redirect flags, variant counts, known codec families, sizes and format
+  flags — never URLs, response bodies, or sign-in information.

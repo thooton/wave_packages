@@ -34,10 +34,14 @@ final class DreamingCatalog implements Catalog {
     }
 
     DreamingCatalog(URI origin, File privateDir, Hls.Reader playlists) {
+        this(origin, privateDir, playlists, false);
+    }
+
+    DreamingCatalog(URI origin, File privateDir, Hls.Reader playlists, boolean inspectRendition) {
         this.origin = origin;
         cache = privateDir == null ? null : new File(privateDir, "free-spanish-v1.json");
         player = new GuestPlayback(http, origin, privateDir,
-            playlists == null ? uri -> Hls.fetch(http, uri) : playlists);
+            playlists == null ? uri -> Hls.fetch(http, uri) : playlists, inspectRendition);
     }
 
     @Override public synchronized Page page(String cursor) throws IOException {
@@ -96,6 +100,14 @@ final class DreamingCatalog implements Catalog {
         // Do not request details/streams for arbitrary IDs. Only our free snapshot
         // can nominate a video, and its access is rechecked by the watch service.
         return listed(video) ? player.resolve(video.id) : Playback.UNAVAILABLE;
+    }
+
+    @Override public SignIn requestCode(String email) throws IOException {
+        return player.requestCode(email);
+    }
+
+    @Override public SignIn verifyCode(String code) throws IOException {
+        return player.verifyCode(code);
     }
 
     @Override public String watchGuest(Video video) throws IOException {

@@ -6,9 +6,9 @@ A dependency-free player for Dreaming Spanish's free videos on the Sonim
 XP3: one feed in difficulty order, a difficulty jump, full-screen playback.
 240x320 mdpi, d-pad driven, no AndroidX or third-party libraries, `:core`
 plain Java `--release 8` running on API 27. Read `SPEC.md` first. Free
-videos only; never list `private` entries, never work around the site's
-sign-up gate, and never handle account credentials in native code (the
-official watch page handles sign-in).
+videos only; never list `private` entries or work around Dreaming's verification.
+For native sign-in, accept only a Dreaming account email and its one-time
+code. Never ask for a password or store the email, code or verified session.
 
 ## How it reads the site
 
@@ -21,25 +21,28 @@ official watch page handles sign-in).
   entries is written to `noBackupFilesDir/free-spanish-v1.json` and used
   for a day, or longer when offline. Pages are 24 videos; cursors carry a
   snapshot generation and are refused after `refresh()`.
-- **Playback** (`GuestPlayback`): the official web client's guest flow. One
-  guest token from `/api/newEphemeralAccount`, kept in
-  `noBackupFilesDir/dreaming-guest-v1` and never replaced to change an
-  assignment. Playback is offered only when `/api/user` says the guest's
-  `abTests.conversionFlow` is `B` and `/api/video?id=` confirms the video is
-  free, Spanish and `hasAccess`; the signed first-party Bunny (or Cloudflare)
-  HLS base becomes the manifest. `Hls` then pins the server-emitted variant
-  with the lowest bandwidth at 240 lines or more (480x240 today), so
-  NuPlayer never switches variants or decodes 1080p for a 240-pixel screen;
-  the guest token is never sent to playlist or media hosts. Return explicit
-  sign-in or unavailable states instead of a browser handoff. `play` only
-  accepts the very `Video` objects the current snapshot listed, so the app
-  hands the player the object (`Source.open`) rather than a copy. Never log
-  or persist the HLS URL.
+- **Playback** (`GuestPlayback`): keep one pre-auth guest from
+  `/api/newEphemeralAccount` in `noBackupFilesDir/dreaming-guest-v1`; do not
+  replace it to change the guest assignment. Native sign-in for existing
+  accounts uses `POST /api/signIn` with the email and `POST /api/verify`
+  with the email and code on that same pre-auth guest. Require verification
+  and a subsequent authenticated `/api/user` response before use. Keep the
+  email only during the challenge; never persist the email, code or native
+  session. Guests additionally require `abTests.conversionFlow == B`.
+  `/api/video?id=` must confirm the lesson is free, Spanish and `hasAccess`.
+  Accept only issued Bunny or Cloudflare HLS sources. Never log/persist
+  signed URLs or send bearer headers to manifests/media. `play` accepts
+  only `Video` objects listed by the current snapshot (`Source.open`).
+  `Hls` applies the HTTPS allowlist to each manifest redirect and resolves
+  the selected (AVC, muxed audio when specified) variant against the final
+  manifest URI. Keep `PLAYBACK_TRIAL` off in builds for the catalog. Its
+  extra manifest probe and on-screen diagnostic are for private QA only;
+  never surface manifest/redirect URLs, unknown codec text or API bodies.
 - **Watch page** (`WatchPage`): offer the official HTTPS watch page in a
   compatible WebView on demand. Initialize only the official origin with
   the same existing guest, and never read or replace an existing web token.
-  Dreaming handles its own email sign-in and authorization. No native access
-  to the WebView's signed-in session. No credentials in URLs, Intent extras,
+  Dreaming handles its own web sign-in; do not pass it the native session
+  or read the WebView's signed-in session. No credentials in URLs, Intent extras,
   backups, or QA captures. Android 8.1 can have a WebView too old for the site;
   report that explicitly and offer an external browser only if one exists.
 - **Fixture** (`catalog/Fixture`): 300 made-up videos at every score, for

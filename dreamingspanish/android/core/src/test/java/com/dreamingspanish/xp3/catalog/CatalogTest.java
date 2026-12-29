@@ -1,7 +1,6 @@
 package com.dreamingspanish.xp3.catalog;
 
 import com.xp3.common.Check;
-import com.xp3.common.Http;
 import com.xp3.common.Json;
 import com.xp3.common.TestServer;
 import com.xp3.common.TestServer.Reply;
@@ -11,6 +10,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -42,6 +42,7 @@ public final class CatalogTest {
         t.run("free catalog", () -> catalog(t));
         t.run("private storage and refresh", () -> cache(t));
         t.run("official guest playback", () -> playback(t));
+        t.run("native email-code sign-in", () -> emailCode(t));
         t.run("pin HLS renditions", () -> hls(t));
         if (!t.report()) throw new AssertionError("Dreaming Spanish catalog tests failed");
     }
@@ -151,12 +152,12 @@ public final class CatalogTest {
         List<URI> playlists = new ArrayList<>();
         Hls.Reader reader = uri -> {
             playlists.add(uri);
-            if (invalidPlaylist.get()) return "not a playlist";
+            if (invalidPlaylist.get()) return manifest(uri, "not a playlist");
             if ("app.dreaming.com".equals(uri.getHost())) {
                 if (bunnyOffline.get()) throw new IOException("fixture network failure");
-                return MASTER;
+                return manifest(uri, MASTER);
             }
-            return MEDIA;
+            return manifest(uri, MEDIA);
         };
         try (TestServer server = new TestServer(r -> {
             if (r.path.equals("/videos/prod/es.json")) return Reply.json(feed(Json.list(row(0, false, 398))));
@@ -224,6 +225,18 @@ public final class CatalogTest {
             t.same("neither approved provider returned a usable playlist", Playback.Status.UNAVAILABLE,
                 restart.play(refreshed).status);
             invalidPlaylist.set(false);
+            Catalog trial = new DreamingCatalog(server.uri("/"), dir, uri -> {
+                if (uri.toString().endsWith("/240p.m3u8")) {
+                    return manifest(uri, MEDIA + "#EXT-X-MAP:URI=\"private-init-path.mp4\"\n");
+                }
+                return reader.read(uri);
+            }, true);
+            Playback inspected = trial.play(trial.page(null).videos.get(0));
+            t.same("trial rejects fMP4 in the selected rendition, tries an issued fallback", CF + "/manifest/video.m3u8",
+                inspected.url);
+            t.ok("trial reports selected media playlist format without its path",
+                inspected.diagnostic.contains("Selected playlist: HTTP 200") && inspected.diagnostic.contains("EXT-X-MAP: yes")
+                    && !inspected.diagnostic.contains("private-init-path") && !inspected.diagnostic.contains("test-url-token"));
             bunny.set("https://lookalike.example/api/bunny/test-token/" + ID);
             t.same("Cloudflare HLS from official source", CF + "/manifest/video.m3u8", restart.play(refreshed).url);
             cf.set("http://customer-l8n40akujbwklfhd.cloudflarestream.com/token");
@@ -237,6 +250,93 @@ public final class CatalogTest {
             Files.deleteIfExists(new File(dir, "dreaming-guest-v1").toPath());
             Files.delete(dir.toPath());
         }
+    }
+
+    private static void emailCode(Check t) throws Exception {
+        String email = "learner@example.invalid";
+        String real = "fixture-verified-session";
+        AtomicInteger sendStatus = new AtomicInteger(200);
+        AtomicBoolean codeEnabled = new AtomicBoolean(true);
+        AtomicBoolean verified = new AtomicBoolean(false);
+        AtomicBoolean allowLesson = new AtomicBoolean(false);
+        AtomicBoolean premium = new AtomicBoolean(false);
+        AtomicInteger guestRequests = new AtomicInteger();
+        AtomicInteger lessonRequests = new AtomicInteger();
+        AtomicInteger playlistReads = new AtomicInteger();
+        try (TestServer server = new TestServer(r -> {
+            String bearer = r.header("authorization");
+            boolean preAuth = ("Bearer " + GUEST).equals(bearer);
+            boolean authorized = ("Bearer " + real).equals(bearer);
+            if (r.path.equals("/videos/prod/es.json") && bearer.isEmpty()) {
+                return Reply.json(feed(Json.list(row(0, false, 398))));
+            }
+            if (r.path.equals("/api/newEphemeralAccount") && bearer.isEmpty()) {
+                guestRequests.incrementAndGet();
+                return Reply.json(Json.write(Json.map("token", GUEST)));
+            }
+            if (r.path.equals("/api/signIn") && preAuth && r.method.equals("POST")
+                    && r.header("content-type").equals("application/json")
+                    && r.body.equals(Json.write(Json.map("email", email)))) {
+                if (sendStatus.get() != 200) return Reply.of(sendStatus.get(), "text/plain", "");
+                return Reply.json(Json.write(Json.map("loginWithCodeEnabled", codeEnabled.get())));
+            }
+            if (r.path.equals("/api/verify") && preAuth && r.method.equals("POST")) {
+                return r.body.equals(Json.write(Json.map("email", email, "code", "0214")))
+                    ? Reply.json(Json.write(Json.map("token", real))) : Reply.of(403, "text/plain", "");
+            }
+            if ((r.path.equals("/api/user?timezone=0") && preAuth) || (r.path.equals("/api/user") && authorized)) {
+                return Reply.json(Json.write(Json.map("user", Json.map("verified", authorized && verified.get(),
+                    "abTests", Json.map("conversionFlow", "A")))));
+            }
+            if (r.path.equals("/api/video?id=" + ID) && authorized) {
+                lessonRequests.incrementAndGet();
+                return Reply.json(Json.write(Json.map("video", Json.map("_id", ID, "language", "es",
+                    "private", premium.get(), "hasAccess", allowLesson.get(), "sources", Json.map("bunny", BUNNY)))));
+            }
+            return Reply.of(401, "text/plain", "");
+        })) {
+            Catalog c = new DreamingCatalog(server.uri("/"), null, uri -> {
+                playlistReads.incrementAndGet();
+                return manifest(uri, MEDIA);
+            });
+            Video video = c.page(null).videos.get(0);
+            t.same("guest wall requests sign-in", Playback.Status.SIGN_IN, c.play(video).status);
+            t.same("verify requires a prior request", SignIn.REJECTED, c.verifyCode("0214"));
+            t.same("invalid email rejected locally", SignIn.REJECTED, c.requestCode("not-an-address"));
+            sendStatus.set(429);
+            t.same("rate limit is honored", SignIn.RATE_LIMITED, c.requestCode(email));
+            sendStatus.set(200);
+            codeEnabled.set(false);
+            t.same("server can disable email-code sign-in", SignIn.UNAVAILABLE, c.requestCode(email));
+            t.same("disabled sign-in cannot verify", SignIn.REJECTED, c.verifyCode("0214"));
+            codeEnabled.set(true);
+            t.same("email code requested with the original guest", SignIn.CODE_SENT, c.requestCode(email));
+            t.same("invalid format rejected", SignIn.REJECTED, c.verifyCode("12345"));
+            t.same("server's incorrect-code refusal", SignIn.REJECTED, c.verifyCode("1111"));
+            t.same("token alone without verified account is not enough", SignIn.REJECTED, c.verifyCode("0214"));
+            t.same("unverified account still blocked", Playback.Status.SIGN_IN, c.play(video).status);
+            t.same("no lesson lookup before sign-in", 0, lessonRequests.get());
+            t.same("same guest can request again", SignIn.CODE_SENT, c.requestCode(email));
+            verified.set(true);
+            t.same("code plus verified account signs in", SignIn.SIGNED_IN, c.verifyCode("0214"));
+            t.same("watch page never receives native account credential", GUEST, c.watchGuest(video));
+            t.same("verification doesn't override lesson refusal", Playback.Status.UNAVAILABLE, c.play(video).status);
+            allowLesson.set(true);
+            premium.set(true);
+            t.same("verified account still cannot watch premium", Playback.Status.UNAVAILABLE, c.play(video).status);
+            t.same("no calls to media yet", 0, playlistReads.get());
+            premium.set(false);
+            t.same("native free media granted by server", BUNNY + "/playlist.m3u8", c.play(video).url);
+            t.same("exactly one guest reused for the entire flow", 1, guestRequests.get());
+            t.same("one media request after permission", 1, playlistReads.get());
+            verified.set(false);
+            t.same("removed verification blocks future playback", Playback.Status.SIGN_IN, c.play(video).status);
+            t.same("no further media reads", 1, playlistReads.get());
+        }
+    }
+
+    private static Hls.Manifest manifest(URI uri, String body) {
+        return new Hls.Manifest(uri, 200, body, null, false);
     }
 
     private static void hls(Check t) throws Exception {
@@ -256,10 +356,66 @@ public final class CatalogTest {
         t.same("reject empty master", null, Hls.select(master, variants));
         t.same("ignore iframe-only rendition", null,
             Hls.select(master, "#EXTM3U\n#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=40,URI=\"iframe.m3u8\""));
-        try (TestServer server = new TestServer(r -> Reply.of(200, "application/vnd.apple.mpegurl", MEDIA))) {
-            t.same("manifest fetch", MEDIA, Hls.fetch(new Http(), server.uri("/signed/master.m3u8")));
-            t.same("manifest request does not carry guest token", "", server.seen.get(0).header("authorization"));
+        String header = "#EXTM3U\n";
+        String avc = "#EXT-X-STREAM-INF:BANDWIDTH=400,RESOLUTION=480x240,CODECS=\"avc1.42E01E,mp4a.40.2\"\nmain.m3u8\n";
+        String hevc = "#EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=480x240,CODECS=\"hvc1.1.6.L63.B0\"\nfaster.m3u8\n";
+        String separate = "#EXT-X-STREAM-INF:BANDWIDTH=50,RESOLUTION=480x240,CODECS=\"avc3.42E01E,mp4a.40.2\",AUDIO=\"g\"\nvideo-only.m3u8\n";
+        String group = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"g\",URI=\"audio.m3u8\"\n";
+        t.same("AVC preferred over unsupported video codec", BUNNY + "/main.m3u8", Hls.select(master, header + hevc + avc));
+        t.same("no supported video codec", null, Hls.select(master, header + hevc));
+        t.same("pinning preserves audio even for late audio declaration", BUNNY + "/main.m3u8",
+            Hls.select(master, header + separate + avc + group));
+        t.same("refuse to pin separate audio alone", null, Hls.select(master, header + group + separate));
+        t.same("known muxed audio with no URI is allowed", BUNNY + "/video-only.m3u8",
+            Hls.select(master, header + group.replace(",URI=\"audio.m3u8\"", "") + separate + avc));
+        String map = MEDIA + "#EXT-X-MAP:URI=\"secret-init.mp4\"\n";
+        t.same("reject direct fMP4", null, Hls.select(master, map));
+        String mediaDiag = Hls.inspect(manifest(master, map)).diagnostic;
+        t.ok("summary detects EXT-X-MAP", mediaDiag.contains("EXT-X-MAP: yes"));
+        t.ok("diagnostic does not quote the init URL", !mediaDiag.contains("secret-init"));
+        String masterDiag = Hls.inspect(manifest(master, header + group + avc + hevc.replace("hvc1", "token-in-codecs"))).diagnostic;
+        t.ok("master diagnostic includes approved codec name", masterDiag.contains("avc1"));
+        t.ok("master diagnostic includes bounded sizes and flags", masterDiag.contains("480x240")
+            && masterDiag.contains("Separate audio: yes") && masterDiag.contains("variants 2"));
+        t.ok("no raw values from unrecognized codec or audio URI", !masterDiag.contains("token-in-codecs")
+            && !masterDiag.contains("audio.m3u8") && !masterDiag.contains(".42E01E"));
+
+        List<URI> hops = new ArrayList<>();
+        URI finalMaster = URI.create("https://media.b-cdn.net/signed/playlist.m3u8?masked-token");
+        Hls.Manifest fetched = Hls.fetch(master, uri -> {
+            hops.add(uri);
+            if (uri.equals(master)) return new Hls.Manifest(uri, 302, null, finalMaster.toString(), false);
+            return manifest(uri, header + avc);
+        });
+        t.same("follow allowed redirect exactly once", Arrays.asList(master, finalMaster), hops);
+        t.same("relative variant uses final origin and path", URI.create("https://media.b-cdn.net/signed/main.m3u8"),
+            Hls.inspect(fetched).uri);
+        t.ok("status and redirect only, never location", Hls.inspect(fetched).diagnostic.contains("HTTP 200; redirect yes")
+            && !Hls.inspect(fetched).diagnostic.contains("masked-token"));
+        for (String loc : Arrays.asList("http://media.b-cdn.net/playlist.m3u8", "https://b-cdn.net.example/preflight",
+            "https://user@media.b-cdn.net/preflight", "https://media.b-cdn.net:8443/preflight")) {
+            hops.clear();
+            Hls.Manifest refused = Hls.fetch(master, uri -> {
+                hops.add(uri);
+                return new Hls.Manifest(uri, 302, null, loc, false);
+            });
+            t.same("refuse destination without requesting it", Arrays.asList(master), hops);
+            t.same("refused redirect not playable", null, Hls.inspect(refused).uri);
         }
+        hops.clear();
+        Hls.fetch(master, uri -> {
+            hops.add(uri);
+            if (uri.equals(master)) return new Hls.Manifest(uri, 302, null, "?new=1", false);
+            return manifest(uri, MEDIA);
+        });
+        t.same("query-only redirect retains full path", URI.create(master + "?new=1"), hops.get(1));
+        hops.clear();
+        Hls.Manifest loop = Hls.fetch(master, uri -> {
+            hops.add(uri);
+            return new Hls.Manifest(uri, 302, null, "./playlist.m3u8", false);
+        });
+        t.same("stops after three redirect hops", 4, hops.size());
+        t.same("redirect loop not playable", null, Hls.inspect(loop).uri);
     }
 
     private static String id(int index) {

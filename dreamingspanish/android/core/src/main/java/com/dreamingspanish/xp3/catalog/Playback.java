@@ -8,6 +8,7 @@ public final class Playback {
     static final Playback UNAVAILABLE = new Playback(Status.UNAVAILABLE, null);
 
     public final Status status;
+    public final String diagnostic;
     // The signed URL authorizes playback. Never send a guest credential to media hosts.
     public final String url;
 
@@ -16,7 +17,12 @@ public final class Playback {
     }
 
     private Playback(Status status, String url) {
+        this(status, url, null);
+    }
+
+    Playback(Status status, String url, String diagnostic) {
         this.status = status;
+        this.diagnostic = diagnostic;
         this.url = url;
     }
 }

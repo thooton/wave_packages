@@ -28,8 +28,8 @@ adb shell am start -S -n com.dreamingspanish.xp3/.MainActivity --es fixture stre
 | Player | 1 to 9, 0 | Go to that tenth of the video, or its start |
 | Player | Back | Back to the feed, remembering where it stopped |
 
-If Dreaming requires a free account, choose **Continue on Dreaming** and
-use the official watch page's email sign-in. This needs a compatible
-Android System WebView provider. An old or missing provider may prevent the
-site from opening on some Android 8.1 phones; streams Dreaming allows the
-app's guest session to play do not need a WebView.
+When Dreaming requires sign-in, choose **Sign in with email** and enter
+Dreaming's four-digit code for your existing account. Authorized free lessons
+play natively without a browser or WebView. The native session stays in memory
+while the app process runs. The optional official watch page has its own
+sign-in and requires a compatible Android WebView.

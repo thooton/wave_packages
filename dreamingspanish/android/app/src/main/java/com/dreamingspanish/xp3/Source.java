@@ -39,7 +39,7 @@ final class Source {
             return fixture;
         }
         if (fixtureMode != null) return fixture;
-        if (live == null) live = Catalog.live(context.getApplicationContext().getNoBackupFilesDir());
+        if (live == null) live = Catalog.live(context.getApplicationContext().getNoBackupFilesDir(), BuildConfig.PLAYBACK_TRIAL);
         return live;
     }
 
