@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Rows, states and the player's bars take their colour from the
-         difficulty (core look/Sky). These are for what lies over them: the
-         menu and the dialogs, night with an ember for the d-pad. Text is
-         18:1 on night, muted text 11:1, ember text 9:1, ink on ember 7.8:1. -->
-    <color name="night">#1B1030</color>
-    <color name="deep">#0D0818</color>
-    <color name="night_line">#4A3B6B</color>
-    <color name="ember">#FF8A5C</color>
-    <color name="ember_ink">#2B0A1E</color>
-    <color name="ember_text">#FFA37E</color>
-    <color name="text">#FFFFFF</color>
-    <color name="text_muted">#D6C9EA</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="text">#17191C</color>
+    <color name="text_muted">#525A65</color>
+    <color name="tile">#E9EDF1</color>
+    <color name="score_ink">#303740</color>
+    <color name="selected">#EEF5FF</color>
+    <color name="accent">#1760B9</color>
+    <color name="progress">#4A94EE</color>
     <color name="player_back">#000000</color>
+    <color name="player_panel">#181A1D</color>
+    <color name="field">#25282C</color>
+    <color name="field_line">#737B86</color>
+    <color name="on_dark">#FFFFFF</color>
+    <color name="on_dark_muted">#CED4DC</color>
+    <color name="link_dark">#99C6FF</color>
 </resources>

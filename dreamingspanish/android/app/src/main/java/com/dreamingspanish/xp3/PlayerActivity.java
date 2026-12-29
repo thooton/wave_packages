@@ -279,9 +279,8 @@ public final class PlayerActivity extends BaseActivity {
         signInDialog = dialog;
         dialog.show();
         TextView words = dialog.findViewById(android.R.id.message);
-        words.setTypeface(Type.regular(this));
         words.setTextSize(13);
-        words.setTextColor(color(R.color.text_muted));
+        words.setTextColor(color(R.color.on_dark_muted));
         Runnable submit = () -> {
             String value = input.getText().toString().trim();
             String called = name == null ? null : name.getText().toString().trim();
@@ -326,7 +325,7 @@ public final class PlayerActivity extends BaseActivity {
         input.setTextSize(14);
         input.setHint(hint);
         input.setInputType(type);
-        input.setTypeface(Type.regular(this));
+        input.setTypeface(android.graphics.Typeface.DEFAULT);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
         input.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         return input;
@@ -462,7 +461,7 @@ public final class PlayerActivity extends BaseActivity {
 
     private void showState(String title, String detail, String action, Runnable act, String other, Runnable otherAct) {
         clearState();
-        StateView box = new StateView(this, video.difficulty, title, detail);
+        StateView box = new StateView(this, title, detail, true);
         if (action != null) box.action(action, act);
         if (other != null) box.action(other, otherAct);
         state = box;

@@ -3,32 +3,21 @@ package com.dreamingspanish.xp3;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.RectF;
-import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
 
 import com.dreamingspanish.xp3.catalog.Video;
-import com.dreamingspanish.xp3.look.Sky;
 
-/**
- * Over and under a playing video, in its sky's colour: the number and the
- * title; how far in, and how long. They leave a 16:9 picture whole between
- * them.
- */
+/** Title, difficulty, progress and time on the player's neutral chrome. */
 final class PlayerBars extends View {
-
-    private static final int TOP = 78;
-    private static final int FOOT = 56;
-
     private final Video video;
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final TextPaint number = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final TextPaint title = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final TextPaint clock = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF box = new RectF();
+    private final TextPaint title = Look.text(this, 14, true);
+    private final TextPaint clock = Look.text(this, 12, false);
+    private final int panel;
+    private final int progress;
     private StaticLayout words;
     private int at;
     private int duration;
@@ -37,80 +26,55 @@ final class PlayerBars extends View {
     PlayerBars(Context context, Video video) {
         super(context);
         this.video = video;
-        int ink = Sky.ink(video.difficulty);
-        number.setTypeface(Type.extrabold(context));
-        number.setTextSize(dp(50));
-        number.setLetterSpacing(-.05f);
-        number.setColor(ink);
-        title.setTypeface(Type.semibold(context));
-        title.setTextSize(dp(14));
-        title.setColor(ink);
-        clock.setTypeface(Type.semibold(context));
-        clock.setTextSize(dp(13));
-        clock.setColor(ink);
+        panel = context.getColor(R.color.player_panel);
+        progress = context.getColor(R.color.progress);
+        title.setColor(context.getColor(R.color.on_dark));
+        clock.setColor(context.getColor(R.color.on_dark_muted));
     }
 
-    /** In milliseconds. Only a change the eye could see draws again. */
     void time(int at, int duration, boolean paused) {
         if (at / 500 == this.at / 500 && duration == this.duration && paused == this.paused) return;
         this.at = at;
         this.duration = duration;
         this.paused = paused;
-        setContentDescription(video.title + ". " + clock() + " of " + Look.time(duration / 1000));
+        setContentDescription(video.title + ". " + Look.score(video.difficulty) + ". " + clock() + " of " + Look.time(duration / 1000));
         invalidate();
     }
 
-    private String clock() {
-        return Look.time(at / 1000) + (paused ? " \u00b7 Paused" : "");
-    }
-
-    private float dp(float value) {
-        return value * getResources().getDisplayMetrics().density;
-    }
+    private String clock() { return Look.time(at / 1000) + (paused ? " · Paused" : ""); }
+    private float dp(float value) { return value * getResources().getDisplayMetrics().density; }
 
     @Override
     protected void onDraw(Canvas canvas) {
         float width = getWidth();
         float height = getHeight();
-        int back = Sky.color(video.difficulty);
-        int ink = Sky.ink(video.difficulty);
-
-        fill.setColor(back);
-        canvas.drawRect(0, 0, width, dp(TOP), fill);
-        String score = String.valueOf(video.difficulty);
-        float middle = dp(TOP) / 2;
-        canvas.drawText(score, dp(9), middle + number.getTextSize() * .35f, number);
-        float x = dp(9) + number.measureText(score) + dp(10);
-        int room = Math.max(1, Math.round(width - x - dp(10)));
+        float x = dp(10);
+        int room = Math.max(1, Math.round(width - 2 * x));
         if (words == null || words.getWidth() != room) {
-            Paint.FontMetricsInt metrics = title.getFontMetricsInt();
             words = StaticLayout.Builder.obtain(video.title, 0, video.title.length(), title, room)
-                .setIncludePad(false)
-                .setLineSpacing(dp(16) - (metrics.descent - metrics.ascent), 1)
-                .setMaxLines(3)
-                .setEllipsize(TextUtils.TruncateAt.END)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                .setIncludePad(false).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END)
                 .build();
         }
+        float scoreY = dp(10) + words.getHeight() + dp(10);
+        float top = scoreY + dp(16);
+        float foot = height - dp(44);
+        fill.setColor(panel);
+        canvas.drawRect(0, 0, width, top, fill);
+        canvas.drawRect(0, foot, width, height, fill);
         canvas.save();
-        canvas.translate(x, Math.round(middle - words.getHeight() / 2f));
+        canvas.translate(x, dp(10));
         words.draw(canvas);
         canvas.restore();
-
-        float foot = height - dp(FOOT);
-        fill.setColor(back);
-        canvas.drawRect(0, foot, width, height, fill);
-        box.set(dp(12), foot + dp(13), width - dp(12), foot + dp(21));
-        fill.setColor(ink & 0xFFFFFF | 0x40000000);
-        canvas.drawRoundRect(box, dp(4), dp(4), fill);
+        canvas.drawText(Look.score(video.difficulty), x, Look.baseline(clock, scoreY), clock);
+        fill.setColor(0xFF454A51);
+        canvas.drawRect(x, foot + dp(8), width - x, foot + dp(11), fill);
         if (duration > 0 && at > 0) {
-            box.right = box.left + Math.max(dp(8), box.width() * Math.min(1, at / (float) duration));
-            fill.setColor(ink);
-            canvas.drawRoundRect(box, dp(4), dp(4), fill);
+            fill.setColor(progress);
+            canvas.drawRect(x, foot + dp(8), x + room * Math.min(1, at / (float) duration), foot + dp(11), fill);
         }
-        float line = foot + dp(41);
-        canvas.drawText(clock(), dp(12), line, clock);
+        float line = Look.baseline(clock, foot + dp(26));
+        canvas.drawText(clock(), x, line, clock);
         String whole = Look.time(duration / 1000);
-        canvas.drawText(whole, width - dp(12) - clock.measureText(whole), line, clock);
+        canvas.drawText(whole, width - x - clock.measureText(whole), line, clock);
     }
 }

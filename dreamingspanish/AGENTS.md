@@ -57,19 +57,19 @@ CAPTCHA.
 ## Layout
 
 - `android/core`: `catalog/` (`Catalog`, `Video`, `Page`, `Playback`,
-  `DreamingCatalog`, `AccountPlayback`, `Hls`, `SignIn`, `Fixture`) and
-  `look/Sky` (difficulty to colour); tests in `src/test` (`CatalogTest`
-  against a loopback `TestServer`, `SkyTest` for contrast), run with
+  `DreamingCatalog`, `AccountPlayback`, `Hls`, `SignIn`, `Fixture`), with
+  `CatalogTest` against a loopback `TestServer`, run with
   `./gradlew :dreamingspanish:core:selfTest`.
-- `android/app`: `MainActivity` (paging both ways, the Menu), `FeedView` (the
-  feed, drawn on one canvas), `Pictures` (video pictures: one worker, a small
-  memory and disk cache), `Scene` (the sun, moon and hills), `JumpDialog`,
-  `MenuCard`, `StateView` (messages and waiting), `PlayerActivity` (keys,
-  sign-in dialogs and states), `PlayerBars`, `StreamView` (the video),
-  `History` (watched, positions, the last difficulty, in the `history`
-  preferences), `Source` (the shared catalog and fixture switch), `Look`,
-  `Type` (the fonts).
-- `mockups`: the designs drawn before the look was built; see its README.
+- `android/app`: `MainActivity` (paging both ways, the Menu), `FeedView`
+  (virtualized fixed video cards and keypad viewport), `Pictures` (bounded
+  prefetch queue and image caches, with synthetic thumbnails for fixtures),
+  `JumpDialog`, `MenuCard`, `StateView` (messages and waiting),
+  `PlayerActivity` (keys, sign-in dialogs and states), `PlayerBars`,
+  `StreamView` (the video), `History` (watched, positions, the last
+  difficulty, in the `history` preferences), `Source` (the shared catalog
+  and fixture switch), `Look` (system typography and labels).
+- `mockups`: render `feed.html` at 240x320 before changing the app's look;
+  see its README for the renderer and historical designs.
 
 `StreamView` replaces VideoView on purpose: VideoView writes the whole signed
 URL to the system log each time it opens a stream. Android's own media service
@@ -78,10 +78,9 @@ off. After changing playback, check `adb logcat` for the stream's host.
 
 ## Look
 
-Crepúsculo, its own look: see "Dreaming: Crepúsculo" in `../DESIGN.md`.
-Take colours for a difficulty from `Sky`, never by hand; `colors.xml` is only
-for the menu and dialogs over it. Bricolage Grotesque is bundled under the
-license in `OFL.txt`.
+One white vertical video stream with system typography and fixed
+thumbnails; see “Dreaming: vertical video feed” in `../DESIGN.md`.
+Difficulty is a number, not a color. Blue marks d-pad focus.
 
 The launcher icon is a white play triangle with a gold crescent moon on
 violet, drawn for this app (not the company's mark).

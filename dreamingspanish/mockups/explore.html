@@ -23,7 +23,7 @@
 /* 5 Dial */
 .dial,.dial .app{background:#e9e4d8;font-family:'Barlow Semi Condensed';color:#201d1a}
 /* 6 Crepúsculo */
-.cre{font-family:Bric}.cre .app{color:#fff}
+.cre{font-family:'Bricolage Grotesque'}.cre .app{color:#fff}
 .menu{position:absolute;z-index:5}
 </style>
 <h2>1 · Luna</h2><p class=note>The moon waxes with the difficulty: a sliver at 0, full at 100. A sky strip up top is the whole scale; the moon crosses it as you scroll.</p><div class=set id=luna></div>
@@ -60,6 +60,6 @@ function dial(list,s){const v=list[s];let t='';for(let d=0;d<=100;d++){const y=1
 phone('dial','dial',dial(LOW,3),'#201d1a');phone('dial','dial',dial(MID,4),'#201d1a');phone('dial','dial',dial(HIGH,1),'#201d1a');
 /* 6 */
 const SK=[[0,'#ffd27a'],[18,'#ffab5e'],[36,'#f4694f'],[52,'#b93a78'],[68,'#5a2f97'],[84,'#2a2470'],[100,'#0f1038']];
-function cre(list,s,f){let y=0;return list.slice(f,f+6).map((w,i)=>{const c=ramp(SK,w.d),n=i+f==s,ink=w.d<30?'#3a1408':'#fff',h=n?116:46;const o=`<div class=abs style="left:0;right:0;top:${y}px;height:${h}px;background:${n?c:mix(c,'#000000',.08+.05*Math.abs(i+f-s))};color:${ink};padding:0 10px;display:flex;gap:9px;align-items:center"><span style="font:800 ${n?64:24}px/1 Bric;letter-spacing:-.04em;width:${n?78:32}px;flex:none">${w.d}</span><div style="min-width:0;flex:1"><div class="${n?'c3':'c2'}" style="font:600 ${n?15:12.5}px/${n?17:14}px Bric">${w.t}</div>${n?`<div style="font:400 12px/14px Bric;margin-top:4px">${G(w)}<br>${T(w.s)}</div>`:''}</div></div>`;y+=h;return o}).join('')}
+function cre(list,s,f){let y=0;return list.slice(f,f+6).map((w,i)=>{const c=ramp(SK,w.d),n=i+f==s,ink=w.d<30?'#3a1408':'#fff',h=n?116:46;const o=`<div class=abs style="left:0;right:0;top:${y}px;height:${h}px;background:${n?c:mix(c,'#000000',.08+.05*Math.abs(i+f-s))};color:${ink};padding:0 10px;display:flex;gap:9px;align-items:center"><span style="font:800 ${n?64:24}px/1 'Bricolage Grotesque';letter-spacing:-.04em;width:${n?78:32}px;flex:none">${w.d}</span><div style="min-width:0;flex:1"><div class="${n?'c3':'c2'}" style="font:600 ${n?15:12.5}px/${n?17:14}px 'Bricolage Grotesque'">${w.t}</div>${n?`<div style="font:400 12px/14px 'Bricolage Grotesque';margin-top:4px">${G(w)}<br>${T(w.s)}</div>`:''}</div></div>`;y+=h;return o}).join('')}
 for(const[l,s,f]of[[LOW,3,2],[MID,4,3],[HIGH,1,0]]){const c=ramp(SK,l[s].d);phone('cre','cre',cre(l,s,f),l[s].d<30?'#3a1408':'#fff').style.background=mix(c,'#000000',.15)}
 </script>

@@ -1,10 +1,10 @@
 # Dreaming Spanish, for the Sonim XP3
 
 An endless feed of Dreaming Spanish's free videos for the XP3's 240x320
-screen, d-pad and keypad: easiest first, each video in the colour
-of its 0 to 100 difficulty, from morning gold to deep night, with a jump to
-any difficulty and full-screen playback. Only
-videos Dreaming Spanish marks free are listed; nothing premium.
+screen, d-pad and keypad: one vertical stream, easiest first, with a
+thumbnail, title and 0 to 100 difficulty on every video. Jump to any
+difficulty or open a video for full-screen playback. Only videos Dreaming
+Spanish marks free are listed; nothing premium.
 
 ## Build and test
 

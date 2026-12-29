@@ -34,35 +34,29 @@ kept for a day in the app's no-backup files; offline, an older copy is used.
 
 ### Feed
 
-Difficulty is the time of evening: 0 is morning gold, the forties are
-sunset, 100 is deep night. The colour of each video is its difficulty's, and
-the feed runs up under a clear status bar, with no header.
+There is no app header. All videos are stacked in one continuous feed with
+Android system type, a white surface, and a blue d-pad focus outline. The
+outline has no effect on a card's contents or size.
 
-- The selected video is open: its picture across the screen with the length
-  in its corner, then its difficulty in large figures, the title (two lines,
-  or three a size smaller before it is cut), the level (Superbeginner,
-  Beginner, Intermediate, Advanced) and the guides.
-- The one before it is a line above; the next ones are rows below, each with
-  its difficulty and title.
-- A video left part way shows "4:10 of 9:44" and a bar along the foot of its
-  picture, and a ring in its row; a watched one (90% or played to the end)
-  shows a tick.
-- Until a picture arrives, or when it can't be had, the sun or moon of that
-  difficulty over hills stands in its place. Pictures load only for the video
-  the selection rests on and its neighbours, and are kept in the cache.
-- While there is a page before or after what is loaded, that end shows it is
-  loading. A failed page turns into "Couldn't load more" / "Couldn't load
-  easier" with "Try again"; OK on it retries.
+- Each video has the same fixed 16:9 thumbnail area, duration in the corner,
+  up to two lines of title, and a visible “Difficulty N” label. Titles and
+  scores are visible without selecting the video; no color encodes difficulty.
+- A partially watched video shows its saved position and a bar below the
+  picture. Completed videos (90% or played to the end) show “Watched.”
+- Visible and nearby thumbnails are loaded and cached before focus reaches
+  them where possible. A missing or pending picture uses a neutral play
+  placeholder in the same space. Pictures do not expand or fade on focus.
+- A page that is loading has a small end row. On failure it offers
+  “Couldn't load more” / “Couldn't load easier” and “Try again”; OK retries.
 - Opening the app returns to the difficulty last selected.
-- First load: an arc around the sun or moon; failure: "Couldn't load the
-  videos", the reason, and a Try again button. No free videos at all: "No
-  free videos".
+- The first load shows a spinner. Failure shows “Couldn't load the videos”,
+  the reason, and Try again. An empty catalog shows “No free videos”.
 
 Keys:
 
 - Up / Down move one video at a time, quickly while held. Coming within four
-  videos of either end of what is loaded fetches the next page there, and the
-  selected video stays where it is on screen.
+  videos of either end of what is loaded fetches the next page there without
+  moving the selected video on screen. The viewport scrolls to keep focus in view.
 - OK on a video opens the player.
 - Menu or the left softkey (on release): Go to difficulty, Easiest first,
   Refresh (fetches a new snapshot and restarts at the selected difficulty),
@@ -71,17 +65,17 @@ Keys:
 
 ### Go to difficulty
 
-A card showing the number (0 to 100) in large figures on that difficulty's
-sky, over the whole scale and Go. It starts at the selected video's
-difficulty. Digits type a number (one past 100 starts again), Left / Right
-change it by one, Delete takes the last figure off, Back closes it. OK starts
-the feed at the first video at or above that score. Past the hardest free
-video, the feed shows the hardest ones with the last selected.
+A plain numeric dialog over the feed shows the current difficulty (0 to
+100) and Go. It starts at the selected video's difficulty. Digits type a
+number (one past 100 starts again), Left / Right change it by one, Delete
+takes the last digit off, and Back closes it. OK starts the feed at the
+first video at or above that score. Past the hardest free video, the feed
+shows the hardest ones with the last selected.
 
 ### Player
 
 Black, full screen, the screen kept on. The video fits the width. Over the
-top, in the difficulty's colour, the difficulty and the title; over the foot,
+top, on a neutral dark panel, the title and difficulty; over the foot,
 a progress bar, the time so far and the length, with "Paused" by the time
 while paused. They show on start, on any key, and while paused, and hide 3
 seconds after the last key while playing. A spinner shows while the stream

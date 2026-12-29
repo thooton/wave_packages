@@ -1,11 +1,32 @@
 package com.dreamingspanish.xp3;
 
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.text.TextPaint;
+import android.util.TypedValue;
+import android.view.View;
+
 import java.util.Locale;
 
-/** Words the feed and the player share. */
+/** System typography and labels shared by the feed and player. */
 final class Look {
+    static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     private Look() {}
+
+    static TextPaint text(View view, float sp, boolean medium) {
+        TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        paint.setTypeface(medium ? MEDIUM : Typeface.DEFAULT);
+        paint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp,
+            view.getResources().getDisplayMetrics()));
+        return paint;
+    }
+
+    static float baseline(Paint paint, float center) {
+        return Math.round(center - (paint.ascent() + paint.descent()) / 2);
+    }
+
+    static String score(int difficulty) { return "Difficulty " + difficulty; }
 
     /** "9:44", or "1:02:05" for an hour or more. */
     static String time(int seconds) {
@@ -15,11 +36,5 @@ final class Look {
         int s = seconds % 60;
         return h > 0 ? String.format(Locale.US, "%d:%02d:%02d", h, m, s)
             : String.format(Locale.US, "%d:%02d", m, s);
-    }
-
-    /** "Superbeginner" for "superbeginner"; null stays null. */
-    static String level(String level) {
-        if (level == null || level.isEmpty()) return null;
-        return Character.toUpperCase(level.charAt(0)) + level.substring(1).toLowerCase(Locale.US);
     }
 }

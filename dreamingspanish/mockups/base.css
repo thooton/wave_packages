@@ -1,7 +1,5 @@
 @import url("https://fonts.googleapis.com/css?family=Caprasimo|Figtree:500,700|Barlow+Condensed:600|Barlow+Semi+Condensed:500,600|Big+Shoulders+Display:800|Rozha+One|Zilla+Slab:500,600|Gloock|Alegreya+Sans:500,700|Chivo+Mono:500");
-@font-face{font-family:Bric;font-weight:400;src:url(../android/app/src/main/res/font/bricolage_regular.ttf)}
-@font-face{font-family:Bric;font-weight:600;src:url(../android/app/src/main/res/font/bricolage_semibold.ttf)}
-@font-face{font-family:Bric;font-weight:800;src:url(../android/app/src/main/res/font/bricolage_extrabold.ttf)}
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap");
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:#8b8894;padding:16px;font:14px Figtree;color:#17131f}
 h2{font:700 18px Figtree;margin:18px 0 2px} p.note{max-width:760px;margin:0 0 10px;line-height:1.4}

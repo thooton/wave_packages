@@ -13,7 +13,7 @@ import android.widget.TextView;
 
 import com.xp3.common.ui.Ui;
 
-/** The Menu key's options, by the key: a dark card in the lower left corner. Menu again closes it. */
+/** The Menu key's options, by the key: a compact card in the lower left corner. Menu again closes it. */
 final class MenuCard extends Dialog {
 
     private final LinearLayout items;
@@ -39,7 +39,7 @@ final class MenuCard extends Dialog {
     MenuCard add(String label, final Runnable act) {
         Context context = getContext();
         TextView item = new TextView(context);
-        item.setTypeface(Type.semibold(context));
+        item.setTypeface(Look.MEDIUM);
         item.setTextSize(14);
         item.setTextColor(context.getColorStateList(R.color.menu_text));
         item.setBackgroundResource(R.drawable.menu_item);

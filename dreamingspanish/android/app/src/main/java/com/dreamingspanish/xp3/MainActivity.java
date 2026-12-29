@@ -97,7 +97,6 @@ public final class MainActivity extends BaseActivity {
             public void settled(int position) {
                 Video video = feed.selectedVideo();
                 if (video != null) history.feed(video.difficulty);
-                feed.fetchPictures();
             }
 
             @Override
@@ -108,14 +107,8 @@ public final class MainActivity extends BaseActivity {
         setContentView(content);
     }
 
-    /** The difficulty whose sky the waits and states stand under. */
-    private float sky() {
-        Video video = feed.selectedVideo();
-        return video != null ? video.difficulty : asked >= 0 ? asked : 36;
-    }
-
     private void showWaiting() {
-        StateView wait = StateView.waiting(this, asked >= 0 ? asked : sky(), "Loading");
+        StateView wait = StateView.waiting(this);
         Ui.fill(content, wait);
         wait.focus();
     }
@@ -127,7 +120,7 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void showState(String title, String detail, String action, Runnable act) {
-        StateView state = new StateView(this, asked >= 0 ? asked : sky(), title, detail).action(action, act);
+        StateView state = new StateView(this, title, detail, false).action(action, act);
         Ui.fill(content, state);
         state.focus();
     }
@@ -219,10 +212,13 @@ public final class MainActivity extends BaseActivity {
                 boolean first = videos.isEmpty();
                 videos.addAll(0, page.videos);
                 prev = page.prev;
-                feed.ends(before(), after());
                 // Jumped past the hardest: land on the hardest.
-                if (first) feed.select(videos.size() - 1);
-                else feed.prepended(page.videos.size());
+                if (first) {
+                    feed.ends(before(), after());
+                    feed.select(videos.size() - 1);
+                } else {
+                    feed.prepended(page.videos.size(), before(), after());
+                }
             } else {
                 feed.ends(before(), after());
             }
@@ -325,7 +321,9 @@ public final class MainActivity extends BaseActivity {
     /** Asks for a difficulty from 0 to 100 and starts the feed there. `typed` is a digit already pressed, or -1. */
     private void askDifficulty(int typed) {
         if (jump != null && jump.isShowing()) return;
-        jump = new JumpDialog(this, Math.round(sky()), typed, difficulty -> start(difficulty, false));
+        Video video = selectedVideo();
+        int current = video != null ? video.difficulty : Math.max(0, asked);
+        jump = new JumpDialog(this, current, typed, difficulty -> start(difficulty, false));
         jump.show();
     }
 }

@@ -2,16 +2,16 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/deep" />
-            <stroke android:width="2dp" android:color="@color/ember" />
-            <corners android:radius="10dp" />
+            <solid android:color="@color/field" />
+            <stroke android:width="2dp" android:color="@color/link_dark" />
+            <corners android:radius="6dp" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="@color/deep" />
-            <stroke android:width="2dp" android:color="@color/night_line" />
-            <corners android:radius="10dp" />
+            <solid android:color="@color/field" />
+            <stroke android:width="2dp" android:color="@color/field_line" />
+            <corners android:radius="6dp" />
         </shape>
     </item>
 </selector>

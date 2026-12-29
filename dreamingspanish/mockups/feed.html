@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Dreaming · Vertical feed</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 24px; background: #e8ebef; color: #17191c; font: 14px Roboto, Arial, sans-serif; }
+  .set { display: flex; flex-wrap: wrap; gap: 22px; }
+  figure { margin: 0; }
+  figcaption { margin-bottom: 8px; }
+  .ph { position: relative; width: 240px; height: 320px; overflow: hidden; background: white; }
+  .status { position: relative; z-index: 1; height: 24px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px; background: white; font-size: 12px; }
+  .stream { position: absolute; top: 24px; width: 100%; height: 296px; overflow: hidden; }
+  .items { padding: 4px 8px; }
+  .video { position: relative; margin-bottom: 8px; border-radius: 6px; overflow: hidden; }
+  .video.focus { background: #eef5ff; }
+  .video.focus::after { content: ''; position: absolute; inset: 0; border: 2px solid #1760b9; border-radius: inherit; pointer-events: none; }
+  .thumb { position: relative; width: 224px; aspect-ratio: 16/9; background: #e9edf1; display: grid; place-items: center; color: #636b76; font-size: 22px; }
+  .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .duration { position: absolute; right: 6px; bottom: 6px; font-size: 11px; font-weight: 500; background: #181a1ddd; color: white; padding: 2px 4px; border-radius: 3px; }
+  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #181a1d99; }
+  .progress i { display: block; height: 100%; background: #4a94ee; }
+  .details { height: 62px; padding: 5px 8px; }
+  .title { font-weight: 500; line-height: 16px; min-height: 32px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .meta { display: flex; align-items: center; gap: 6px; color: #525a65; font-size: 11px; margin-top: 2px; }
+  .score { padding: 2px 5px; border-radius: 3px; background: #e9edf1; color: #303740; }
+  .menu, .jump { position: absolute; background: white; border-radius: 8px; box-shadow: 0 2px 12px #0004; }
+  .menu { bottom: 8px; left: 8px; width: 176px; padding: 6px; }
+  .menu div { height: 34px; padding: 8px 11px; }
+  .picked, .go { background: #1760b9; color: white; border-radius: 4px; }
+  .shade { position: absolute; inset: 0; background: #0006; }
+  .jump { left: 10px; top: 75px; width: 220px; text-align: center; padding: 14px; }
+  .heading { font-size: 16px; font-weight: 500; }
+  .range, .hint { font-size: 12px; color: #525a65; }
+  .step { display: flex; align-items: center; justify-content: center; gap: 17px; height: 50px; font-size: 18px; color: #525a65; }
+  .step b { font-size: 36px; color: #17191c; font-weight: 500; min-width: 64px; }
+  .go { padding: 7px; margin: 11px auto 0; width: 84px; font-weight: 500; }
+</style>
+<section class="set" id="vertical-feed"></section>
+<script src="data.js"></script>
+<script src="lib.js"></script>
+<script>
+function video(v, selected, noImage) {
+  return `<article class="video${selected ? ' focus' : ''}"><div class="thumb">▶${noImage ? '' : `<img src="${IMG(v)}" alt="" onerror="this.remove()">`}
+    <div class="duration">${T(v.s)}</div>${v.p ? `<div class="progress"><i style="width:${100*v.p/v.s}%"></i></div>` : ''}</div>
+    <div class="details"><div class="title"></div><div class="meta"><span class="score">Difficulty ${v.d}</span>
+    <span>${v.w ? '✓ Watched' : v.p ? `${T(v.p)} of ${T(v.s)}` : ''}</span></div></div></article>`;
+}
+function phoneView(caption, videos, selected, scroll = 0, overlay = '', noImage = false) {
+  const f = document.createElement('figure');
+  f.innerHTML = `<figcaption>${caption}</figcaption><div class="ph"><div class="status"><span>10:24</span><span>◢ ▰</span></div>
+    <div class="stream"><div class="items" style="transform:translateY(-${scroll}px)">${videos.map((v,i)=>video(v,i===selected,noImage)).join('')}</div></div>${overlay}</div>`;
+  f.querySelectorAll('.title').forEach((title,i)=>title.textContent=videos[i].t);
+  document.querySelector('.set').append(f);
+}
+phoneView('Feed · first video', LOW.slice(0,3), 0);
+phoneView('Feed · scrolled', LOW.slice(1,4), 1, 100);
+phoneView('Menu', LOW.slice(1,4), 1, 100, '<div class="menu"><div class="picked">Go to difficulty</div><div>Easiest first</div><div>Refresh</div></div>');
+phoneView('Go to difficulty', LOW.slice(1,4), 1, 100, '<div class="shade"></div><div class="jump"><div class="heading">Go to difficulty</div><div class="range">0 (easiest) to 100 (hardest)</div><div class="step">‹ <b>36</b> ›</div><div class="hint">Type a number or use ← / →</div><div class="go">Go</div></div>');
+phoneView('After jump · image pending', MID.slice(0,3), 0, 0, '', true);
+</script>
+</html>

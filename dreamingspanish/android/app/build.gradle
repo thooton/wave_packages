@@ -11,8 +11,8 @@ android {
 
     defaultConfig {
         applicationId "com.dreamingspanish.xp3"
-        versionCode 7
-        versionName "1.0.6"
+        versionCode 8
+        versionName "1.1.0"
         buildConfigField "boolean", "PLAYBACK_TRIAL", "false"
     }
 }

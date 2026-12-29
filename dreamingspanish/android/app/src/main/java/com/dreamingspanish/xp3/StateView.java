@@ -2,66 +2,47 @@ package com.dreamingspanish.xp3;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
-import android.graphics.Canvas;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
-import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import com.dreamingspanish.xp3.look.Sky;
 import com.xp3.common.ui.Ui;
 
-/**
- * A screen with something to say instead of videos: the sky at a
- * difficulty, a title, a detail, and at most two things to do. With nothing
- * to say it is the wait itself, an arc going round the sun or moon. It
- * reaches up behind the status bar where there is one.
- */
+/** Existing loading, error and sign-in states, with the same actions on plain surfaces. */
 final class StateView extends LinearLayout {
-
-    private static final int SCENE = 150;
-
-    private final Scene scene = new Scene();
-    private final float difficulty;
-    private final boolean waiting;
+    private final boolean dark;
     private View first;
-    /** The status bar over it. */
-    private int bar;
 
-    /** Waiting. */
-    static StateView waiting(Context context, float difficulty, String description) {
-        StateView view = new StateView(context, difficulty, true);
+    static StateView waiting(Context context) {
+        StateView view = new StateView(context, false);
+        ProgressBar spinner = new ProgressBar(context);
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(context.getColor(R.color.accent)));
+        view.addView(spinner, new LayoutParams(view.dp(24), view.dp(24)));
         view.setFocusable(true);
         view.setDefaultFocusHighlightEnabled(false);
-        view.setContentDescription(description);
+        view.setContentDescription("Loading videos");
         view.first = view;
         return view;
     }
 
-    StateView(Context context, float difficulty, String title, String detail) {
-        this(context, difficulty, false);
-        setPadding(dp(16), dp(SCENE + 8), dp(16), 0);
+    StateView(Context context, String title, String detail, boolean dark) {
+        this(context, dark);
         TextView heading = new TextView(context);
-        heading.setTypeface(Type.extrabold(context));
+        heading.setTypeface(Look.MEDIUM);
         heading.setTextSize(18);
-        heading.setTextColor(Sky.ink(difficulty));
-        heading.setGravity(Gravity.CENTER_HORIZONTAL);
-        heading.setIncludeFontPadding(false);
+        heading.setTextColor(context.getColor(dark ? R.color.on_dark : R.color.text));
+        heading.setGravity(Gravity.CENTER);
         heading.setText(title);
         addView(heading, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (detail != null && !detail.isEmpty()) {
             TextView words = new TextView(context);
-            words.setTypeface(Type.regular(context));
-            words.setTextSize(12.5f);
-            words.setTextColor(Sky.ink(difficulty));
-            words.setGravity(Gravity.CENTER_HORIZONTAL);
-            words.setIncludeFontPadding(false);
+            words.setTextSize(13);
+            words.setTextColor(context.getColor(dark ? R.color.on_dark_muted : R.color.text_muted));
+            words.setGravity(Gravity.CENTER);
             words.setText(detail);
             LayoutParams at = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             at.topMargin = dp(4);
@@ -72,83 +53,40 @@ final class StateView extends LinearLayout {
         heading.setDefaultFocusHighlightEnabled(false);
     }
 
-    private StateView(Context context, float difficulty, boolean waiting) {
+    private StateView(Context context, boolean dark) {
         super(context);
-        this.difficulty = difficulty;
-        this.waiting = waiting;
+        this.dark = dark;
         setOrientation(VERTICAL);
-        setWillNotDraw(false);
-        setBackgroundColor(Sky.color(difficulty));
-        int ui = SYSTEM_UI_FLAG_LAYOUT_STABLE | SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
-        setSystemUiVisibility(Sky.day(difficulty) ? ui | SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : ui);
+        setGravity(Gravity.CENTER);
+        setPadding(dp(16), dp(12), dp(16), dp(12));
+        setBackgroundColor(context.getColor(dark ? R.color.player_back : R.color.surface));
     }
 
-    /** Adds something to do: a pill, filled while the d-pad is on it. */
     StateView action(String label, Runnable act) {
         Button button = new Button(getContext(), null, 0, 0);
-        int ink = Sky.ink(difficulty);
-        int on = Sky.day(difficulty) ? 0xFFFFFFFF : Sky.color(difficulty);
-        int[][] states = {{android.R.attr.state_focused}, {}};
-        button.setTypeface(Type.semibold(getContext()));
+        int ink = getContext().getColor(dark ? R.color.on_dark : R.color.accent);
+        button.setTypeface(Look.MEDIUM);
         button.setTextSize(14);
-        button.setTextColor(new ColorStateList(states, new int[] {on, ink}));
-        StateListDrawable back = new StateListDrawable();
-        GradientDrawable filled = new GradientDrawable();
-        filled.setColor(ink);
-        filled.setCornerRadius(dp(18));
-        back.addState(states[0], filled);
-        back.addState(states[1], new GradientDrawable());
-        button.setBackground(back);
+        button.setTextColor(new ColorStateList(new int[][] {{android.R.attr.state_focused}, {}},
+            new int[] {0xFFFFFFFF, ink}));
+        button.setBackgroundResource(R.drawable.dialog_button);
         button.setDefaultFocusHighlightEnabled(false);
-        button.setFocusable(true);
         button.setGravity(Gravity.CENTER);
-        button.setSingleLine(true);
-        button.setPadding(dp(20), 0, dp(20), 0);
+        button.setPadding(dp(14), dp(6), dp(14), dp(6));
         button.setText(label);
         button.setOnClickListener(v -> act.run());
-        boolean only = first instanceof TextView && !(first instanceof Button);
-        LayoutParams at = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(only ? 36 : 30));
-        at.gravity = Gravity.CENTER_HORIZONTAL;
-        at.topMargin = dp(only ? 10 : 3);
+        boolean primary = !(first instanceof Button);
+        LayoutParams at = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        at.topMargin = dp(primary ? 12 : 3);
         addView(button, at);
-        if (only) {
+        if (primary) {
             first.setFocusable(false);
             first = button;
         }
         return this;
     }
 
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        requestApplyInsets();
-    }
+    void focus() { first.requestFocus(); }
 
-    @Override
-    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
-        bar = insets.getSystemWindowInsetTop();
-        setPadding(dp(16), bar + dp(SCENE + 8), dp(16), 0);
-        invalidate();
-        return insets;
-    }
-
-    void focus() {
-        first.requestFocus();
-    }
-
-    private int dp(float value) {
-        return Ui.dp(getContext(), value);
-    }
-
-    @Override
-    protected void onDraw(Canvas canvas) {
-        float height = waiting ? getHeight() - bar : dp(SCENE);
-        canvas.save();
-        canvas.translate(0, bar);
-        canvas.clipRect(0, 0, getWidth(), height);
-        scene.draw(canvas, difficulty, getWidth(), height, .5f,
-            waiting ? SystemClock.uptimeMillis() % 1000 / 1000f : -1);
-        canvas.restore();
-        if (waiting) postInvalidateOnAnimation();
-    }
+    private int dp(float size) { return Ui.dp(getContext(), size); }
 }
