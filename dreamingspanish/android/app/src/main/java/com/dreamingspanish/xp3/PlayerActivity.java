@@ -12,19 +12,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
-import android.widget.TextView;
 import android.widget.VideoView;
 
 import com.dreamingspanish.xp3.catalog.Catalog;
@@ -32,7 +29,6 @@ import com.dreamingspanish.xp3.catalog.Playback;
 import com.dreamingspanish.xp3.catalog.SignIn;
 import com.dreamingspanish.xp3.catalog.Video;
 import com.xp3.common.ui.BaseActivity;
-import com.xp3.common.ui.Family;
 import com.xp3.common.ui.Ui;
 
 import java.io.IOException;
@@ -71,11 +67,7 @@ public final class PlayerActivity extends BaseActivity {
 
     private FrameLayout root;
     private VideoView player;
-    private View top;
-    private View bottom;
-    private ProgressBar bar;
-    private TextView clock;
-    private TextView paused;
+    private PlayerBars bars;
     private ProgressBar spinner;
     private View state;
     private AlertDialog signInDialog;
@@ -176,62 +168,11 @@ public final class PlayerActivity extends BaseActivity {
         player.setFocusable(false);
         root.addView(player, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        // Over the top: the score and the title.
-        LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setBackgroundColor(color(R.color.player_shade));
-        head.setPadding(dp(10), dp(8), dp(10), dp(8));
-        TextView chip = Look.chip(this, color(R.color.focus_rule), color(R.color.player_text));
-        chip.setText(String.valueOf(video.difficulty));
-        head.addView(chip, new LinearLayout.LayoutParams(dp(34), dp(30)));
-        TextView title = new TextView(this);
-        title.setText(video.title);
-        title.setTextColor(color(R.color.player_text));
-        title.setTextSize(Look.LEAD);
-        title.setTypeface(Family.MEDIUM);
-        title.setMaxLines(3);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams titleAt = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        titleAt.leftMargin = dp(9);
-        head.addView(title, titleAt);
-        top = head;
-        root.addView(head, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
-
-        // Under it all: how far in, and how long.
-        LinearLayout foot = new LinearLayout(this);
-        foot.setOrientation(LinearLayout.VERTICAL);
-        foot.setBackgroundColor(color(R.color.player_shade));
-        foot.setPadding(dp(10), dp(6), dp(10), dp(8));
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        bar.setProgressTintList(ColorStateList.valueOf(color(R.color.on_primary_dim)));
-        bar.setProgressBackgroundTintList(ColorStateList.valueOf(color(R.color.player_dim)));
-        foot.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)));
-        LinearLayout line = new LinearLayout(this);
-        line.setOrientation(LinearLayout.HORIZONTAL);
-        clock = new TextView(this);
-        clock.setTextColor(color(R.color.player_dim));
-        clock.setTextSize(Look.META);
-        clock.setIncludeFontPadding(false);
-        line.addView(clock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        paused = new TextView(this);
-        paused.setText("Paused");
-        paused.setTextColor(color(R.color.player_text));
-        paused.setTextSize(Look.META);
-        paused.setTypeface(Family.MEDIUM);
-        paused.setIncludeFontPadding(false);
-        paused.setVisibility(View.GONE);
-        line.addView(paused);
-        LinearLayout.LayoutParams lineAt = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lineAt.topMargin = dp(5);
-        foot.addView(line, lineAt);
-        bottom = foot;
-        root.addView(foot, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        bars = new PlayerBars(this, video);
+        root.addView(bars, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         spinner = new ProgressBar(this);
-        spinner.setIndeterminateTintList(ColorStateList.valueOf(color(R.color.on_primary_dim)));
+        spinner.setIndeterminateTintList(ColorStateList.valueOf(0xFFFFFFFF));
         root.addView(spinner, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
 
         player.setOnPreparedListener(this::prepared);
@@ -315,12 +256,15 @@ public final class PlayerActivity extends BaseActivity {
             : field("Email address", 254, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         LinearLayout body = vertical();
-        body.setPadding(dp(16), 0, dp(16), 0);
+        body.setPadding(dp(16), dp(10), dp(16), 0);
         if (name != null) {
             name.setImeOptions(EditorInfo.IME_ACTION_NEXT | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-            body.addView(name);
+            body.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)));
         }
-        body.addView(input);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38));
+        if (name != null) at.topMargin = dp(6);
+        if (code) input.setTextSize(20);
+        body.addView(input, at);
         AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle(code ? "Enter the email code" : name != null ? "Create account" : "Sign in to Dreaming")
             .setMessage(code ? "Enter the code Dreaming sent to your email."
@@ -374,6 +318,9 @@ public final class PlayerActivity extends BaseActivity {
         input.setSingleLine(true);
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        input.setBackgroundResource(R.drawable.dialog_field);
+        input.setPadding(dp(12), 0, dp(12), 0);
+        input.setTextSize(14);
         input.setHint(hint);
         input.setInputType(type);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
@@ -511,46 +458,12 @@ public final class PlayerActivity extends BaseActivity {
 
     private void showState(String title, String detail, String action, Runnable act, String other, Runnable otherAct) {
         clearState();
-        LinearLayout box = vertical();
-        box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(color(R.color.row));
-        TextView words = Family.empty(this, title, detail);
-        box.addView(words, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        View focus = words;
-        words.setFocusable(true);
-        if (action != null) {
-            Button button = new Button(this);
-            button.setTextAppearance(com.xp3.common.ui.R.style.FamilyButton);
-            button.setBackgroundResource(com.xp3.common.ui.R.drawable.family_button);
-            button.setStateListAnimator(null);
-            button.setAllCaps(false);
-            button.setText(action);
-            button.setPadding(dp(20), 0, dp(20), 0);
-            button.setOnClickListener(v -> act.run());
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-            at.gravity = Gravity.CENTER_HORIZONTAL;
-            box.addView(button, at);
-            focus = button;
-        }
-        if (other != null) {
-            TextView link = new TextView(this);
-            link.setText(other);
-            link.setTextSize(Look.META);
-            link.setTypeface(Family.MEDIUM);
-            link.setTextColor(color(R.color.focus_rule));
-            link.setGravity(Gravity.CENTER);
-            link.setFocusable(true);
-            link.setBackgroundResource(com.xp3.common.ui.R.drawable.family_focus);
-            link.setPadding(dp(14), dp(10), dp(14), dp(10));
-            link.setOnClickListener(v -> otherAct.run());
-            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            at.gravity = Gravity.CENTER_HORIZONTAL;
-            at.topMargin = dp(6);
-            box.addView(link, at);
-        }
+        StateView box = new StateView(this, video.difficulty, title, detail);
+        if (action != null) box.action(action, act);
+        if (other != null) box.action(other, otherAct);
         state = box;
         root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        focus.requestFocus();
+        box.focus();
     }
 
     private void clearState() {
@@ -569,19 +482,14 @@ public final class PlayerActivity extends BaseActivity {
     }
 
     private void setChrome(boolean shown) {
-        int visibility = shown ? View.VISIBLE : View.GONE;
-        top.setVisibility(visibility);
-        bottom.setVisibility(visibility);
-        paused.setVisibility(prepared && !player.isPlaying() ? View.VISIBLE : View.GONE);
+        bars.setVisibility(shown ? View.VISIBLE : View.GONE);
     }
 
     private void showTime() {
         int duration = prepared ? player.getDuration() : video.durationSeconds * 1000;
         int at = prepared ? player.getCurrentPosition() : Math.max(0, resumeAt);
         if (duration <= 0) duration = video.durationSeconds * 1000;
-        clock.setText(Look.time(at / 1000) + " / " + Look.time(duration / 1000));
-        bar.setProgress(duration > 0 ? (int) (1000L * at / duration) : 0);
-        if (prepared) paused.setVisibility(!player.isPlaying() && top.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE);
+        bars.time(at, duration, prepared && !player.isPlaying());
     }
 
     private void remember(int ms) {

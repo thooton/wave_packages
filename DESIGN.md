@@ -408,3 +408,34 @@ family, as people know it from their iPhones. It was drawn first in
   `#FAFAFA` panel, 12dp corners, rows with their icons on the right,
   destructive ones red `#FF3B30`, groups split by a 6dp `#E5E5EA` band.
   Confirmations are iOS alerts with Cancel and a red action side by side.
+
+## Dreaming: Crepúsculo
+
+Dreaming has one question to answer on every row, how hard is it, so it
+leaves the family for a look where the answer is the colour of the screen.
+Difficulty is the time of evening: 0 is morning gold, the forties are
+sunset, 100 is deep night. It was drawn first in `dreamingspanish/mockups`
+(five other directions are there too); the app follows
+`crepusculo.html`.
+
+- **The sky is the scale.** `look/Sky` in the app's core turns 0 to 100
+  into a colour, and everything on a video's row, its player bars and its
+  messages stands on it. Rows further from the selected one are paler by
+  day and deeper by night. Ink is a dark plum `#2B0A1E` up to 41 and white
+  from 42 on; a test holds every pair to at least 4.5:1.
+- **The number leads.** 48sp Bricolage Grotesque Extra Bold on the selected
+  video, 20sp on the others, at the left edge. The level is also written
+  ("Beginner"), so colour is never the only sign.
+- **The selected row opens.** There is no focus card: the video under the
+  d-pad opens to its full-width 16:9 picture over its title, the one before
+  it stays as a line above and the next ones wait below. Until a picture
+  arrives, or without a connection, the sun or the moon of that difficulty
+  stands over the hills in its place.
+- **No header.** The feed runs up under a clear status bar.
+- **What lies over the sky is night.** The Menu card and the sign-in
+  dialogs are `#1B1030` with white text, and the item under the d-pad is
+  ember `#FF8A5C`. The difficulty card is the sky itself, changing with the
+  number.
+- **Motion follows the keys.** Rows ease to their place in a fraction of a
+  second and never hold a key back; pictures load only once the selection
+  rests.
