@@ -777,6 +777,8 @@ public final class MainActivity extends BaseActivity {
         screen = Screen.OVERVIEW;
         ReviewSession session = session(open);
         session.setAhead(false);
+        // New cards only lasts for one visit to the reviewer.
+        session.setNewOnly(false);
         long now = System.currentTimeMillis() / 1000L;
         int[] counts = session.counts(now);
         boolean any = counts[0] + counts[1] + counts[2] > 0;
@@ -809,6 +811,16 @@ public final class MainActivity extends BaseActivity {
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(120), dp(30));
             at.topMargin = dp(16);
             page.addView(study, at);
+            // With a backlog, a way to start new cards without it.
+            if (counts[1] + counts[2] > 0 && unseen(open)) {
+                TextView fresh = Anki.button(this, "New Cards Only");
+                fresh.setOnClickListener(v -> {
+                    if (startNewOnly()) startReview(false);
+                });
+                LinearLayout.LayoutParams freshAt = new LinearLayout.LayoutParams(dp(120), dp(30));
+                freshAt.topMargin = dp(8);
+                page.addView(fresh, freshAt);
+            }
         } else {
             TextView done = text("Congratulations! You have finished this deck for now.", 14, color(R.color.text));
             done.setGravity(Gravity.CENTER);
@@ -868,6 +880,23 @@ public final class MainActivity extends BaseActivity {
         return false;
     }
 
+    private static boolean unseen(Deck deck) {
+        for (DeckCard card : deck.cards()) {
+            if (card.isNew()) return true;
+        }
+        return false;
+    }
+
+    /** Hides the cards already studied, unless today's new cards are used up: then says so. */
+    private boolean startNewOnly() {
+        ReviewSession session = session(open);
+        session.setNewOnly(true);
+        if (session.wantsNew(System.currentTimeMillis() / 1000L)) return true;
+        session.setNewOnly(false);
+        toast("No new cards left today");
+        return false;
+    }
+
     private void startReview(boolean ahead) {
         screen = Screen.REVIEW;
         session(open).setAhead(ahead);
@@ -878,6 +907,7 @@ public final class MainActivity extends BaseActivity {
             }
 
             @Override public void onDone() {
+                if (session(open).newOnly()) toast("New cards done. Reviews are back.");
                 content.post(() -> {
                     if (screen == Screen.REVIEW) showOverview();
                 });
@@ -888,7 +918,11 @@ public final class MainActivity extends BaseActivity {
         review.requestFocus();
     }
 
-    /** Menu on a card: Remove from deck takes it out here, and the next sync everywhere. */
+    /**
+     * Menu on a card: Remove from deck takes it out here, and the next sync
+     * everywhere; New cards only hides the cards already studied, or brings
+     * them back.
+     */
     private void cardMenu() {
         final DeckCard card = session(open).current();
         if (card == null || review == null) return;
@@ -903,6 +937,15 @@ public final class MainActivity extends BaseActivity {
             later(saveSoon, SAVE_AFTER_MS);
             later(syncSoon, SYNC_AFTER_MS);
         }));
+        final ReviewSession session = session(open);
+        if (session.newOnly() || !session.ahead() && unseen(open)) {
+            items.add(new AnkiMenu.Item("New cards only", () -> {
+                if (screen != Screen.REVIEW || review != shown) return;
+                if (session.newOnly()) session.setNewOnly(false);
+                else if (!startNewOnly()) return;
+                review.showNext();
+            }).checked(session.newOnly()).group());
+        }
         items.addAll(lookItems());
         showMenu(items);
     }

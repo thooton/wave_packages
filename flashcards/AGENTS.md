@@ -35,6 +35,14 @@ from Anki: no review limit, reviews by due day then shuffled (as Anki), new card
 mixed in card by card, Review Ahead by lowest recall.
 The tablet's `session.earliest` is the same rule.
 
+**New Cards Only.** A session switch (`ReviewSession.setNewOnly`), on from
+the overview's button or the reviewer's Menu, that leaves every card studied
+before it out of the queue and the counts, so Auto lets new cards in despite
+a backlog. It only filters: it must never touch a hidden card, and it is not
+saved or synced. `MainActivity.showOverview` turns it off, so every way out of
+the reviewer restores the normal queue. The cards begun meanwhile are kept in
+by identity, for their learning steps.
+
 - `android/core` (plain Java, tested by `:flashcards:core:selfTest`):
   - `algo/Fsrs`: the scheduler, a line-for-line port of
     `fsrs4anki_scheduler.js` v6.1.1 (open-spaced-repetition/fsrs4anki) as

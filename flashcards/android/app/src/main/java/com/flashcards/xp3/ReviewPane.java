@@ -23,7 +23,8 @@ import io.github.openspacedrepetition.State;
  * over Show Answer, then the four answer buttons, each under the interval
  * it gives and labelled with its key. OK shows the answer; only 1 to 4
  * answer, Again, Hard, Good and Easy. Menu > Remove from deck (the
- * activity's) takes the card out and shows the next.
+ * activity's) takes the card out and shows the next. While only new cards
+ * are studied, the counts' line says so at its left.
  */
 final class ReviewPane extends LinearLayout {
 
@@ -46,6 +47,7 @@ final class ReviewPane extends LinearLayout {
     private final TextView aux;
     private final TextView counts;
     private final TextView progress;
+    private final TextView newOnly;
     private final boolean showProgress;
     private final LinearLayout answers;
 
@@ -117,6 +119,16 @@ final class ReviewPane extends LinearLayout {
             Gravity.END | Gravity.CENTER_VERTICAL);
         progressAt.rightMargin = dp(2);
         countsRow.addView(progress, progressAt);
+        newOnly = new TextView(context);
+        newOnly.setText("New only");
+        newOnly.setTextSize(10);
+        newOnly.setTextColor(color(R.color.text_subtle));
+        newOnly.setIncludeFontPadding(false);
+        FrameLayout.LayoutParams newOnlyAt = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.START | Gravity.CENTER_VERTICAL);
+        newOnlyAt.leftMargin = dp(2);
+        countsRow.addView(newOnly, newOnlyAt);
         bar.addView(countsRow, wide());
         answers = new LinearLayout(context);
         answers.setOrientation(HORIZONTAL);
@@ -164,6 +176,7 @@ final class ReviewPane extends LinearLayout {
         else if (state == State.LEARNING || state == State.RELEARNING) queue = 1;
         else queue = 2;
         counts.setText(Anki.counts(getContext(), session.counts(now()), queue));
+        newOnly.setVisibility(session.newOnly() ? VISIBLE : GONE);
         if (showProgress) {
             int p = session.progress();
             progress.setText(String.format(java.util.Locale.US, "%d.%02d%%", p / 100, p % 100));

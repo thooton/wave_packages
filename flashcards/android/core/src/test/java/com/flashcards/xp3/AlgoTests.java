@@ -45,6 +45,8 @@ public final class AlgoTests {
         dueReviewsOnly(c);
         learningComesBackWhenDue(c);
         previewMatchesRating(c);
+        newCardsOnly(c);
+        newCardsOnlyKeepsTheLimit(c);
         learnedProgress(c);
     }
 
@@ -518,6 +520,130 @@ public final class AlgoTests {
             s.rate(3, due);
             c.same("second good graduates", State.REVIEW, card.fsrs.getState());
         });
+    }
+
+    private static void newCardsOnly(Check c) {
+        c.run("new cards only: the backlog is hidden, untouched, and comes back", () -> {
+            // 25 due, one in learning and one relearning, both due now.
+            Deck deck = deckOf(60);
+            List<DeckCard> old = deck.cards().subList(0, 27);
+            for (int i = 0; i < 25; i++) old.get(i).fsrs = dueAt(NOON - 3600L);
+            old.get(25).fsrs = learningAt(State.LEARNING, NOON - 60);
+            old.get(26).fsrs = learningAt(State.RELEARNING, NOON - 60);
+            List<String> before = states(old);
+            ReviewSession s = session(deck);
+            c.ok("the backlog comes first", !s.next(NOON).isNew());
+            c.same("and leaves Auto no room", 0, s.counts(NOON)[0]);
+
+            s.setNewOnly(true);
+            c.ok("the card on show is dropped", s.current() == null);
+            c.same("new on offer", ReviewSession.AUTO_TARGET, s.counts(NOON)[0]);
+            c.same("no learning", 0, s.counts(NOON)[1]);
+            c.same("no reviews", 0, s.counts(NOON)[2]);
+            DeckCard first = s.next(NOON);
+            c.ok("the deck's first unseen card", first == deck.cards().get(27));
+            s.rate(3, NOON);
+            c.same("it is learning", State.LEARNING, first.fsrs.getState());
+            c.same("and counted", 1, s.counts(NOON)[1]);
+            c.ok("changed, for the next sync", first.dirty && first.intro == NOON);
+            long due = first.fsrs.getDue().getEpochSecond();
+            c.ok("another new card meanwhile", s.next(NOON + 10).isNew());
+            c.ok("back for its next step", s.next(due) == first);
+            s.rate(3, due);
+            c.same("it graduates", State.REVIEW, first.fsrs.getState());
+            // On to the end of the deck: never a hidden card.
+            long now = due;
+            int more = 0;
+            DeckCard card;
+            while ((card = s.next(now)) != null) {
+                c.ok("never a hidden card", !old.contains(card));
+                s.rate(4, now);
+                more++;
+                now += 10;
+            }
+            c.same("every new card came", 32, more);
+
+            s.setNewOnly(false);
+            c.same("the hidden cards are as they were", before, states(old));
+            int[] back = s.counts(NOON);
+            c.same("learning is back", 2, back[1]);
+            c.same("reviews are back", 25, back[2]);
+            c.ok("in learning first again", old.subList(25, 27).contains(s.next(now)));
+        });
+        c.run("new cards only: the normal queue goes on where it was", () -> {
+            Deck plain = deckOf(40);
+            Deck used = deckOf(40);
+            for (int i = 0; i < 12; i++) {
+                plain.cards().get(i).fsrs = dueAt(NOON - 3600L);
+                used.cards().get(i).fsrs = dueAt(NOON - 3600L);
+            }
+            ReviewSession a = session(plain);
+            ReviewSession b = session(used);
+            b.setNewOnly(true);
+            for (int i = 0; i < 5; i++) {
+                b.next(NOON);
+                b.rate(4, NOON);
+            }
+            b.setNewOnly(false);
+            for (int i = 0; i < 12; i++) {
+                DeckCard one = a.next(NOON);
+                DeckCard two = b.next(NOON);
+                c.same("the same mix, card " + i, one.isNew(), two.isNew());
+                if (!one.isNew()) c.same("the same review", one.def.identity, two.def.identity);
+                a.rate(4, NOON);
+                b.rate(4, NOON);
+            }
+            // Turned on again, what was begun the last time is backlog too.
+            Deck deck = deckOf(3);
+            ReviewSession s = session(deck);
+            s.setNewOnly(true);
+            DeckCard begun = s.next(NOON);
+            s.rate(1, NOON);
+            s.setNewOnly(false);
+            s.setNewOnly(true);
+            c.ok("hidden the next time", s.next(NOON + 120) != begun && s.counts(NOON + 120)[1] == 0);
+        });
+    }
+
+    private static void newCardsOnlyKeepsTheLimit(Check c) {
+        c.run("new cards only: a numbered deck keeps its number", () -> {
+            Deck deck = deckOf(20);
+            deck.newPerDay = 3;
+            for (int i = 0; i < 5; i++) deck.cards().get(i).fsrs = dueAt(NOON - 3600L);
+            ReviewSession s = session(deck);
+            s.setNewOnly(true);
+            int fresh = 0;
+            while (s.next(NOON) != null) {
+                fresh++;
+                s.rate(4, NOON);
+            }
+            c.same("three new", 3, fresh);
+            c.ok("no more today", !s.wantsNew(NOON));
+            c.ok("more tomorrow", s.wantsNew(NOON + DAY));
+        });
+    }
+
+    /** Everything kept about each card, to see that none of it changed. */
+    private static List<String> states(List<DeckCard> cards) {
+        List<String> all = new ArrayList<>();
+        for (DeckCard card : cards) {
+            Card f = card.fsrs;
+            all.add(f.getState() + " " + f.getStep() + " " + f.getStability() + " " + f.getDifficulty() + " "
+                + f.getDue() + " " + f.getLastReview() + " " + card.intro + " " + card.peak + " " + card.mod
+                + " " + card.dirty);
+        }
+        return all;
+    }
+
+    private static Card learningAt(State state, long due) {
+        return Card.builder()
+            .state(state)
+            .step(0)
+            .stability(2.0)
+            .difficulty(5.0)
+            .due(Instant.ofEpochSecond(due))
+            .lastReview(Instant.ofEpochSecond(due - 600))
+            .build();
     }
 
     private static void previewMatchesRating(Check c) {

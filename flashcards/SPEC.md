@@ -14,7 +14,7 @@ set up "On this phone only", they stay on the phone.
 
 It must stay quick (a key never waits on disk or network), usable offline,
 and faithful to Anki. Where it departs from Anki it does so only as written
-below (Auto new cards, Review Ahead's order). It must never become a deck
+below (Auto new cards, Review Ahead's order, New Cards Only). It must never become a deck
 editor, a card browser, a general Anki client, or anything that needs touch
 or typing to study.
 
@@ -89,6 +89,10 @@ list of `.fkv` files is the same menu, scrolling, under an `Import` heading.
   card comes within 20 minutes, showing it as Learning: 1 and Study Now.
   If any card in the deck has ever been answered, a `Review Ahead` button
   takes the focus; otherwise the focus is on Options.
+- With cards in Learning or To Review and unseen cards left in the deck, a
+  `New Cards Only` button sits under Study Now (see Behaviour, New cards
+  only). With today's new cards used up it toasts `No new cards left today`
+  and stays here.
 - At the bottom, under a hairline: `Options` and `Stats` buttons.
 - The focused button has Anki's blue ring. Down from Study Now / Review
   Ahead reaches Options; Left and Right move between Options and Stats.
@@ -114,11 +118,16 @@ list of `.fkv` files is the same menu, scrolling, under an `Import` heading.
 - The interval shown on a button is exactly what that key gives.
 - After an answer the next card shows at once. When nothing more is due
   (or, in Review Ahead, no other card), the overview returns.
-- Menu: the Anki-style menu with `Remove from deck`, Night Shift and Dark mode. Choosing it removes the
+- Menu: the Anki-style menu with `Remove from deck`, `New cards only`
+  (checked while on; left out in Review Ahead and once no card is unseen),
+  Night Shift and Dark mode. New cards only turns on or off at once and shows
+  the next card of the queue that leaves. Remove from deck removes the
   card at once without asking, shows the next card, and toasts `Removed
   from <deck>`. Cancel or Back closes the dialog and leaves the card.
 - Back: the overview, its counts updated. The answer is not lost: an
   answered card stays answered.
+- While only new cards are studied, `New only` in small grey sits at the left
+  of the counts line, and the counts leave the hidden cards out.
 - Review Ahead serves studied cards not yet due, lowest predicted recall
   first (then earliest due), never the same card twice running, and goes
   on until Back. A deck with one studied card ends Review Ahead after it.
@@ -191,6 +200,18 @@ day, counting cards first answered on either device since 4am. Auto lets in
 enough new cards to bring New + Learning + Due to 20 (none when Learning +
 Due is 20 or more). The bundled Spanish deck is on Auto; an imported deck
 starts at 20 a day.
+
+**New cards only.** Hides every card studied before it was turned on, those
+in learning and relearning too, so new material can be started without
+clearing the backlog. New cards come as the deck's option allows, counted as if
+the hidden cards weren't there: a number is still that many a day, and Auto
+keeps New + Learning at 20, so a backlog doesn't hold new cards back. A card
+begun meanwhile goes through its learning steps in the same session, and is
+scheduled, saved and synced as ever. The hidden cards are not changed in any
+way. It lasts until it is turned off in the reviewer's Menu, or the reviewer
+is left: with Back, or by running out of new cards (toast `New cards done.
+Reviews are back.`). It is never saved, so a restarted app is on the normal
+queue. The tablet doesn't have it.
 
 **Scheduling.** As fsrs4anki_scheduler.js v6.1.1 in Anki 26.09 (see
 AGENTS.md): Anki days from 4am, fuzz seeded by card and last review so phone,

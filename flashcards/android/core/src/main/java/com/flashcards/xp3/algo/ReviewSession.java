@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * One deck's study session, queued the way Anki's v3 scheduler does with FSRS
@@ -34,6 +36,11 @@ import java.time.ZonedDateTime;
  *   most likely forgotten first (lowest predicted recall, then earliest due,
  *   then deck order), never the card just answered twice running.
  *
+ * With new cards only ({@link #setNewOnly}) the queue is the same one drawn
+ * from fewer cards: every card studied before it was turned on is left out,
+ * and nothing about those cards is changed. A card first answered meanwhile
+ * stays in, so it goes through its learning steps as usual.
+ *
  * Every card, new or not, is shown front first and answered 1..4. {@link
  * Fsrs} (Anki with the FSRS4Anki scheduler) sets each next due date, counting
  * days as Anki does, from 4am to 4am; its fuzz is seeded by the card and its
@@ -52,6 +59,10 @@ public final class ReviewSession {
     private DeckCard current;
     private boolean ahead;
     private DeckCard last;
+    /** Only new cards, and those begun since this was turned on, are in the queue. */
+    private boolean newOnly;
+    /** The identities of the cards begun since then. */
+    private final Set<String> begun = new HashSet<>();
     /** New cards and reviews shown this session, to spread one among the other. */
     private int newShown;
     private int reviewsShown;
@@ -95,6 +106,7 @@ public final class ReviewSession {
                 if (fresh == null) fresh = card;
                 continue;
             }
+            if (hidden(card)) continue;
             long due = dueOf(card);
             if (isLearning(card)) {
                 if (due < dayEnd && (learning == null || due < dueOf(learning))) learning = card;
@@ -157,6 +169,26 @@ public final class ReviewSession {
         return ahead;
     }
 
+    /**
+     * Hides every card already studied, in learning and relearning too, until
+     * this is turned off again; the cards themselves are not touched.
+     */
+    public void setNewOnly(boolean newOnly) {
+        if (this.newOnly == newOnly) return;
+        this.newOnly = newOnly;
+        begun.clear();
+        current = null;
+    }
+
+    public boolean newOnly() {
+        return newOnly;
+    }
+
+    /** Whether the card is left out of the queue while only new cards are studied. */
+    private boolean hidden(DeckCard card) {
+        return newOnly && !card.isNew() && !begun.contains(card.def.identity);
+    }
+
     /** The studied card most likely forgotten, other than the one just answered. */
     private DeckCard earliest(long now) {
         DeckCard best = null;
@@ -179,8 +211,10 @@ public final class ReviewSession {
         if (card == null) return;
         if (card.isNew()) {
             card.intro = now;
-            newShown++;
-        } else if (!isLearning(card)) {
+            // The normal queue's mix doesn't count what was studied outside it.
+            if (newOnly) begun.add(card.def.identity);
+            else newShown++;
+        } else if (!isLearning(card) && !newOnly) {
             reviewsShown++;
         }
         card.fsrs = preview(card.fsrs, rating, now);
@@ -216,7 +250,8 @@ public final class ReviewSession {
 
     /**
      * How many more new cards may come in: today's limit, less those already
-     * introduced; on AUTO, what brings New + Learning + Due up to the target.
+     * introduced; on AUTO, what brings New + Learning + Due up to the target
+     * (hidden cards don't count, so a backlog doesn't hold new cards back).
      */
     public int newLeft(long now) {
         if (deck.isAuto()) {
@@ -265,7 +300,7 @@ public final class ReviewSession {
         int learning = 0;
         int reviews = 0;
         for (DeckCard card : deck.cards()) {
-            if (card.isNew()) continue;
+            if (card.isNew() || hidden(card)) continue;
             long due = dueOf(card);
             if (isLearning(card)) {
                 if (due <= now + LEARN_AHEAD) learning++;
