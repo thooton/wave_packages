@@ -92,9 +92,12 @@ A spinner only, until the book is in. Then:
   spinner until they arrive; the section is left out if there are none);
 - **Community reviews**: how the ratings fall, five stars to one, as orange
   bars with their shares; then reviews, most helpful first, five at a time:
-  the reader in bold, their stars and the date, the text in Merriweather
-  (cut at about 1100 characters with "…"), and the likes. More reviews at
-  the end fetches five more. "No reviews yet" when there are none.
+  the reader in bold, their stars and the date, a five-line preview in
+  Merriweather, and the likes. Select **Read review** with OK to open the
+  full text in a popup. Up and Down scroll the popup to the last line and
+  back to the beginning; Back or Close returns to the same review row.
+  Reviews with spoilers or no text do not open. More reviews at the end
+  fetches five more. "No reviews yet" when there are none.
 
 A failure shows "Couldn’t load this book", why in grey, and Try again.
 
@@ -102,9 +105,9 @@ A failure shows "Couldn’t load this book", why in grey, and Try again.
 
 | Key | |
 | --- | --- |
-| Up / Down | The next row that can be chosen, at once when it is wholly on screen; otherwise the list moves 36dp and the row is chosen once it is well onto the screen. Rows with nothing to do (a description, reviews) are read this way. |
+| Up / Down | In a review popup: scroll the review. Otherwise: the next row that can be chosen, at once when it is wholly on screen; otherwise the list moves 36dp and the row is chosen once it is well onto the screen. Rows with nothing to do (like the description) are read this way. |
 | Left / Right | On the tabs: the previous / next tab, wrapping. On a book: a screen back / on, keeping 36dp of the last. |
-| OK | Opens the chosen row (a book, See all, a genre, a month, More...), or presses Want to Read. Nothing when the chosen row has scrolled out of sight. |
+| OK | Opens the chosen row (a book, a review, See all, a genre, a month, More...), or presses Want to Read. Nothing when the chosen row has scrolled out of sight. |
 | Menu or left soft key (on release) | On a list: Open and Want to Read (or Remove from Want to Read) for the chosen book; Refresh on Home and Discover; Clear search on Search. On a book: Want to Read (or Remove), Open <the chosen similar book>, Back to top. |
 | Back | From a book or a list, back where it was opened. In Search's results, back to the box; from the box, leaves the app. |
 

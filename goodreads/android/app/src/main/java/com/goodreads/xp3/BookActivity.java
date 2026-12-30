@@ -1,10 +1,13 @@
 package com.goodreads.xp3;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.Menu;
+import android.widget.ScrollView;
+import android.widget.TextView;
 
 import com.goodreads.xp3.books.Api;
 import com.goodreads.xp3.books.Book;
@@ -174,13 +177,43 @@ public final class BookActivity extends Screen {
         long rated = 0;
         for (long count : detail.stars) rated += count;
         if (rated > 0) items.add(Rows.spread(detail));
-        for (Review review : reviews) items.add(Rows.review(review));
+        for (Review review : reviews) {
+            Runnable open = review.spoilers || review.text.isEmpty() ? null : () -> showReview(review);
+            items.add(Rows.review(review, open));
+        }
         if (reviewsLoading) items.add(Rows.spinner());
         else if (reviewsError != null) items.add(Rows.note("Couldn\u2019t load reviews: " + reviewsError));
         else if (reviews.isEmpty()) items.add(Rows.note("No reviews yet"));
         if (!reviewsLoading && reviewsNext != null) items.add(Rows.link("more-reviews", "More reviews", this::loadReviews));
         rows.set(items);
         ensureChosen();
+    }
+
+    private void showReview(Review review) {
+        TextView text = Look.text(this, Look.serif(this, Look.REGULAR), 11, R.color.ink);
+        text.setLineSpacing(0, 1.4f);
+        text.setPadding(dp(16), dp(8), dp(16), dp(8));
+        text.setText(review.text);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFocusable(false);
+        scroll.addView(text);
+        scroll.setScrollbarFadingEnabled(false);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(review.reader)
+            .setView(scroll)
+            .setPositiveButton("Close", null)
+            .create();
+        // The dialog owns the keys. Scroll even when its Close button has focus,
+        // and leave Back and the confirm key to the dialog as usual.
+        dialog.setOnKeyListener((ignored, keyCode, event) -> {
+            if (keyCode != KeyEvent.KEYCODE_DPAD_UP && keyCode != KeyEvent.KEYCODE_DPAD_DOWN) return false;
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                scroll.scrollBy(0, keyCode == KeyEvent.KEYCODE_DPAD_DOWN ? dp(36) : -dp(36));
+            }
+            return true;
+        });
+        dialog.show();
     }
 
     /** Right and Left turn a screen on and back, keeping a little of the last in view. */

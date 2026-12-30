@@ -114,8 +114,8 @@ final class Rows extends SelectableAdapter {
         return new Item(SPREAD, null, null, null, detail, null, null, false);
     }
 
-    static Item review(Review review) {
-        return new Item(REVIEW, null, null, null, null, review, null, false);
+    static Item review(Review review, Runnable open) {
+        return new Item(REVIEW, null, null, null, null, review, open, false);
     }
 
     private final Context context;
@@ -604,12 +604,10 @@ final class Rows extends SelectableAdapter {
         TextView date;
         TextView text;
         TextView likes;
+        TextView open;
     }
 
-    /** The longest stretch of a review shown; the site's own page folds them sooner. */
-    private static final int REVIEW_CHARS = 1100;
-
-    /** A reader's review: their name, their stars and the date, then what they wrote, in the serif. */
+    /** A reader's review preview: their name, stars, date, text and a link to open it. */
     private View review(Item item, View convert, Item above) {
         ReviewHolder holder;
         LinearLayout box;
@@ -639,8 +637,14 @@ final class Rows extends SelectableAdapter {
             holder.date.setPadding(dp(6), 0, 0, 0);
             line.addView(holder.date);
             inner.addView(line);
+            holder.open = text(Look.BOLD, false, 11, R.color.link);
+            holder.open.setPadding(0, 0, 0, dp(6));
+            holder.open.setText("Read review");
+            inner.addView(holder.open);
             holder.text = text(Look.REGULAR, true, 11, R.color.ink);
             holder.text.setLineSpacing(0, 1.4f);
+            holder.text.setMaxLines(5);
+            holder.text.setEllipsize(TextUtils.TruncateAt.END);
             inner.addView(holder.text);
             holder.likes = text(Look.REGULAR, false, 9.5f, R.color.muted);
             holder.likes.setPadding(0, dp(6), 0, 0);
@@ -662,9 +666,10 @@ final class Rows extends SelectableAdapter {
         } else {
             holder.text.setTypeface(Look.serif(context, Look.REGULAR));
             holder.text.setTextColor(context.getColor(R.color.ink));
-            holder.text.setText(Text.cut(review.text, REVIEW_CHARS));
+            holder.text.setText(review.text);
         }
         holder.text.setVisibility(review.text.isEmpty() && !review.spoilers ? View.GONE : View.VISIBLE);
+        holder.open.setVisibility(item.action != null ? View.VISIBLE : View.GONE);
         holder.likes.setText(review.likes > 0 ? Text.counted(review.likes, "like", "likes") : "");
         holder.likes.setVisibility(review.likes > 0 ? View.VISIBLE : View.GONE);
         return box;

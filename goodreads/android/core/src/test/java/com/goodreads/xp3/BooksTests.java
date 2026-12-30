@@ -29,6 +29,7 @@ final class BooksTests {
         check.run("pages", () -> pages(check));
         check.run("suggestions", () -> suggestions(check));
         check.run("api", () -> api(check));
+        check.run("long review", () -> longReview(check));
         check.run("shelf", () -> shelf(check));
         check.run("sections", () -> sections(check));
     }
@@ -232,6 +233,16 @@ final class BooksTests {
         check.same("search address", Api.SITE + "/book/auto_complete?format=json&q=dune+%26+co", search.asked.get(0));
         check.same("search result", "Dune", results.get(0).title);
         check.same("search needs no key", null, search.keys.get(0));
+    }
+
+    private static void longReview(Check check) throws Exception {
+        StringBuilder paragraphs = new StringBuilder();
+        for (int i = 0; i < 45; i++) paragraphs.append("This paragraph describes the book without giving away the ending. ");
+        String body = paragraphs.toString().trim();
+        Script script = new Script().then(200, "{\"data\":{\"getReviews\":{\"edges\":[{\"node\":{"
+            + "\"text\":\"<p>Opening &amp; context.</p><p>" + body + "</p><p>Final line of the review.</p>\"}}]}}}");
+        Review review = new Api(script, "da2-k", null).reviews("kca://work/w1", null, 5).items.get(0);
+        check.same("long review is kept to the end", "Opening & context.\n\n" + body + "\n\nFinal line of the review.", review.text);
     }
 
     private static void shelf(Check check) throws Exception {
