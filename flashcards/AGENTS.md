@@ -36,7 +36,7 @@ mixed in card by card, Review Ahead by lowest recall.
 The tablet's `session.earliest` is the same rule.
 
 **New Cards Only.** A session switch (`ReviewSession.setNewOnly`), on from
-the overview's button or the reviewer's Menu, that leaves every card studied
+the overview's Menu or the reviewer's Menu, that leaves every card studied
 before it out of the queue and the counts, so Auto lets new cards in despite
 a backlog. It only filters: it must never touch a hidden card, and it is not
 saved or synced. `MainActivity.showOverview` turns it off, so every way out of

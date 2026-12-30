@@ -584,6 +584,11 @@ public final class MainActivity extends BaseActivity {
         if (deck != null) {
             items.add(new AnkiMenu.Item("Options", () -> showOptions(deck)));
             items.add(new AnkiMenu.Item("Stats", () -> showStats(deck)));
+            if (screen == Screen.OVERVIEW && unseen(deck)) {
+                items.add(new AnkiMenu.Item("New cards only", () -> {
+                    if (screen == Screen.OVERVIEW && open == deck && startNewOnly()) startReview(false);
+                }).group());
+            }
         }
         if (!local()) items.add(new AnkiMenu.Item("Sync", this::syncNow).group());
         AnkiMenu.Item importing = new AnkiMenu.Item("Import", this::chooseImport);
@@ -811,16 +816,6 @@ public final class MainActivity extends BaseActivity {
             LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(dp(120), dp(30));
             at.topMargin = dp(16);
             page.addView(study, at);
-            // With a backlog, a way to start new cards without it.
-            if (counts[1] + counts[2] > 0 && unseen(open)) {
-                TextView fresh = Anki.button(this, "New Cards Only");
-                fresh.setOnClickListener(v -> {
-                    if (startNewOnly()) startReview(false);
-                });
-                LinearLayout.LayoutParams freshAt = new LinearLayout.LayoutParams(dp(120), dp(30));
-                freshAt.topMargin = dp(8);
-                page.addView(fresh, freshAt);
-            }
         } else {
             TextView done = text("Congratulations! You have finished this deck for now.", 14, color(R.color.text));
             done.setGravity(Gravity.CENTER);

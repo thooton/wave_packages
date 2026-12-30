@@ -89,10 +89,9 @@ list of `.fkv` files is the same menu, scrolling, under an `Import` heading.
   card comes within 20 minutes, showing it as Learning: 1 and Study Now.
   If any card in the deck has ever been answered, a `Review Ahead` button
   takes the focus; otherwise the focus is on Options.
-- With cards in Learning or To Review and unseen cards left in the deck, a
-  `New Cards Only` button sits under Study Now (see Behaviour, New cards
-  only). With today's new cards used up it toasts `No new cards left today`
-  and stays here.
+- With unseen cards left in the deck, Menu offers `New cards only` to start
+  that session (see Behaviour, New cards only). With today's new cards used
+  up it toasts `No new cards left today` and stays here.
 - At the bottom, under a hairline: `Options` and `Stats` buttons.
 - The focused button has Anki's blue ring. Down from Study Now / Review
   Ahead reaches Options; Left and Right move between Options and Stats.
