@@ -40,7 +40,7 @@ public final class StoriesTests {
             check.same("one story", 1, saved.size());
             check.same("named by id", "faro.story", saved.get(0).getName());
             check.same("title", "El faro", Stories.info(saved.get(0)).title);
-            check.same("author and level", "Nadie \u00B7 A2", Stories.info(saved.get(0)).author);
+            check.same("author and level", "A2 \u00B7 Nadie", Stories.info(saved.get(0)).author);
 
             Book book = Stories.read(saved.get(0));
             check.same("language", "es", book.language);
@@ -68,6 +68,17 @@ public final class StoriesTests {
             packed.close();
             check.same("zip", 3, Stories.importFile(zip, out).size());
             check.same("same id replaces, ids alike don't", 3, out.listFiles().length);
+
+            File tablet = new File(root, "tablet.json");
+            write(tablet, "{\"title\":\"El mar\",\"level\":\"A1\",\"content\":[[\"—¿\",\"\"],[\"Ha visto Vd\",\"Have you seen\"],"
+                + "[\".\",\"\"],[\"el mar\",\"the sea / the ocean\"],[\"?...\",\"\"],[\"—\",\"\"],[\"dijo\",\"said\"],[\"—.\",\"\"],"
+                + "[\"\\n\",\"\"],[\"*\",\"\"],[\"*\",\"\"],[\"*\",\"\"],[\"\\n\",\"\"],[\"«¡\",\"\"],[\"No\",\"No\"],[\"!».\",\"\"]]}");
+            File mar = Stories.importFile(tablet, out).get(0);
+            Section sea = Stories.read(mar).sections.get(0);
+            mar.delete();
+            check.same("marks run together", "El mar\n—¿Ha visto Vd. el mar?... —dijo—.\n* * *\n«¡No!».", sea.text);
+            check.same("scene break", Paragraph.BREAK, sea.paragraphs.get(2).kind);
+            check.same("meanings in one string", "the sea, the ocean", sea.words().get(3).gloss);
 
             File bad = new File(root, "bad.stories");
             write(bad, "[" + String.format(STORY, "new") + ",{\"title\":\"x\",\"content\":[[1]]}]");

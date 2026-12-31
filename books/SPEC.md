@@ -42,7 +42,8 @@ right, in small grey, "1 book" / "N books", replaced by an orange notice
 - the cover (or, without one, a muted cloth-coloured binding with the title's
   initial and a short rule);
 - title in bold, wrapped to at most two lines, the second ellipsized;
-- author in grey, ellipsized, if the book has one;
+- author in grey, ellipsized, if the book has one; for a story, its level
+  first ("A1 · Horacio Quiroga");
 - a status line: an orange **NEW** badge (never opened), **FINISHED** in dim
   grey, or a thin orange progress bar with "N%" beside it.
 
@@ -245,7 +246,9 @@ Back or Menu returns to the page where it was (not to the settings sheet).
   something wrong in it imports nothing. Delete Book erases an imported
   story. Words and glosses are kept exactly; the spaces between them, which
   the file doesn't give, follow Spanish typesetting, and hyphenation is
-  Spanish. Several meanings are parted by commas.
+  Spanish. Several meanings are parted by commas. A paragraph of
+  asterisks is a scene break. The JSON files of thooton/tablet's Biblioteca
+  import as they are.
 - **Converting**: through a hidden `.part` file renamed into place, so a
   failed conversion leaves no half-written MOBI. The MOBI keeps headings,
   italics, bold, lists, tables, links, the cover and pictures, and a contents

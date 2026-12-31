@@ -16,7 +16,7 @@ The library finds them the next time it opens, with their covers, the book you r
 
 Books also reads stories in which each word has its meaning. Put a `.stories` file (or one story as `.json`) in the SD card's `Download` folder, where Ripple saves files, or its `Books` folder. In the library press Menu, choose **Import Stories**, press OK, then OK on the file. The stories join the library; the file can be deleted afterwards.
 
-A story is `{"id", "title", "title_en", "level", "author", "content": [["El", ["the"]], ["niño", ["child", "boy"]], [".", []], ["\n", []]]}`, with `"\n"` ending a paragraph. A file is one of these, an array of them, `{"stories": [...]}`, or a zip of such `.json` files named `.stories`.
+A story is `{"id", "title", "title_en", "level", "author", "content": [["El", ["the"]], ["niño", ["child", "boy"]], [".", []], ["\n", []]]}`, with `"\n"` ending a paragraph. The meanings can also be one string, `"child / boy"`, as in the stories of [thooton/tablet](https://github.com/thooton/tablet/tree/master/spanish-stories/stories), whose files import as they are. A file is one of these, an array of them, `{"stories": [...]}`, or a zip of such `.json` files named `.stories`.
 
 To look words up, open a story, press Menu and turn on **Word Cursor**. The D-pad then moves an orange highlight from word to word, and OK shows or hides the word's gloss. Left from the first word of a line, or Right from its last, turns the page. Turn it off the same way.
 

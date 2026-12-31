@@ -30,8 +30,9 @@ import java.util.zip.ZipFile;
  *    "content": [["El", ["the"]], ["niño", ["child", "boy"]], [",", []],
  *                ["se dio cuenta", ["realized"]], ["\n", []], ...]}
  *
- * where a token is a word, a phrase glossed as one, a punctuation mark, or a
- * "\n" ending a paragraph. The spaces between tokens aren't given, so they
+ * where a token is a word, a phrase glossed as one, punctuation, or a "\n"
+ * ending a paragraph. The tablet's Biblioteca writes the meanings as one
+ * string instead ("child / boy"). The spaces between tokens aren't given, so they
  * are put back by Spanish typesetting's rules (Spacing). A file to import is
  * one such object, an array of them, {"stories": [...]}, or a zip of such
  * files named `.stories`.
@@ -193,21 +194,47 @@ public final class Stories {
                 if (word.indexOf('\n') >= 0) out.append('\n');
                 continue;
             }
-            out.append(line(word));
-            StringBuilder gloss = new StringBuilder();
-            Object meanings = token.size() > 1 ? token.get(1) : null;
-            if (meanings != null) {
-                for (Object meaning : Json.array(meanings)) {
-                    String text = meaning instanceof String ? line((String) meaning) : "";
-                    if (text.length() == 0) continue;
-                    if (gloss.length() > 0) gloss.append(", ");
-                    gloss.append(text);
-                }
+            String gloss = gloss(token.size() > 1 ? token.get(1) : null);
+            if (gloss.length() == 0 && isMarks(word)) {
+                marks(line(word), out);
+                continue;
             }
+            out.append(line(word));
             if (gloss.length() > 0) out.append('\t').append(gloss);
             out.append('\n');
         }
         return out.toString();
+    }
+
+    /** The meanings, a list or a string that parts them with " / ", as the card shows them. */
+    private static String gloss(Object meanings) {
+        if (meanings == null) return "";
+        StringBuilder out = new StringBuilder();
+        for (Object item : meanings instanceof String ? Json.list(meanings) : Json.array(meanings)) {
+            if (!(item instanceof String)) continue;
+            for (String meaning : ((String) item).split(" / ")) {
+                String text = line(meaning);
+                if (text.length() == 0) continue;
+                if (out.length() > 0) out.append(", ");
+                out.append(text);
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isMarks(String word) {
+        for (int i = 0; i < word.length(); i++) if (Character.isLetterOrDigit(word.charAt(i))) return false;
+        return true;
+    }
+
+    /** Punctuation run together ("\u2014\u00BF", "!...") a mark a line, which is how Spacing knows it; dots stay together. */
+    private static void marks(String run, StringBuilder out) {
+        for (int i = 0; i < run.length(); ) {
+            int end = i + Character.charCount(run.codePointAt(i));
+            if (run.charAt(i) == '.') while (end < run.length() && run.charAt(end) == '.') end++;
+            if (run.charAt(i) != ' ') out.append(run, i, end).append('\n');
+            i = end;
+        }
     }
 
     /** `value` on one line, its white space tidied; "" for null. */
@@ -279,7 +306,8 @@ public final class Stories {
 
     private static String byline(String author, String level) {
         if (author == null || author.length() == 0) return level == null || level.length() == 0 ? null : level;
-        return level == null || level.length() == 0 ? author : author + " \u00B7 " + level;
+        // The level first: the library cuts a long author short.
+        return level == null || level.length() == 0 ? author : level + " \u00B7 " + author;
     }
 
     private static void heading(Chapter chapter, int level, String text, String gloss) {
@@ -293,6 +321,11 @@ public final class Stories {
     /** Sets one paragraph's tokens; returns the chapter they went into, a new one if they head it. */
     private static Chapter add(List<String[]> tokens, Chapter chapter, List<Chapter> chapters) {
         if (tokens.isEmpty()) return chapter;
+        if (isBreak(tokens)) {
+            chapter.sceneBreak();
+            tokens.clear();
+            return chapter;
+        }
         boolean heads = tokens.size() <= 16 && CHAPTER.matcher(joined(tokens)).matches();
         if (heads && chapter.hasBody()) {
             chapters.add(chapter);
@@ -312,6 +345,12 @@ public final class Stories {
         chapter.end();
         tokens.clear();
         return chapter;
+    }
+
+    /** "* * *" */
+    private static boolean isBreak(List<String[]> tokens) {
+        for (String[] token : tokens) if (!token[0].equals("*")) return false;
+        return true;
     }
 
     private static String joined(List<String[]> tokens) {
