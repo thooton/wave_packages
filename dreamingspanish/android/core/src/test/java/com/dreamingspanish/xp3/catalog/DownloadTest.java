@@ -92,9 +92,13 @@ public final class DownloadTest {
     private static void seek(Check t) throws Exception {
         File root = Files.createTempDirectory("ds-lesson").toFile();
         CountDownLatch slow = new CountDownLatch(1);
+        CountDownLatch sought = new CountDownLatch(1);
         try (TestServer server = new TestServer(r -> {
             // The first two hold up both connections, until the seek has been made.
             if (r.path.matches("/l/video[01]\\.ts")) slow.await(10, TimeUnit.SECONDS);
+            // The rest wait for the seek's segment, or a quick connection could take several before it.
+            else if (r.path.equals("/l/video9.ts")) sought.countDown();
+            else if (r.path.endsWith(".ts")) sought.await(10, TimeUnit.SECONDS);
             return Reply.of(200, "x", r.path);
         })) {
             Download download = Download.start(manifest(server, playlist(SEGMENTS, "", "")), "id", root);
