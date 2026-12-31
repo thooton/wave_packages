@@ -3,6 +3,7 @@ package com.books.xp3;
 import android.content.res.AssetManager;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.text.Layout;
 import android.text.SpannableString;
@@ -20,9 +21,12 @@ import android.text.style.UpdateAppearance;
 import com.books.xp3.book.Paragraph;
 import com.books.xp3.book.Run;
 import com.books.xp3.book.Section;
+import com.books.xp3.book.Word;
+import com.books.xp3.book.WordGrid;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * One section of a book laid out for the screen and cut into pages.
@@ -49,15 +53,20 @@ final class Pages {
     private final StaticLayout layout;
     /** The first line of each page. */
     private final int[] starts;
+    private final boolean justify;
     /** The colour scene breaks are drawn in; set with the text colour. */
     int dimColor;
+    /** The section's words, found when the word cursor first asks. */
+    private List<Word> words;
 
-    private Pages(Section section, String key, TextPaint paint, StaticLayout layout, int[] starts, int left, int top) {
+    private Pages(Section section, String key, TextPaint paint, StaticLayout layout, int[] starts,
+                  boolean justify, int left, int top) {
         this.section = section;
         this.key = key;
         this.paint = paint;
         this.layout = layout;
         this.starts = starts;
+        this.justify = justify;
         this.left = left;
         this.top = top;
     }
@@ -101,15 +110,123 @@ final class Pages {
     }
 
     // ------------------------------------------------------------------
+    // Words, for the word cursor
+    // ------------------------------------------------------------------
+
+    /**
+     * The words of `page` in rows as they are on the screen. A word broken
+     * over two lines is in the row it starts in, or in the page's first row
+     * if it starts on the page before.
+     */
+    WordGrid grid(int page) {
+        if (words == null) words = section.words();
+        WordGrid grid = new WordGrid();
+        int first = starts[page];
+        int last = lastLine(page);
+        int from = layout.getLineStart(first);
+        int to = layout.getLineEnd(last);
+        int offset = layout.getLineTop(first) - top;
+        for (Word word : words) {
+            if (word.end <= from) continue;
+            if (word.start >= to) break;
+            int line = Math.max(first, layout.getLineForOffset(word.start));
+            grid.add(word, x(line, Math.max(word.start, from)), x(line, word.end), layout.getLineBaseline(line) - offset);
+        }
+        return grid;
+    }
+
+    /** Where `word` is on `page`: a box for each line it is on. */
+    List<RectF> boxes(int page, Word word) {
+        List<RectF> out = new ArrayList<RectF>();
+        int first = starts[page];
+        int offset = layout.getLineTop(first) - top;
+        int end = Math.min(lastLine(page), layout.getLineForOffset(word.end - 1));
+        for (int line = Math.max(first, layout.getLineForOffset(word.start)); line <= end; line++) {
+            // A heading's type is larger than the page's.
+            float size = paint.getTextSize();
+            Paragraph p = paragraphAt(section, layout.getLineStart(line));
+            if (p != null && p.kind == Paragraph.HEADING) size *= headingScale(p.level);
+            float from = x(line, word.start);
+            float to = x(line, word.end);
+            if (hyphenated(line) && word.end > layout.getLineEnd(line)) to += paint.measureText("-");
+            float baseline = layout.getLineBaseline(line) - offset;
+            out.add(new RectF(from - 2.5f, baseline - size * 0.86f, to + 2.5f, baseline + size * 0.3f));
+        }
+        return out;
+    }
+
+    private int lastLine(int page) {
+        return (page + 1 < starts.length ? starts[page + 1] : layout.getLineCount()) - 1;
+    }
+
+    /**
+     * Where `offset` is across the screen on `line`, held to the line's own
+     * text. Android 8.1 draws a justified line stretched, but measures it as
+     * if it weren't, so what is missing at the line's end (or too much, as
+     * tight lines are squeezed) is shared out over its spaces here as the
+     * drawing does: over the one the line is broken at too, which is why a
+     * loose line stops a little short of the margin.
+     * Where the platform measures the stretch too, nothing is missing.
+     */
+    private float x(int line, int offset) {
+        int start = layout.getLineStart(line);
+        int end = layout.getLineVisibleEnd(line);
+        offset = Math.max(start, Math.min(offset, end));
+        // Asked for at the line's very end, a position can be the next line's.
+        float at = offset < end ? layout.getPrimaryHorizontal(offset) : layout.getLineRight(line);
+        if (justify && line + 1 < layout.getLineCount() && section.text.charAt(layout.getLineEnd(line) - 1) != '\n'
+            && !brokenByHand(line)) {
+            int spaces = 0;
+            int before = 0;
+            for (int i = start; i < layout.getLineEnd(line); i++) {
+                if (section.text.charAt(i) != ' ') continue;
+                spaces++;
+                if (i < offset) before++;
+            }
+            float missing = layout.getWidth() - natural(line, end);
+            if (hyphenated(line)) missing -= paint.measureText("-");
+            if (offset == end) at = natural(line, end);
+            if (spaces > 0) at += missing * before / spaces;
+        }
+        return left + at;
+    }
+
+    /** Where the platform says the line's text ends. */
+    private float natural(int line, int end) {
+        int last = end - 1;
+        while (last > layout.getLineStart(line) && Character.isLowSurrogate(section.text.charAt(last))) last--;
+        float at = layout.getPrimaryHorizontal(last);
+        TextPaint own = new TextPaint(paint);
+        for (MetricAffectingSpan span : ((Spanned) layout.getText()).getSpans(last, end, MetricAffectingSpan.class)) {
+            span.updateMeasureState(own);
+        }
+        return at + own.measureText(section.text, last, end);
+    }
+
+    /** Whether the line ends in a newline put there by breakCentred. */
+    private boolean brokenByHand(int line) {
+        return layout.getText().charAt(layout.getLineEnd(line) - 1) == '\n';
+    }
+
+    /** Whether the line ends inside a word, and so is drawn with a hyphen that isn't in the text. */
+    private boolean hyphenated(int line) {
+        int end = layout.getLineEnd(line);
+        return end > 0 && end < section.length() && Character.isLetter(section.text.charAt(end - 1))
+            && Character.isLetter(section.text.charAt(end));
+    }
+
+    // ------------------------------------------------------------------
     // Building
     // ------------------------------------------------------------------
 
-    static Pages build(AssetManager assets, Section section, String key, int font, int size, boolean justify,
+    static Pages build(AssetManager assets, Section section, String language, String key, int font, int size, boolean justify,
                        float spacing, int margin, int width, int height) {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
         paint.setTypeface(Fonts.face(assets, font, 0));
         paint.setTextSize(size);
         paint.setHinting(Paint.HINTING_ON);
+        // The language whose rules words are hyphenated by.
+        if (language != null) paint.setTextLocale(new Locale(language));
 
         int textWidth = Math.max(40, width - 2 * margin);
         int textHeight = Math.max(40, height - TOP - BOTTOM);
@@ -138,7 +255,8 @@ final class Pages {
         if (justify) builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
         StaticLayout layout = builder.build();
 
-        Pages pages = new Pages(section, key, paint, layout, paginate(layout, section, textHeight), margin, TOP);
+        Pages pages = new Pages(section, key, paint, layout, paginate(layout, section, textHeight),
+            justify, margin, TOP);
         self[0] = pages;
         return pages;
     }
@@ -211,6 +329,10 @@ final class Pages {
         return chars == null ? null : new String(chars);
     }
 
+    private static float headingScale(int level) {
+        return level <= 1 ? 1.4f : level == 2 ? 1.28f : level == 3 ? 1.15f : 1.05f;
+    }
+
     private static SpannableString styled(AssetManager assets, Section section, String raw, int font, int size,
                                           float line, TextPaint paint, Pages[] owner) {
         SpannableString text = new SpannableString(raw);
@@ -228,7 +350,7 @@ final class Pages {
             float scale = 1f;
             switch (p.kind) {
                 case Paragraph.HEADING: {
-                    scale = p.level <= 1 ? 1.4f : p.level == 2 ? 1.28f : p.level == 3 ? 1.15f : 1.05f;
+                    scale = headingScale(p.level);
                     text.setSpan(new RelativeSizeSpan(scale), p.start, p.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     text.setSpan(new FaceSpan(Fonts.face(assets, font, Run.BOLD)), p.start, p.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     boolean follows = i > 0 && paragraphs.get(i - 1).kind == Paragraph.HEADING;

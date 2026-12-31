@@ -19,6 +19,8 @@ final class Chapter {
     final StringBuilder text = new StringBuilder();
     final List<Paragraph> paragraphs = new ArrayList<Paragraph>();
     final List<Run> runs = new ArrayList<Run>();
+    /** The words the book says the meaning of, in order. */
+    final List<Word> glosses = new ArrayList<Word>();
     /** Element ids and where in the text they were found. */
     final Map<String, Integer> anchors = new HashMap<String, Integer>();
     /** The title the table of contents gives it, if any. */

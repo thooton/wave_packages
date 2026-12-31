@@ -3,7 +3,7 @@
   "type": "apk",
   "name": "Books",
   "summary": "Read ebooks on your phone without a connection",
-  "description": "Browse your stored books and open them where you left off. Works offline with the keypad and supports books on the removable card.",
+  "description": "Browse your stored books and open them where you left off. Works offline with the keypad and supports books on the removable card. Import Spanish stories and look up each word with a cursor.",
   "author": "thooton",
   "homepage": "https://github.com/thooton/wave_packages/tree/master/books",
   "requires": {

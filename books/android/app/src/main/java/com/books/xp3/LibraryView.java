@@ -137,6 +137,18 @@ final class LibraryView extends View {
         return focus >= 0 && focus < books.size() ? books.get(focus) : null;
     }
 
+    /** Moves the highlight to the book at `path`; false if it isn't listed. */
+    boolean focus(String path) {
+        for (int i = 0; i < books.size(); i++) {
+            if (!books.get(i).path.equals(path)) continue;
+            focus = i;
+            reveal();
+            invalidate();
+            return true;
+        }
+        return false;
+    }
+
     void move(int delta) {
         if (books.isEmpty()) return;
         focus = Math.max(0, Math.min(books.size() - 1, focus + delta));

@@ -3,6 +3,7 @@ package com.books.xp3.shelf;
 import com.books.xp3.book.Book;
 import com.books.xp3.book.Epub;
 import com.books.xp3.book.PlainText;
+import com.books.xp3.book.Stories;
 import com.xp3.common.Disk;
 
 import java.io.File;
@@ -20,8 +21,8 @@ import java.util.Map;
  * into it the reader has got.
  *
  * Books are not copied anywhere; they are read where they lie, in the Books
- * folders the app is given (the phone's and the SD card's), subfolders
- * included, and nowhere else. What is kept
+ * folders the app is given (the phone's and the SD card's, and its own of
+ * imported stories), subfolders included, and nowhere else. What is kept
  * here, in the app's private directory, is a small index: each book's title
  * and author (so a scan only opens books it has not seen, or that changed)
  * and the place it was left at.
@@ -116,7 +117,7 @@ public final class Shelf {
     /** Whether `file` is something this app can open. */
     public static boolean isBook(File file) {
         String name = file.getName().toLowerCase(Locale.ROOT);
-        return (name.endsWith(".epub") || name.endsWith(".txt")) && !name.startsWith(".");
+        return (name.endsWith(".epub") || name.endsWith(".txt") || name.endsWith(Stories.EXTENSION)) && !name.startsWith(".");
     }
 
     /** Reads the whole book, choosing the reader by its file name. */
@@ -126,12 +127,14 @@ public final class Shelf {
             String title = file.getName();
             return PlainText.read(file, title.substring(0, title.length() - 4).replace('_', ' '));
         }
+        if (name.endsWith(Stories.EXTENSION)) return Stories.read(file);
         return Epub.read(file);
     }
 
-    /** The cover image's bytes, or null. Plain text has none. */
+    /** The cover image's bytes, or null. Plain text and stories have none. */
     public static byte[] cover(File file) throws IOException {
-        if (file.getName().toLowerCase(Locale.ROOT).endsWith(".txt")) return null;
+        String name = file.getName().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".txt") || name.endsWith(Stories.EXTENSION)) return null;
         return Epub.cover(file);
     }
 
@@ -218,6 +221,7 @@ public final class Shelf {
     private static Epub.Info describe(File file, String name) throws FileNotFoundException {
         try {
             if (name.toLowerCase(Locale.ROOT).endsWith(".txt")) return PlainText.info(file);
+            if (name.toLowerCase(Locale.ROOT).endsWith(Stories.EXTENSION)) return Stories.info(file);
             return Epub.info(file);
         } catch (FileNotFoundException e) {
             throw e;

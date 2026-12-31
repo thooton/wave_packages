@@ -86,6 +86,19 @@ Source's downloads), while still listing them. So:
   windows escape the filter, the app shows no toasts (`PageView.flash`) and
   no platform popups.
 
+## Stories and the word cursor
+
+- `book/Stories` turns a stories file into `files/stories/<id>.story`, one
+  token a line with its gloss after a tab: the JSON is far heavier to open.
+  It reads back into the same `Book` as the others, its glosses on the
+  sections (`Section.words()`), so nothing else knows about stories. Keep
+  test stories made up; the ones people import can be copyrighted.
+- `book/WordGrid` is the cursor's movement, free of Android and tested;
+  `Pages.grid` fills it from the layout and `ReaderActivity` turns the pages.
+- Android 8.1 stretches (or squeezes) a justified line's spaces when drawing but not in
+  `getPrimaryHorizontal`; `Pages.x` puts the stretch back. Later versions
+  measure it themselves, so check the highlight on API 27.
+
 ## UI rules
 
 - No view takes focus. Both activities route every key themselves, OK and

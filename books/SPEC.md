@@ -10,13 +10,14 @@ percentage through the book in the bottom corner.
 
 It reads EPUB (2 and 3) and plain text (.txt, Project Gutenberg's included)
 from the `Books` folder at the top of the phone's storage and of the SD card.
-It can also mark books read or unread, delete a book, and convert an EPUB to
+It also imports Spanish stories that carry a gloss for each word, from a file
+on the SD card, and a word cursor in the reader shows them. It can also mark books read or unread, delete a book, and convert an EPUB to
 MOBI for a Kindle.
 
 It must stay small, quick and offline: a page turn is instant, opening a book
 takes a moment, nothing waits on a network. It must never become a store, a
-sync service, a file manager, or a reader of other formats it can't show
-well. It has no INTERNET permission and must not gain one.
+sync service, a file manager, a dictionary, or a reader of other formats it
+can't show well. It has no INTERNET permission and must not gain one.
 
 ## Not wanted
 
@@ -81,7 +82,9 @@ Notices replace the count for 5 seconds: "Deleted", "Couldn't delete it",
 "Not allowed to change storage", "Not allowed to use the SD card",
 "Already converting a book", "Converting…" (stays until the conversion ends),
 "Saved as MOBI on SD card", "Couldn't convert it", "Couldn't save it to the
-SD card", "Insert an SD card to save a MOBI", or "Can't read it". Each is short enough to show whole.
+SD card", "Importing…" (stays until the import ends), "1 story imported",
+"No stories found", "Not a stories file", "Too large to import",
+"Couldn't import it", "Couldn't save them", "Insert an SD card to save a MOBI", or "Can't read it". Each is short enough to show whole.
 
 ### Library action sheet
 
@@ -95,6 +98,10 @@ in order, each only when it applies:
   FINISHED; it keeps its place in the order.
 - **Convert to MOBI**: EPUBs only.
 - **Look for New Books**: always. Rescans.
+- **Import Stories** (chevron): always. Opens a second sheet, titled "Import
+  Stories", with the name of each stories file found (see Behaviour). OK on
+  one imports it: "Importing…", then "12 stories imported", and the focus
+  goes to the first of them. With none found: "No stories found".
 - **Delete Book**: in red.
 
 Up / Down move (stopping at the ends), Left / Right do nothing, OK acts on the
@@ -141,12 +148,33 @@ A page turn hides the overlay. Holding a key repeats page turns; it does not
 repeat 1, 3, # or *. Keys pressed while the next section is still being laid
 out are ignored rather than queued.
 
+### Word cursor
+
+Off when a book opens, and never remembered; Menu > Word Cursor turns it on
+and off. While on, one word of the page is set in black on orange, warmed by
+Night Shift with the rest. A phrase the story glosses as one is one word. It
+starts on the page's first word, top left.
+
+| Key | |
+| --- | --- |
+| Up / Down (2 / 8) | The nearest word on the line above / below, keeping to the column. On the page's top / bottom line, nothing happens. |
+| Left / Right (4 / 6) | The word before / after on the line. From the line's first word, Left turns to the previous page, the cursor at the right end of the line at the same height; from its last, Right turns to the next page, the cursor at the left end. Held down, it stops at the line's end. Before the book's first page nothing happens; past the last is "End of book" as ever. |
+| OK (on release) | Show the word's gloss on a card at the foot of the page (its head, if the word is near the foot): the word in orange over its meanings, or "No gloss". |
+| OK or Back | Put the card away. Moving the cursor does too. |
+
+Every other key does as in plain reading. Turning the cursor off leaves the
+reader on the page it is on, with the plain reading keys. A new text size
+keeps the cursor on its word. Any book can have the cursor; only stories have
+glosses. A line's end turns the page, rather than going to the next line,
+because Up and Down are how lines are changed. Decided 1.2.0.
+
 ### Themes & Settings
 
 A sheet over the bottom two-thirds of the page, titled "Themes & Settings",
 focus on the first row. Rows:
 
 - **Contents** (chevron): OK opens Contents.
+- **Word Cursor** (switch, off for each book opened): Left, Right or OK flips it.
 - **Text Size** (stepper, 11 to 26, default 15): Left / Right, also 4 / 6.
 - **Night Shift** (switch, default off): Left, Right or OK flips it.
 - **Justify** (switch, default on): Left, Right or OK flips it.
@@ -209,6 +237,15 @@ Back or Menu returns to the page where it was (not to the settings sheet).
   per line; a short line such as "Chapter 7", "PART TWO" or "XIV." starts a
   chapter, which Contents lists. UTF-8, else Windows-1252. Files over 24 MB
   are refused ("This book can't be opened").
+- **Stories**: Import Stories lists `.stories` files, and `.json` files that
+  start like a story, in `Download` and `Books` (not their subfolders) on the
+  SD card, then on the phone. Importing copies the stories into the app's
+  private files, where the library lists them with the books; the file isn't
+  needed afterwards. A story of the same id is replaced; a file with
+  something wrong in it imports nothing. Delete Book erases an imported
+  story. Words and glosses are kept exactly; the spaces between them, which
+  the file doesn't give, follow Spanish typesetting, and hyphenation is
+  Spanish. Several meanings are parted by commas.
 - **Converting**: through a hidden `.part` file renamed into place, so a
   failed conversion leaves no half-written MOBI. The MOBI keeps headings,
   italics, bold, lists, tables, links, the cover and pictures, and a contents

@@ -23,13 +23,16 @@ public final class Book {
 
     public final String title;
     public final String author;
+    /** The language to hyphenate it in ("es"), or null for the phone's own. */
+    public final String language;
     public final List<Section> sections;
     public final List<TocEntry> contents;
     public final long length;
 
-    private Book(String title, String author, List<Section> sections, List<TocEntry> contents) {
+    private Book(String title, String author, String language, List<Section> sections, List<TocEntry> contents) {
         this.title = title;
         this.author = author;
+        this.language = language;
         this.sections = Collections.unmodifiableList(sections);
         this.contents = Collections.unmodifiableList(contents);
         long total = 0;
@@ -91,6 +94,11 @@ public final class Book {
      * usable contents, each chapter's first heading stands in for them.
      */
     static Book assemble(String title, String author, List<Chapter> chapters, List<Link> links) {
+        return assemble(title, author, null, chapters, links);
+    }
+
+    /** assemble(), for a book known to be in `language`. */
+    static Book assemble(String title, String author, String language, List<Chapter> chapters, List<Link> links) {
         List<Section> sections = new ArrayList<Section>();
         long at = 0;
         for (int c = 0; c < chapters.size(); c++) {
@@ -103,7 +111,7 @@ public final class Book {
             List<Paragraph> paragraphs = new ArrayList<Paragraph>();
             String empty = "This book has no text that can be shown.";
             paragraphs.add(new Paragraph(0, empty.length(), Paragraph.BODY, 0, true, true, false));
-            sections.add(new Section(empty, paragraphs, new ArrayList<Run>(), 0, 0, 0));
+            sections.add(new Section(empty, paragraphs, new ArrayList<Run>(), new ArrayList<Word>(), 0, 0, 0));
         }
 
         List<TocEntry> contents = new ArrayList<TocEntry>();
@@ -133,7 +141,7 @@ public final class Book {
         // Reading order: contents that point backwards (an EPUB's notes listed
         // before the text) are kept, but sorted so "where am I" is answerable.
         sortStable(contents);
-        return new Book(title, author, sections, contents);
+        return new Book(title, author, language, sections, contents);
     }
 
     /** Where `offset` in chapter `chapter` is in the book. */
@@ -191,7 +199,11 @@ public final class Book {
                 if (run.end <= from || run.start >= to) continue;
                 runs.add(new Run(Math.max(run.start, from) - from, Math.min(run.end, to) - from, run.style));
             }
-            Section section = new Section(text.substring(from, to), mine, runs, index, at, from);
+            List<Word> glosses = new ArrayList<Word>();
+            for (Word word : chapter.glosses) {
+                if (word.start >= from && word.end <= to) glosses.add(word.shift(from));
+            }
+            Section section = new Section(text.substring(from, to), mine, runs, glosses, index, at, from);
             out.add(section);
             at += section.length();
             first = cut;

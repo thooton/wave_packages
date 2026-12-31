@@ -12,6 +12,14 @@ adb push "Some Book.epub" /sdcard/Books/
 
 The library finds them the next time it opens, with their covers, the book you read last at the top.
 
+## Spanish stories with glosses
+
+Books also reads stories in which each word has its meaning. Put a `.stories` file (or one story as `.json`) in the SD card's `Download` folder, where Ripple saves files, or its `Books` folder. In the library press Menu, choose **Import Stories**, press OK, then OK on the file. The stories join the library; the file can be deleted afterwards.
+
+A story is `{"id", "title", "title_en", "level", "author", "content": [["El", ["the"]], ["niño", ["child", "boy"]], [".", []], ["\n", []]]}`, with `"\n"` ending a paragraph. A file is one of these, an array of them, `{"stories": [...]}`, or a zip of such `.json` files named `.stories`.
+
+To look words up, open a story, press Menu and turn on **Word Cursor**. The D-pad then moves an orange highlight from word to word, and OK shows or hides the word's gloss. Left from the first word of a line, or Right from its last, turns the page. Turn it off the same way.
+
 ## Deleting and converting
 
 On the SD card, Android sometimes won't let Books open a book another app put there (a file manager's move, Source's downloads), or write beside it. The first time that matters (opening such a book, deleting a book or converting one on the card), Books asks *Allow Books to access SD card?* once; after that it reads, deletes and saves there through that permission.
@@ -28,7 +36,7 @@ In the library:
 | --- | --- |
 | Up / Down | Choose a book (Left / Right jump five) |
 | OK | Open it |
-| Menu | Mark as unread or finished, convert to MOBI, delete the book, look for new books |
+| Menu | Mark as unread or finished, convert to MOBI, delete the book, look for new books, import stories |
 
 Reading:
 

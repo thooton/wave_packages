@@ -16,6 +16,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 
+import com.books.xp3.book.Stories;
 import com.books.xp3.shelf.Shelf;
 import com.xp3.common.ui.BaseActivity;
 import com.xp3.common.ui.Card;
@@ -26,16 +27,18 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 
 /**
  * The library: every .epub and .txt in the Books folder of the phone and of
- * its SD card, the book last read first.
+ * its SD card, and the stories imported, the book last read first.
  *
  * Keys: Up and Down choose, OK opens, Menu marks a book read or unread,
- * converts an EPUB to MOBI, deletes a book, or looks for new books.
+ * converts an EPUB to MOBI, deletes a book, looks for new books, or imports
+ * stories.
  */
 public final class LibraryActivity extends BaseActivity implements ListPanel.Listener {
 
@@ -50,6 +53,11 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
     private static final int MENU_DELETE = 5;
     private static final int MENU_DELETE_NOW = 6;
     private static final int MENU_KEEP = 7;
+    private static final int MENU_IMPORT = 8;
+    /** A file to import, counted on from here through `importable`. */
+    private static final int MENU_STORIES = 100;
+    /** Where stories to import are looked for, at the top of the SD card and the phone's storage. */
+    private static final String[] IMPORT_FROM = {"Download", BOOKS};
     /** How long a notice stays in the header. */
     private static final long NOTICE_MS = 5000;
 
@@ -71,6 +79,11 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
     private final Runnable clearNotice = () -> view.setNotice(converting ? "Converting\u2026" : null);
     private boolean scanning;
     private Shelf.Entry menuBook;
+    /** The stories files offered by the import sheet. */
+    private List<File> importable = new ArrayList<File>();
+    private boolean importing;
+    /** An imported story to put the focus on once it is listed. */
+    private String focusOn;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -182,16 +195,18 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
             return;
         }
         view.setBooks(books);
+        if (focusOn != null && view.focus(focusOn)) focusOn = null;
         loadCovers(books);
     }
 
     /**
      * The only places books are looked for: the Books folder at the top of
      * the phone's storage (beside Pictures and Music), and the one at the top
-     * of each SD card.
+     * of each SD card. Imported stories are in a folder of the app's own.
      */
     private List<File> roots() {
         List<File> roots = new ArrayList<File>();
+        roots.add(stories());
         File main = Environment.getExternalStorageDirectory();
         if (main != null) roots.add(new File(main, BOOKS));
         File[] volumes = getExternalFilesDirs(null);
@@ -207,6 +222,15 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
             }
         }
         return roots;
+    }
+
+    /** Where imported stories are kept, a file each. */
+    private File stories() {
+        return new File(getFilesDir(), "stories");
+    }
+
+    private boolean isImported(Shelf.Entry book) {
+        return stories().equals(book.file().getParentFile());
     }
 
     private void loadCovers(List<Shelf.Entry> books) {
@@ -334,6 +358,7 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
             if (isEpub(menuBook)) rows.add(new ListPanel.Row(MENU_CONVERT, ListPanel.PLAIN, "Convert to MOBI"));
         }
         rows.add(new ListPanel.Row(MENU_REFRESH, ListPanel.PLAIN, "Look for New Books"));
+        rows.add(new ListPanel.Row(MENU_IMPORT, ListPanel.LINK, "Import Stories"));
         if (menuBook != null) {
             ListPanel.Row delete = new ListPanel.Row(MENU_DELETE, ListPanel.PLAIN, "Delete Book");
             delete.destructive = true;
@@ -378,6 +403,10 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
     public void onActivate(ListPanel.Row row) {
         Shelf.Entry book = menuBook;
         closeMenu();
+        if (row.id >= MENU_STORIES) {
+            importStories(importable.get(row.id - MENU_STORIES));
+            return;
+        }
         switch (row.id) {
             case MENU_UNREAD:
                 if (book != null) shelf.forget(book.path);
@@ -387,6 +416,9 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
                 break;
             case MENU_REFRESH:
                 scan();
+                return;
+            case MENU_IMPORT:
+                findStories(true);
                 return;
             case MENU_CONVERT:
                 if (book != null) convert(book);
@@ -415,6 +447,10 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
      * once (CardFiles).
      */
     private void withWrite(Shelf.Entry book, Runnable action) {
+        if (isImported(book)) {
+            action.run();
+            return;
+        }
         if (cards.onCard(book.file())) {
             if (cards.granted()) action.run();
             else askCard(action);
@@ -513,6 +549,102 @@ public final class LibraryActivity extends BaseActivity implements ListPanel.Lis
             });
         });
     }
+
+    // ------------------------------------------------------------------
+    // Importing stories
+    // ------------------------------------------------------------------
+
+    /**
+     * Lists the stories files in Download and Books on the SD card and the
+     * phone. A card file that can't be read (Ripple's downloads can be so)
+     * needs the card's grant first, asked for if `ask`.
+     */
+    private void findStories(boolean ask) {
+        final File card = Card.root(this);
+        final File main = Environment.getExternalStorageDirectory();
+        scans.execute(() -> {
+            final List<File> found = new ArrayList<File>();
+            boolean refused = false;
+            for (File top : new File[] {card, main}) {
+                if (top == null) continue;
+                for (String folder : IMPORT_FROM) {
+                    File[] files = new File(top, folder).listFiles();
+                    if (files == null) continue;
+                    Arrays.sort(files);
+                    for (File file : files) {
+                        String name = file.getName().toLowerCase(Locale.ROOT);
+                        if (!file.isFile() || !name.endsWith(".stories") && !name.endsWith(".json")) continue;
+                        if (cards.needsGrant(file)) {
+                            refused = true;
+                            continue;
+                        }
+                        try {
+                            if (name.endsWith(".stories") || Stories.isImport(cards.readable(file))) found.add(file);
+                        } catch (IOException e) {
+                            // Not one to offer.
+                        }
+                    }
+                }
+            }
+            final boolean askFirst = refused && ask;
+            runOnUiThread(() -> {
+                if (isFinishing() || menuOpen) return;
+                if (askFirst) askCard(() -> findStories(false));
+                else offerStories(found);
+            });
+        });
+    }
+
+    private void offerStories(List<File> found) {
+        if (found.isEmpty()) {
+            notice("No stories found");
+            return;
+        }
+        importable = found;
+        List<ListPanel.Row> rows = new ArrayList<ListPanel.Row>();
+        for (int i = 0; i < found.size(); i++) {
+            rows.add(new ListPanel.Row(MENU_STORIES + i, ListPanel.PLAIN, found.get(i).getName()));
+        }
+        menuBook = null;
+        openSheet("Import Stories", rows, 0);
+    }
+
+    private void importStories(File file) {
+        if (importing) return;
+        importing = true;
+        view.removeCallbacks(clearNotice);
+        view.setNotice("Importing\u2026");
+        final File directory = stories();
+        conversions.execute(() -> {
+            List<File> saved = null;
+            String said;
+            try {
+                saved = Stories.importFile(cards.readable(file), directory);
+                said = saved.size() == 1 ? "1 story imported" : saved.size() + " stories imported";
+            } catch (IOException e) {
+                String message = e.getMessage();
+                said = message != null && KNOWN.contains(message) ? message : "Couldn\u2019t import it";
+            } catch (RuntimeException e) {
+                said = "Couldn\u2019t import it";
+            } catch (OutOfMemoryError e) {
+                said = "Too large to import";
+            }
+            final String done = said;
+            final String first = saved == null ? null : saved.get(0).getAbsolutePath();
+            runOnUiThread(() -> {
+                importing = false;
+                if (isDestroyed()) return;
+                notice(done);
+                if (first == null) return;
+                focusOn = first;
+                scan();
+            });
+        });
+    }
+
+    /** What an import can say went wrong; anything else is Java's own words. */
+    private static final List<String> KNOWN = Arrays.asList("Not a stories file", "Too large to import",
+        "Can\u2019t read it", "Couldn\u2019t save them");
 
     private static boolean isEpub(Shelf.Entry book) {
         return book.path.toLowerCase(Locale.ROOT).endsWith(".epub");

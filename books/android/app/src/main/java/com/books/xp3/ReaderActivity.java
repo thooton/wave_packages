@@ -12,6 +12,8 @@ import android.widget.FrameLayout;
 import com.books.xp3.book.Book;
 import com.books.xp3.book.Section;
 import com.books.xp3.book.TocEntry;
+import com.books.xp3.book.Word;
+import com.books.xp3.book.WordGrid;
 import com.books.xp3.shelf.Shelf;
 import com.xp3.common.ui.BaseActivity;
 import com.xp3.common.ui.Ui;
@@ -33,6 +35,10 @@ import java.util.concurrent.ExecutorService;
  *   Menu               Themes & Settings (Back or Menu puts it away)
  *   1 / 3              smaller / larger text
  *   #                  Night Shift      *               Contents
+ * and with the word cursor on (Menu > Word Cursor):
+ *   D-pad, 2 4 6 8     move from word to word; Left and Right past a line's
+ *                      end turn the page
+ *   OK                 show or hide the word's gloss
  *
  * The book is read and laid out on a worker thread. A section's layout is
  * kept with those either side of it, so turning into the next section is as
@@ -52,6 +58,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private static final int ROW_JUSTIFY = 4;
     private static final int ROW_SPACING = 5;
     private static final int ROW_MARGINS = 6;
+    private static final int ROW_CURSOR = 7;
     private static final int ROW_FONT = 100;
 
     /** How long the screen stays on after the last key. */
@@ -83,6 +90,17 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private int height;
     private int mode = READING;
     private long lastSave;
+
+    /** Whether the word cursor is on. Never saved: a book opens for plain reading. */
+    private boolean cursor;
+    /** The words of the page on screen, while the cursor is on. */
+    private WordGrid grid;
+    /** Where in the book the cursor's word starts, to find it again after a relayout; -1 for none. */
+    private long cursorAt = -1;
+    /** The side the cursor comes onto the next page shown from: 1 its right, -1 its left, 0 neither. */
+    private int enter;
+    /** The height it comes on at. */
+    private float enterY;
 
     /** Layouts by section, all for the current settings and screen size. */
     private final Map<Integer, Pages> cache = new HashMap<Integer, Pages>();
@@ -266,6 +284,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
         building.put(job, waiters);
 
         final Section section = book.sections.get(index);
+        final String language = book.language;
         final String key = settings.layoutKey();
         final int font = settings.font;
         final int size = dp(settings.size);
@@ -275,7 +294,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
         final int w = width;
         final int h = height;
         worker.execute(() -> {
-            final Pages pages = Pages.build(getAssets(), section, key, font, size, justify, spacing, margin, w, h);
+            final Pages pages = Pages.build(getAssets(), section, language, key, font, size, justify, spacing, margin, w, h);
             runOnUiThread(() -> {
                 List<Laid> waiting = building.remove(job);
                 if (gen != generation || isFinishing()) return;
@@ -335,8 +354,79 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
         if (!keep) position = section.start + current.startOf(page);
         pageView.setChrome(false);
         pageView.showPage(current, page);
+        if (cursor) placeCursor();
         status();
         record(false);
+    }
+
+    // ------------------------------------------------------------------
+    // The word cursor
+    // ------------------------------------------------------------------
+
+    /**
+     * Puts the cursor on the page just shown: at the side it was turned onto
+     * from; else on the word it was on, if that is here (a new text size);
+     * else on the first word.
+     */
+    private void placeCursor() {
+        grid = current.grid(page);
+        long word = cursorAt - current.section.start;
+        if (enter != 0) grid.toSide(enter > 0, enterY);
+        else if (cursorAt < 0 || word < 0 || word > current.section.length() || !grid.toWord((int) word)) grid.toStart();
+        enter = 0;
+        cursorMoved();
+    }
+
+    private void cursorMoved() {
+        Word word = grid.word();
+        cursorAt = word == null ? -1 : current.section.start + word.start;
+        pageView.setWord(word);
+    }
+
+    private void setCursor(boolean on) {
+        cursor = on;
+        cursorAt = -1;
+        enter = 0;
+        if (current == null || waiting) return;
+        if (on) {
+            placeCursor();
+        } else {
+            grid = null;
+            pageView.setWord(null);
+        }
+    }
+
+    /** Up or Down a line. The page's top and bottom are as far as it goes. */
+    private void cursorAlong(int delta) {
+        if (grid == null || waiting) return;
+        pageView.setChrome(false);
+        if (grid.along(delta)) cursorMoved();
+        else pageView.hideGloss();
+    }
+
+    /** Left or Right a word, or, on a press of its own at the line's end, onto the next page. */
+    private void cursorAcross(int delta, boolean held) {
+        if (grid == null || waiting) return;
+        boolean ended = pageView.chrome();
+        pageView.setChrome(false);
+        if (grid.across(delta)) {
+            cursorMoved();
+            return;
+        }
+        pageView.hideGloss();
+        if (held) {
+            // Held down, it stops at the line's end; past the book's, its overlay stays.
+            pageView.setChrome(ended);
+            return;
+        }
+        boolean more = delta > 0 ? page + 1 < current.count() || sectionIndex + 1 < book.sections.size()
+            : page > 0 || sectionIndex > 0;
+        if (more) {
+            enter = -delta;
+            enterY = grid.y();
+        }
+        if (delta > 0) next();
+        else previous();
     }
 
     /** Fills in the controls OK shows: chapter, pages left in it, and the whole book's progress. */
@@ -422,6 +512,29 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
                     return super.onKeyDown(keyCode, event);
             }
         }
+        if (cursor) {
+            boolean held = event.getRepeatCount() > 0;
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_DPAD_UP:
+                case KeyEvent.KEYCODE_2:
+                    cursorAlong(-1);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_DOWN:
+                case KeyEvent.KEYCODE_8:
+                    cursorAlong(1);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_LEFT:
+                case KeyEvent.KEYCODE_4:
+                    cursorAcross(-1, held);
+                    return true;
+                case KeyEvent.KEYCODE_DPAD_RIGHT:
+                case KeyEvent.KEYCODE_6:
+                    cursorAcross(1, held);
+                    return true;
+                default:
+                    break;
+            }
+        }
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -470,7 +583,10 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
                 if (mode == READING) openSheet();
                 else close();
             } else if (mode == READING) {
-                if (current != null) {
+                if (cursor && !pageView.chrome()) {
+                    if (pageView.glossShown()) pageView.hideGloss();
+                    else if (!waiting) pageView.showGloss();
+                } else if (current != null) {
                     status();
                     pageView.setChrome(!pageView.chrome());
                 }
@@ -488,6 +604,8 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
             close();
         } else if (pageView.chrome()) {
             pageView.setChrome(false);
+        } else if (pageView.glossShown()) {
+            pageView.hideGloss();
         } else {
             record(true);
             super.onBackPressed();
@@ -508,6 +626,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private void openSheet() {
         if (book == null) return;
         pageView.setChrome(false);
+        pageView.hideGloss();
         mode = SHEET;
         panel.show("Themes & Settings", true, sheetRows(), 0);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) panel.getLayoutParams();
@@ -520,6 +639,9 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private List<ListPanel.Row> sheetRows() {
         List<ListPanel.Row> rows = new ArrayList<ListPanel.Row>();
         rows.add(new ListPanel.Row(ROW_CONTENTS, ListPanel.LINK, "Contents"));
+        ListPanel.Row words = new ListPanel.Row(ROW_CURSOR, ListPanel.TOGGLE, "Word Cursor");
+        words.on = cursor;
+        rows.add(words);
         ListPanel.Row size = new ListPanel.Row(ROW_SIZE, ListPanel.STEPPER, "Text Size");
         size.value = String.valueOf(settings.size);
         rows.add(size);
@@ -548,6 +670,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private void openContents() {
         if (book == null) return;
         pageView.setChrome(false);
+        pageView.hideGloss();
         mode = CONTENTS;
         List<ListPanel.Row> rows = new ArrayList<ListPanel.Row>();
         int here = book.contentsAt(position);
@@ -584,7 +707,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
         }
         if (row.id == ROW_CONTENTS) {
             openContents();
-        } else if (row.id == ROW_NIGHT || row.id == ROW_JUSTIFY) {
+        } else if (row.id == ROW_CURSOR || row.id == ROW_NIGHT || row.id == ROW_JUSTIFY) {
             onAdjust(row, 1);
         } else if (row.id >= ROW_FONT) {
             int font = row.id - ROW_FONT;
@@ -604,6 +727,10 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
             case ROW_SIZE:
                 changeSize(delta);
                 row.value = String.valueOf(settings.size);
+                break;
+            case ROW_CURSOR:
+                setCursor(!cursor);
+                row.on = cursor;
                 break;
             case ROW_NIGHT:
                 setNightShift(!settings.nightShift);
