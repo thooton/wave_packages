@@ -98,8 +98,15 @@ Source's downloads), while still listing them. So:
 - `book/Callout` places the gloss's bubble, also free of Android and tested;
   `PageView` sets and draws it.
 - Android 8.1 stretches (or squeezes) a justified line's spaces when drawing but not in
-  `getPrimaryHorizontal`; `Pages.x` puts the stretch back. Later versions
-  measure it themselves, so check the highlight on API 27.
+  `getPrimaryHorizontal`; `Pages.x` puts the stretch back. It shares a line's
+  room over one space more than the line has, and `Pages.stretch` must too, or
+  the highlight drifts on loose lines. Later versions measure it themselves, so
+  check the highlight on API 27.
+- Android 8.1 breaks a line on either side of a dash, so speech dashes are
+  shown to the line breaker as brackets (`book/Dashes`, `Pages.Typeset`) while
+  a section is laid out, at the dash's width; the real text is put back
+  before anything is drawn. It also justifies a line with a single space in
+  it, so `Pages.settle` fixes the spaces of loose lines, a page at a time.
 
 ## UI rules
 

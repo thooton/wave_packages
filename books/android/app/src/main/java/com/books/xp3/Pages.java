@@ -5,6 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.text.GetChars;
 import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -16,8 +17,10 @@ import android.text.style.LeadingMarginSpan;
 import android.text.style.LineHeightSpan;
 import android.text.style.MetricAffectingSpan;
 import android.text.style.RelativeSizeSpan;
+import android.text.style.ReplacementSpan;
 import android.text.style.UpdateAppearance;
 
+import com.books.xp3.book.Dashes;
 import com.books.xp3.book.Paragraph;
 import com.books.xp3.book.Run;
 import com.books.xp3.book.Section;
@@ -25,6 +28,7 @@ import com.books.xp3.book.Word;
 import com.books.xp3.book.WordGrid;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
 
@@ -44,12 +48,15 @@ final class Pages {
     /** Space above and below the text block, in pixels; the percentage sits in the bottom one. */
     static final int TOP = 9;
     static final int BOTTOM = 17;
+    /** The most a justified line's spaces are widened by, in the type size; past it the line is left ragged. */
+    private static final float MOST_STRETCH = 0.5f;
 
     final Section section;
     final String key;
     final int left;
     final int top;
     private final TextPaint paint;
+    private final Typeset text;
     private final StaticLayout layout;
     /** The first line of each page. */
     private final int[] starts;
@@ -58,12 +65,16 @@ final class Pages {
     int dimColor;
     /** The section's words, found when the word cursor first asks. */
     private List<Word> words;
+    /** The pages whose loose lines have been looked for, and the lines found. */
+    private final BitSet settled = new BitSet();
+    private final BitSet loose = new BitSet();
 
-    private Pages(Section section, String key, TextPaint paint, StaticLayout layout, int[] starts,
+    private Pages(Section section, String key, TextPaint paint, Typeset text, StaticLayout layout, int[] starts,
                   boolean justify, int left, int top) {
         this.section = section;
         this.key = key;
         this.paint = paint;
+        this.text = text;
         this.layout = layout;
         this.starts = starts;
         this.justify = justify;
@@ -95,6 +106,7 @@ final class Pages {
 
     void draw(Canvas canvas, int page, int color, int dim) {
         if (page < 0 || page >= starts.length) return;
+        settle(page);
         paint.setColor(color);
         dimColor = dim;
         int first = starts[page];
@@ -109,6 +121,25 @@ final class Pages {
         canvas.restore();
     }
 
+    /**
+     * Keeps the spaces of `page`'s loose lines as they are. The platform
+     * justifies a line however few spaces it has, so one that ends before a
+     * long word would have gaps wider than its words. Done as a page is first
+     * needed: measuring every line would slow a section's layout down.
+     */
+    private void settle(int page) {
+        if (!justify || settled.get(page)) return;
+        settled.set(page);
+        for (int line = starts[page]; line <= lastLine(page); line++) {
+            if (!stretched(line) || stretch(line) <= MOST_STRETCH * paint.getTextSize()) continue;
+            loose.set(line);
+            int end = layout.getLineVisibleEnd(line);
+            for (int i = layout.getLineStart(line); i < end; i++) {
+                if (isSpace(text.charAt(i))) text.setSpan(new FixedSpace(), i, i + 1);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // Words, for the word cursor
     // ------------------------------------------------------------------
@@ -119,6 +150,7 @@ final class Pages {
      * if it starts on the page before.
      */
     WordGrid grid(int page) {
+        settle(page);
         if (words == null) words = section.words();
         WordGrid grid = new WordGrid();
         int first = starts[page];
@@ -137,6 +169,7 @@ final class Pages {
 
     /** Where `word` is on `page`: a box for each line it is on. */
     List<RectF> boxes(int page, Word word) {
+        settle(page);
         List<RectF> out = new ArrayList<RectF>();
         int first = starts[page];
         int offset = layout.getLineTop(first) - top;
@@ -150,9 +183,15 @@ final class Pages {
             float to = x(line, word.end);
             if (hyphenated(line) && word.end > layout.getLineEnd(line)) to += paint.measureText("-");
             float baseline = layout.getLineBaseline(line) - offset;
-            out.add(new RectF(from - 2.5f, baseline - size * 0.86f, to + 2.5f, baseline + size * 0.3f));
+            out.add(new RectF(from - room(word.start - 1), baseline - size * 0.86f,
+                to + room(word.end), baseline + size * 0.3f));
         }
         return out;
+    }
+
+    /** How far a word's box goes past it: less where a mark, rather than a space, is at `offset` beside it. */
+    private float room(int offset) {
+        return offset < 0 || offset >= text.length() || Character.isWhitespace(text.charAt(offset)) ? 2.5f : 0.5f;
     }
 
     private int lastLine(int page) {
@@ -162,33 +201,48 @@ final class Pages {
     /**
      * Where `offset` is across the screen on `line`, held to the line's own
      * text. Android 8.1 draws a justified line stretched, but measures it as
-     * if it weren't, so what is missing at the line's end (or too much, as
-     * tight lines are squeezed) is shared out over its spaces here as the
-     * drawing does: over the one the line is broken at too, which is why a
-     * loose line stops a little short of the margin.
-     * Where the platform measures the stretch too, nothing is missing.
+     * if it weren't, so what each space is widened by is added here.
      */
     private float x(int line, int offset) {
         int start = layout.getLineStart(line);
         int end = layout.getLineVisibleEnd(line);
         offset = Math.max(start, Math.min(offset, end));
         // Asked for at the line's very end, a position can be the next line's.
-        float at = offset < end ? layout.getPrimaryHorizontal(offset) : layout.getLineRight(line);
-        if (justify && line + 1 < layout.getLineCount() && section.text.charAt(layout.getLineEnd(line) - 1) != '\n'
-            && !brokenByHand(line)) {
-            int spaces = 0;
-            int before = 0;
-            for (int i = start; i < layout.getLineEnd(line); i++) {
-                if (section.text.charAt(i) != ' ') continue;
-                spaces++;
-                if (i < offset) before++;
-            }
-            float missing = layout.getWidth() - natural(line, end);
-            if (hyphenated(line)) missing -= paint.measureText("-");
-            if (offset == end) at = natural(line, end);
-            if (spaces > 0) at += missing * before / spaces;
-        }
-        return left + at;
+        float at = offset < end ? layout.getPrimaryHorizontal(offset) : natural(line, end);
+        return left + at + (stretched(line) ? spaces(start, offset) * stretch(line) : 0);
+    }
+
+    /** Whether the platform justifies the line: not a paragraph's last, nor one left loose. */
+    private boolean stretched(int line) {
+        int end = layout.getLineEnd(line);
+        return justify && end < text.length() && text.charAt(end - 1) != '\n' && !loose.get(line);
+    }
+
+    /**
+     * What the platform adds to each space of a justified line, or takes off
+     * in a tight one. It shares out the room left over one space more than
+     * the line has (Android 8.1's TextLine counts the line's first character
+     * as one), which is why justified lines stop a little short of the margin.
+     * Where it measures the stretch too, in later versions, there is no room left.
+     */
+    private float stretch(int line) {
+        int end = layout.getLineVisibleEnd(line);
+        int spaces = spaces(layout.getLineStart(line), end);
+        if (spaces == 0) return 0;
+        float room = layout.getWidth() - natural(line, end);
+        if (hyphenated(line)) room -= paint.measureText("-");
+        return room / (spaces + 1);
+    }
+
+    private int spaces(int from, int to) {
+        int spaces = 0;
+        for (int i = from; i < to; i++) if (isSpace(text.charAt(i))) spaces++;
+        return spaces;
+    }
+
+    /** The spaces justification widens. */
+    private static boolean isSpace(char c) {
+        return c == ' ' || c == '\u00A0';
     }
 
     /** Where the platform says the line's text ends. */
@@ -197,15 +251,10 @@ final class Pages {
         while (last > layout.getLineStart(line) && Character.isLowSurrogate(section.text.charAt(last))) last--;
         float at = layout.getPrimaryHorizontal(last);
         TextPaint own = new TextPaint(paint);
-        for (MetricAffectingSpan span : ((Spanned) layout.getText()).getSpans(last, end, MetricAffectingSpan.class)) {
+        for (MetricAffectingSpan span : text.getSpans(last, end, MetricAffectingSpan.class)) {
             span.updateMeasureState(own);
         }
         return at + own.measureText(section.text, last, end);
-    }
-
-    /** Whether the line ends in a newline put there by breakCentred. */
-    private boolean brokenByHand(int line) {
-        return layout.getText().charAt(layout.getLineEnd(line) - 1) == '\n';
     }
 
     /** Whether the line ends inside a word, and so is drawn with a hyphen that isn't in the text. */
@@ -238,14 +287,16 @@ final class Pages {
         int lineAdd = Math.max(-natural / 4, Math.round(line - natural));
 
         Pages[] self = new Pages[1];
-        SpannableString text = styled(assets, section, section.text, font, size, line, paint, self);
+        SpannableString styled = styled(assets, section, section.text, font, size, line, paint, self);
         // Justification spreads every line but a paragraph's last, centred
         // ones too: so a centred paragraph's lines are each made a paragraph
         // of their own, the spaces they break at turned into newlines.
         if (justify) {
-            String broken = breakCentred(text, section, paint, textWidth);
-            if (broken != null) text = styled(assets, section, broken, font, size, line, paint, self);
+            String broken = breakCentred(styled, section, paint, textWidth);
+            if (broken != null) styled = styled(assets, section, broken, font, size, line, paint, self);
         }
+        Typeset text = new Typeset(styled);
+        text.standIn();
         StaticLayout.Builder builder = StaticLayout.Builder.obtain(text, 0, text.length(), paint, textWidth)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
@@ -254,8 +305,9 @@ final class Pages {
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL);
         if (justify) builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD);
         StaticLayout layout = builder.build();
+        text.restore();
 
-        Pages pages = new Pages(section, key, paint, layout, paginate(layout, section, textHeight),
+        Pages pages = new Pages(section, key, paint, text, layout, paginate(layout, section, textHeight),
             justify, margin, TOP);
         self[0] = pages;
         return pages;
@@ -409,8 +461,139 @@ final class Pages {
     }
 
     // ------------------------------------------------------------------
+    // The text as the platform sees it
+    // ------------------------------------------------------------------
+
+    /**
+     * A section's styled text, which a StaticLayout reads twice: once to
+     * break it into lines, and then each time it draws or measures them.
+     * While it is broken, dashes have stand-ins that keep them with the word
+     * they belong to (see Dashes), set as wide as the dashes themselves.
+     */
+    private static final class Typeset implements Spanned, GetChars {
+        private final SpannableString styled;
+        private final String text;
+        private String seen;
+        private final List<Object> standIns = new ArrayList<Object>();
+
+        Typeset(SpannableString styled) {
+            this.styled = styled;
+            text = styled.toString();
+            seen = text;
+        }
+
+        void standIn() {
+            char[] chars = Dashes.forBreaking(text);
+            if (chars == null) return;
+            seen = new String(chars);
+            for (int i = 0; i < chars.length; i++) {
+                if (chars[i] == text.charAt(i)) continue;
+                Object span = new WidthSpan(text.substring(i, i + 1), seen.substring(i, i + 1));
+                setSpan(span, i, i + 1);
+                standIns.add(span);
+            }
+        }
+
+        void restore() {
+            seen = text;
+            // The last first: each then leaves the others where they are.
+            for (int i = standIns.size() - 1; i >= 0; i--) styled.removeSpan(standIns.get(i));
+            standIns.clear();
+        }
+
+        void setSpan(Object span, int start, int end) {
+            styled.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        @Override
+        public int length() {
+            return seen.length();
+        }
+
+        @Override
+        public char charAt(int index) {
+            return seen.charAt(index);
+        }
+
+        @Override
+        public void getChars(int start, int end, char[] into, int at) {
+            seen.getChars(start, end, into, at);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return styled.subSequence(start, end);
+        }
+
+        @Override
+        public String toString() {
+            return seen;
+        }
+
+        @Override
+        public <T> T[] getSpans(int start, int end, Class<T> type) {
+            return styled.getSpans(start, end, type);
+        }
+
+        @Override
+        public int getSpanStart(Object span) {
+            return styled.getSpanStart(span);
+        }
+
+        @Override
+        public int getSpanEnd(Object span) {
+            return styled.getSpanEnd(span);
+        }
+
+        @Override
+        public int getSpanFlags(Object span) {
+            return styled.getSpanFlags(span);
+        }
+
+        @Override
+        public int nextSpanTransition(int start, int limit, Class type) {
+            return styled.nextSpanTransition(start, limit, type);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Spans
     // ------------------------------------------------------------------
+
+    /** Sets a stand-in as wide as what it stands for, in whatever face the spans before it chose. */
+    static final class WidthSpan extends MetricAffectingSpan {
+        private final String original;
+        private final String standIn;
+
+        WidthSpan(String original, String standIn) {
+            this.original = original;
+            this.standIn = standIn;
+        }
+
+        @Override
+        public void updateMeasureState(TextPaint paint) {
+            float width = paint.measureText(standIn);
+            if (width > 0) paint.setTextScaleX(paint.getTextScaleX() * paint.measureText(original) / width);
+        }
+
+        @Override
+        public void updateDrawState(TextPaint paint) {
+            updateMeasureState(paint);
+        }
+    }
+
+    /** A space that justification leaves as wide as it is. */
+    static final class FixedSpace extends ReplacementSpan {
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt metrics) {
+            return Math.round(paint.measureText(" "));
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom,
+                         Paint paint) {
+        }
+    }
 
     /** Sets a run in one of the book font's real faces. */
     static final class FaceSpan extends MetricAffectingSpan {

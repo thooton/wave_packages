@@ -131,8 +131,11 @@ briefly over it ("Not an EPUB", "Can't read it", "Too large to open").
 The page: the text in the chosen font and size, soft white (`#E3E3E5`) on
 black, justified unless Justify is off, hyphenated; italic and bold kept;
 headings and scene breaks never left at the foot of a page, and set centred,
-never justified, even over two lines. Bottom right,
-small and dim: the percentage through the book (rounded down, 0% to 100%).
+never justified, even over two lines. A line too short of words to be
+justified without wide gaps (each space wider by more than half the type
+size) is left ragged, as before a long hyphenated phrase. A dash that opens
+or closes speech stays on the line of the word it is against. Decided 1.3.2.
+Bottom right, small and dim: the percentage through the book (rounded down, 0% to 100%).
 
 | Key | |
 | --- | --- |
@@ -153,7 +156,8 @@ out are ignored rather than queued.
 
 Off when a book opens, and never remembered; Menu > Word Cursor turns it on
 and off. While on, one word of the page is set in black on orange, warmed by
-Night Shift with the rest. A phrase the story glosses as one is one word. It
+Night Shift with the rest. A phrase the story glosses as one is one word,
+highlighted on each line it is on. It
 starts on the page's first word, top left.
 
 | Key | |

@@ -1,6 +1,7 @@
 package com.books.xp3;
 
 import com.books.xp3.book.BookTests;
+import com.books.xp3.book.DashesTests;
 import com.books.xp3.book.MobiTests;
 import com.books.xp3.book.StoriesTests;
 import com.books.xp3.shelf.ShelfTests;
@@ -20,6 +21,7 @@ public final class SelfTest {
         BookTests.run(check);
         MobiTests.run(check);
         StoriesTests.run(check);
+        DashesTests.run(check);
         ShelfTests.run(check);
         if (!check.report()) System.exit(1);
     }
