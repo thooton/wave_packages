@@ -18,7 +18,7 @@ Books also reads stories in which each word has its meaning. Put a `.stories` fi
 
 A story is `{"id", "title", "title_en", "level", "author", "content": [["El", ["the"]], ["niño", ["child", "boy"]], [".", []], ["\n", []]]}`, with `"\n"` ending a paragraph. The meanings can also be one string, `"child / boy"`, as in the stories of [thooton/tablet](https://github.com/thooton/tablet/tree/master/spanish-stories/stories), whose files import as they are. A file is one of these, an array of them, `{"stories": [...]}`, or a zip of such `.json` files named `.stories`.
 
-To look words up, open a story, press Menu and turn on **Word Cursor**. The D-pad then moves an orange highlight from word to word, and OK shows or hides the word's gloss. Left from the first word of a line, or Right from its last, turns the page. Turn it off the same way.
+To look words up, open a story, press Menu and turn on **Word Cursor**. The D-pad then moves an orange highlight from word to word, and OK shows or hides the word's gloss. Left and Right carry on from line to line; 4 and 6 turn the page. Turn it off the same way.
 
 ## Deleting and converting
 

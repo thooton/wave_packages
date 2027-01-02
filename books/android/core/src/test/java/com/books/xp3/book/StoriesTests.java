@@ -26,6 +26,7 @@ public final class StoriesTests {
         check.run("story spacing", () -> spacing(check));
         check.run("words", () -> words(check));
         check.run("word grid", () -> grid(check));
+        check.run("gloss bubble", () -> callout(check));
     }
 
     private static void stories(Check check) throws IOException {
@@ -132,7 +133,7 @@ public final class StoriesTests {
 
     private static void grid(Check check) {
         WordGrid grid = new WordGrid();
-        check.ok("empty page", grid.word() == null && !grid.across(1) && !grid.along(1));
+        check.ok("empty page", grid.word() == null && !grid.across(1, true) && !grid.along(1, true));
         // a: 0-50, b: 60-100 / c: 0-20, d: 30-55, e: 70-100 / f: 0-10
         Word[] w = new Word[6];
         for (int i = 0; i < 6; i++) w[i] = new Word(i * 10, i * 10 + 5, null);
@@ -144,20 +145,53 @@ public final class StoriesTests {
         grid.add(w[5], 0, 10, 60);
         grid.toStart();
         check.same("starts at the top left", w[0], grid.word());
-        check.ok("top is the end", !grid.along(-1) && grid.word() == w[0]);
-        check.ok("left edge", !grid.across(-1) && grid.word() == w[0]);
-        check.ok("right", grid.across(1) && grid.word() == w[1]);
-        check.ok("right edge", !grid.across(1) && grid.word() == w[1]);
-        check.ok("down to the nearest", grid.along(1) && grid.word() == w[4]);
-        check.ok("down to a short row", grid.along(1) && grid.word() == w[5]);
-        check.ok("bottom is the end", !grid.along(1) && grid.word() == w[5]);
-        check.ok("and back to the same column", grid.along(-1) && grid.word() == w[4]);
-        grid.toSide(false, 41);
-        check.same("comes on at the left, same height", w[2], grid.word());
-        grid.toSide(true, 500);
-        check.same("or the lowest row there is", w[5], grid.word());
+        check.ok("held, the top is the end", !grid.along(-1, false) && grid.word() == w[0]);
+        check.ok("and the first word", !grid.across(-1, false) && grid.word() == w[0]);
+        check.ok("right", grid.across(1, true) && grid.word() == w[1]);
+        check.ok("down to the nearest", grid.along(1, true) && grid.word() == w[4]);
+        check.ok("down to a short row", grid.along(1, true) && grid.word() == w[5]);
+        check.ok("held, the bottom is the end", !grid.along(1, false) && grid.word() == w[5]);
+        check.ok("and back to the same column", grid.along(-1, true) && grid.word() == w[4]);
+        grid.toStart();
+        StringBuilder seen = new StringBuilder();
+        for (int i = 0; i < 7; i++) {
+            seen.append(grid.word().start / 10);
+            grid.across(1, true);
+        }
+        check.same("right reads on through the lines and round", "0123450", seen.toString());
+        grid.toStart();
+        seen.setLength(0);
+        for (int i = 0; i < 7; i++) {
+            seen.append(grid.word().start / 10);
+            grid.across(-1, true);
+        }
+        check.same("left reads back through them and round", "0543210", seen.toString());
+        check.ok("held, it goes over line ends", grid.toWord(10) && grid.across(1, false) && grid.word() == w[2]);
+        check.ok("and back", grid.across(-1, false) && grid.word() == w[1]);
+        grid.toWord(50);
+        check.ok("held, the last word is the end", !grid.across(1, false) && grid.word() == w[5]);
+        grid.toWord(10);
+        check.ok("up from the top comes round", grid.along(-1, true) && grid.word() == w[5]);
+        check.ok("down from the bottom too, to its column", grid.along(1, true) && grid.word() == w[1]);
         check.ok("found again", grid.toWord(30) && grid.word() == w[3]);
         check.ok("or not", !grid.toWord(31) && grid.word() == w[3]);
+    }
+
+    private static void callout(Check check) {
+        float[] high = {100, 10, 140, 30};
+        Callout c = Callout.place(high, high, 60, 40, 240, 320, 9, 7, 17);
+        check.ok("under the word, centred", c.below && c.top == 39 && c.bottom == 79 && c.left == 90 && c.tip == 120);
+        float[] low = {5, 280, 25, 300};
+        c = Callout.place(low, low, 100, 40, 240, 320, 9, 7, 17);
+        check.ok("over a low word", !c.below && c.bottom == 271 && c.top == 231);
+        check.ok("kept on the screen, tip off its corner", c.left == 7 && c.right == 107 && c.tip == 24);
+        float[] end = {200, 100, 230, 120};
+        float[] start = {10, 124, 30, 144};
+        c = Callout.place(end, start, 60, 40, 240, 320, 9, 7, 17);
+        check.ok("under a broken word's last piece", c.below && c.top == 153 && c.left == 7);
+        c = Callout.place(end, start, 60, 170, 240, 320, 9, 7, 17);
+        check.ok("the roomier side if neither will do", c.below);
+        check.same("its room", 160f, Callout.room(100, 144, 320, 9, 7));
     }
 
     private static void write(File file, String text) throws IOException {

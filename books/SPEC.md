@@ -158,16 +158,29 @@ starts on the page's first word, top left.
 
 | Key | |
 | --- | --- |
-| Up / Down (2 / 8) | The nearest word on the line above / below, keeping to the column. On the page's top / bottom line, nothing happens. |
-| Left / Right (4 / 6) | The word before / after on the line. From the line's first word, Left turns to the previous page, the cursor at the right end of the line at the same height; from its last, Right turns to the next page, the cursor at the left end. Held down, it stops at the line's end. Before the book's first page nothing happens; past the last is "End of book" as ever. |
-| OK (on release) | Show the word's gloss on a card at the foot of the page (its head, if the word is near the foot): the word in orange over its meanings, or "No gloss". |
-| OK or Back | Put the card away. Moving the cursor does too. |
+| Left / Right | The word before / after, in reading order: from a line's last word, Right goes to the first word of the next line; from its first, Left goes to the last word of the line before. From the page's last word, Right comes round to its first, and Left the other way. |
+| Up / Down (2 / 8) | The nearest word on the line above / below, keeping to the column. From the page's top line, Up comes round to the bottom one, and Down the other way. |
+| 4 / 6 (also Page Up / Page Down, Space) | Previous / next page, with the cursor on its first word, top left. The book's ends are as in plain reading. |
+| OK (on release) | Show the word's gloss in a bubble that points at it (below), or "No gloss". |
+| OK or Back | Put the gloss away. Moving the cursor or turning the page does too. |
 
-Every other key does as in plain reading. Turning the cursor off leaves the
-reader on the page it is on, with the plain reading keys. A new text size
-keeps the cursor on its word. Any book can have the cursor; only stories have
-glosses. A line's end turns the page, rather than going to the next line,
-because Up and Down are how lines are changed. Decided 1.2.0.
+Held down, the D-pad stops at the page's first or last word, or top or bottom
+line; only a press of its own comes round. The cursor's keys never turn the
+page. Every other key does as in plain reading. However a page is turned to,
+Contents included, the cursor starts at its top left; only a new text size
+or other setting keeps the cursor on its word, if it is still on the page. Turning the cursor off leaves
+the reader on the page it is on, with the plain reading keys. Any book can have
+the cursor; only stories have glosses. In 1.2 a line's end turned the page;
+the user changed that. Decided 1.3.0.
+
+**The gloss** is set in white Inter in a rounded grey bubble (`#3A3A3C`) under
+the word, its tip pointing at it, or over the word where there is no room
+below. It is no wider than its text and doesn't repeat the word, which stays
+lit beside it. While it is up the rest of the page is dimmed, and the lines
+behind the bubble are hidden whole, so none shows sliced along its edge. A
+gloss is set at 16, at 14 if that would take more than three lines, or at 12
+if it still doesn't fit; only one too long even for that is cut short with an
+ellipsis. "No gloss" is grey. Night Shift warms it with the rest.
 
 ### Themes & Settings
 

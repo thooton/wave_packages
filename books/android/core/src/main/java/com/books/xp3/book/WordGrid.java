@@ -7,9 +7,10 @@ import java.util.List;
  * The words of one page as the word cursor moves over them: rows of cells,
  * left to right, with where each is on the screen.
  *
- * Up and Down go to the nearest word of the next row, keeping to the column
- * the cursor set out from. Left and Right stop at the ends of a row, where
- * the reader turns the page instead.
+ * Left and Right follow the text, from the end of a row to the start of the
+ * next. Up and Down go to the nearest word of the next row, keeping to the
+ * column the cursor set out from. The page is as far as either goes: at its
+ * ends they stop or, asked to, come round to the other end.
  */
 public final class WordGrid {
 
@@ -64,11 +65,6 @@ public final class WordGrid {
         return rows.isEmpty() ? null : rows.get(row).cells.get(column).word;
     }
 
-    /** The height of the row the cursor is on. */
-    public float y() {
-        return rows.isEmpty() ? 0 : rows.get(row).y;
-    }
-
     /** Puts the cursor on the page's first word. */
     public void toStart() {
         at(0, 0);
@@ -88,28 +84,24 @@ public final class WordGrid {
         return false;
     }
 
-    /** Puts the cursor at the left or right end of the row nearest to height `y`. */
-    public void toSide(boolean right, float y) {
-        int best = 0;
-        for (int r = 1; r < rows.size(); r++) {
-            if (Math.abs(rows.get(r).y - y) < Math.abs(rows.get(best).y - y)) best = r;
-        }
-        at(best, right && !rows.isEmpty() ? rows.get(best).cells.size() - 1 : 0);
-    }
-
-    /** Left (-1) or Right (+1) one word; false at the row's end. */
-    public boolean across(int delta) {
+    /** Left (-1) or Right (+1) one word as the text runs; past the page's ends only with `wrap`. False if it stayed. */
+    public boolean across(int delta, boolean wrap) {
         if (rows.isEmpty()) return false;
         int to = column + delta;
-        if (to < 0 || to >= rows.get(row).cells.size()) return false;
-        at(row, to);
+        if (to >= 0 && to < rows.get(row).cells.size()) {
+            at(row, to);
+            return true;
+        }
+        int next = rowAfter(delta, wrap);
+        if (next < 0) return false;
+        at(next, delta > 0 ? 0 : rows.get(next).cells.size() - 1);
         return true;
     }
 
-    /** Up (-1) or Down (+1) one row; false at the page's top or bottom. */
-    public boolean along(int delta) {
-        int to = row + delta;
-        if (to < 0 || to >= rows.size()) return false;
+    /** Up (-1) or Down (+1) one row; past the page's top or bottom only with `wrap`. False if it stayed. */
+    public boolean along(int delta, boolean wrap) {
+        int to = rows.isEmpty() ? -1 : rowAfter(delta, wrap);
+        if (to < 0) return false;
         List<Cell> cells = rows.get(to).cells;
         int best = 0;
         for (int c = 1; c < cells.size(); c++) {
@@ -118,6 +110,13 @@ public final class WordGrid {
         row = to;
         column = best;
         return true;
+    }
+
+    /** The row above (-1) or below (+1), the far one at the page's end with `wrap`, or -1. */
+    private int rowAfter(int delta, boolean wrap) {
+        int to = row + delta;
+        if (to >= 0 && to < rows.size()) return to;
+        return !wrap ? -1 : delta > 0 ? 0 : rows.size() - 1;
     }
 
     /** How far the column kept to is from `cell`; 0 inside it. */

@@ -95,6 +95,8 @@ Source's downloads), while still listing them. So:
   test stories made up; the ones people import can be copyrighted.
 - `book/WordGrid` is the cursor's movement, free of Android and tested;
   `Pages.grid` fills it from the layout and `ReaderActivity` turns the pages.
+- `book/Callout` places the gloss's bubble, also free of Android and tested;
+  `PageView` sets and draws it.
 - Android 8.1 stretches (or squeezes) a justified line's spaces when drawing but not in
   `getPrimaryHorizontal`; `Pages.x` puts the stretch back. Later versions
   measure it themselves, so check the highlight on API 27.

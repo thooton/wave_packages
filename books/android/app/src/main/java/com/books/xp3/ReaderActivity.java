@@ -36,8 +36,8 @@ import java.util.concurrent.ExecutorService;
  *   1 / 3              smaller / larger text
  *   #                  Night Shift      *               Contents
  * and with the word cursor on (Menu > Word Cursor):
- *   D-pad, 2 4 6 8     move from word to word; Left and Right past a line's
- *                      end turn the page
+ *   D-pad, 2 8         move from word to word, within the page
+ *   4 / 6              previous / next page
  *   OK                 show or hide the word's gloss
  *
  * The book is read and laid out on a worker thread. A section's layout is
@@ -97,10 +97,6 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private WordGrid grid;
     /** Where in the book the cursor's word starts, to find it again after a relayout; -1 for none. */
     private long cursorAt = -1;
-    /** The side the cursor comes onto the next page shown from: 1 its right, -1 its left, 0 neither. */
-    private int enter;
-    /** The height it comes on at. */
-    private float enterY;
 
     /** Layouts by section, all for the current settings and screen size. */
     private final Map<Integer, Pages> cache = new HashMap<Integer, Pages>();
@@ -328,6 +324,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
             goTo(book.sections.get(sectionIndex + 1).start, false);
         } else {
             // Past the last page: the book is finished.
+            pageView.hideGloss();
             position = book.length;
             record(true);
             pageView.setStatus(book.title, "End of book", "100%", 1f);
@@ -354,7 +351,7 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
         if (!keep) position = section.start + current.startOf(page);
         pageView.setChrome(false);
         pageView.showPage(current, page);
-        if (cursor) placeCursor();
+        if (cursor) placeCursor(keep);
         status();
         record(false);
     }
@@ -364,16 +361,15 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     // ------------------------------------------------------------------
 
     /**
-     * Puts the cursor on the page just shown: at the side it was turned onto
-     * from; else on the word it was on, if that is here (a new text size);
-     * else on the first word.
+     * Puts the cursor on the page just shown: on its first word, or with
+     * `keep` (a new text size) on the word it was on, if that is here.
      */
-    private void placeCursor() {
+    private void placeCursor(boolean keep) {
         grid = current.grid(page);
         long word = cursorAt - current.section.start;
-        if (enter != 0) grid.toSide(enter > 0, enterY);
-        else if (cursorAt < 0 || word < 0 || word > current.section.length() || !grid.toWord((int) word)) grid.toStart();
-        enter = 0;
+        if (!keep || cursorAt < 0 || word < 0 || word > current.section.length() || !grid.toWord((int) word)) {
+            grid.toStart();
+        }
         cursorMoved();
     }
 
@@ -386,47 +382,24 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
     private void setCursor(boolean on) {
         cursor = on;
         cursorAt = -1;
-        enter = 0;
         if (current == null || waiting) return;
         if (on) {
-            placeCursor();
+            placeCursor(false);
         } else {
             grid = null;
             pageView.setWord(null);
         }
     }
 
-    /** Up or Down a line. The page's top and bottom are as far as it goes. */
-    private void cursorAlong(int delta) {
+    /**
+     * Up or Down a line, or Left or Right a word. At the page's ends it comes
+     * round to the other, on a press of its own: held down, it stops there.
+     */
+    private void moveCursor(int delta, boolean line, boolean held) {
         if (grid == null || waiting) return;
         pageView.setChrome(false);
-        if (grid.along(delta)) cursorMoved();
+        if (line ? grid.along(delta, !held) : grid.across(delta, !held)) cursorMoved();
         else pageView.hideGloss();
-    }
-
-    /** Left or Right a word, or, on a press of its own at the line's end, onto the next page. */
-    private void cursorAcross(int delta, boolean held) {
-        if (grid == null || waiting) return;
-        boolean ended = pageView.chrome();
-        pageView.setChrome(false);
-        if (grid.across(delta)) {
-            cursorMoved();
-            return;
-        }
-        pageView.hideGloss();
-        if (held) {
-            // Held down, it stops at the line's end; past the book's, its overlay stays.
-            pageView.setChrome(ended);
-            return;
-        }
-        boolean more = delta > 0 ? page + 1 < current.count() || sectionIndex + 1 < book.sections.size()
-            : page > 0 || sectionIndex > 0;
-        if (more) {
-            enter = -delta;
-            enterY = grid.y();
-        }
-        if (delta > 0) next();
-        else previous();
     }
 
     /** Fills in the controls OK shows: chapter, pages left in it, and the whole book's progress. */
@@ -517,19 +490,17 @@ public final class ReaderActivity extends BaseActivity implements PageView.SizeL
             switch (keyCode) {
                 case KeyEvent.KEYCODE_DPAD_UP:
                 case KeyEvent.KEYCODE_2:
-                    cursorAlong(-1);
+                    moveCursor(-1, true, held);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
                 case KeyEvent.KEYCODE_8:
-                    cursorAlong(1);
+                    moveCursor(1, true, held);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                case KeyEvent.KEYCODE_4:
-                    cursorAcross(-1, held);
+                    moveCursor(-1, false, held);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                case KeyEvent.KEYCODE_6:
-                    cursorAcross(1, held);
+                    moveCursor(1, false, held);
                     return true;
                 default:
                     break;
