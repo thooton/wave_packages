@@ -26,6 +26,11 @@ public final class TeslaApi {
         this.settings = settings;
     }
 
+    /** An account question, asked of the same host and as the same sign-in as the card and balances. */
+    JSONObject ownership(String query, JSONObject variables, String operation, String screen) throws ApiException {
+        return gql(OWNERSHIP, query, variables, operation, screen);
+    }
+
     private JSONObject gql(String network, String query, JSONObject variables, String operation, String screen) throws ApiException {
         return gql(network, query, variables, operation, screen, true);
     }

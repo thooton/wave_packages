@@ -10,12 +10,17 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ChargingRepository {
     private final TeslaApi api;
     private final TokenStore tokens;
     private final SiteDirectory directory;
     private final SharedPreferences sessionContext;
+    private final BillingApi billing;
+    /** Held while a payment or a card change is with Tesla, whichever screen asked. */
+    private final AtomicBoolean settling = new AtomicBoolean();
     private final Settings settings;
 
     private static ChargingRepository instance;
@@ -46,6 +51,7 @@ public final class ChargingRepository {
         this.settings = settings;
         tokens = new TokenStore(context, settings);
         api = new TeslaApi(tokens, settings);
+        billing = new BillingApi(api, tokens, settings);
         directory = new SiteDirectory(api);
         sessionContext = context.getSharedPreferences("session_context", Context.MODE_PRIVATE);
     }
@@ -184,6 +190,201 @@ public final class ChargingRepository {
         } catch (Exception e) {
             throw new ApiException("Could not load your account.", 500, e);
         }
+    }
+
+    /**
+     * The membership, what is owed, and the card each is billed to. Like
+     * {@link #account}, each part that fails is reported on its own, and only
+     * a run where nothing arrived throws.
+     */
+    public JSONObject billing() throws ApiException {
+        try {
+            JSONObject result = new JSONObject();
+            ApiException failure = null;
+            int loaded = 0;
+            try {
+                result.put("membership", billing.membership());
+                loaded++;
+            } catch (ApiException e) {
+                failure = e;
+                result.put("membershipError", e.getMessage());
+            }
+            try {
+                result.put("balances", billing.balances());
+                loaded++;
+            } catch (ApiException e) {
+                if (failure == null) failure = e;
+                result.put("balancesError", e.getMessage());
+            }
+            for (int i = 0; i < 2; i++) {
+                String key = i == 0 ? "membershipCard" : "chargingCard";
+                try {
+                    JSONObject card = Normalizer.paymentInstrument(billing.instrument(i == 0));
+                    if (card != null) result.put(key, card);
+                    loaded++;
+                } catch (ApiException e) {
+                    if (failure == null) failure = e;
+                    result.put(key + "Error", e.getMessage());
+                }
+            }
+            if (loaded == 0) throw failure;
+            result.put("currency", settings.currency);
+            return result;
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApiException("Could not load your membership.", 500, e);
+        }
+    }
+
+    /**
+     * Buys the membership at the price that was agreed to. The price and the
+     * status are read again first: a membership already running is never
+     * bought twice, and a price that has moved is never charged unseen.
+     */
+    public void renewMembership(double agreed, String period) throws ApiException {
+        settle(() -> {
+            JSONObject now = billing.membership();
+            if (!Billing.RENEW.equals(now.optString("action"))) {
+                throw new ApiException("Nothing was charged. Status: " + Billing.statusLabel(now) + ".", 409);
+            }
+            if (!period.equals(now.optString("period")) || Math.abs(now.optDouble("price") - agreed) > .004) {
+                throw new ApiException("Nothing was charged. Tesla's price has changed.", 409);
+            }
+            JSONObject address = billing.billingAddress();
+            if (address == null) throw new ApiException("Nothing was charged. Your Tesla account has no billing address.", 409);
+            try {
+                billing.confirmAddress(address);
+            } catch (ApiException e) {
+                // The address is already on the account; the purchase itself
+                // says whether Tesla minds.
+                if (e.status == 401 || e.status == 0) throw unpaid(e); // no sign-in, or no connection
+            }
+            JSONObject purchase;
+            try {
+                purchase = billing.purchase(now.optDouble("price"), period);
+            } catch (ApiException e) {
+                throw unconfirmed(e);
+            }
+            if (!Billing.purchased(purchase)) {
+                String decision = Jsons.string(purchase, "paymentDecision");
+                throw new ApiException("Tesla declined the payment" + (decision == null ? "." : " (" + Billing.words(decision) + ")."), 402);
+            }
+            return null;
+        });
+    }
+
+    public void setAutoRenew(boolean on) throws ApiException {
+        settle(() -> {
+            JSONObject now = billing.membership();
+            String wanted = on ? Billing.RESUME : Billing.CANCEL;
+            if (!wanted.equals(now.optString("action"))) {
+                throw new ApiException("Nothing was changed. Status: " + Billing.statusLabel(now) + ".", 409);
+            }
+            if (!billing.setAutoRenew(now.optString("orderRef"), now.optString("period"), on)) {
+                throw new ApiException("Tesla did not change the membership.", 502);
+            }
+            return null;
+        });
+    }
+
+    /** The card a balance will be paid with, to be agreed to before paying. */
+    public JSONObject cardForBalance(JSONObject balance) throws ApiException {
+        JSONObject card = Billing.payingCard(billing.cardsForBalance(balance));
+        if (card == null) throw new ApiException("No default card to pay with.", 409);
+        return card;
+    }
+
+    /** Pays one balance, read again first, at the amount and with the card agreed to. */
+    public void payBalance(JSONObject agreed, JSONObject card) throws ApiException {
+        settle(() -> {
+            JSONObject balance = null;
+            JSONArray now = billing.balances();
+            for (int i = 0; i < now.length(); i++) {
+                if (now.getJSONObject(i).optString("orderId").equals(agreed.optString("orderId"))) balance = now.getJSONObject(i);
+            }
+            if (balance == null) throw new ApiException("Nothing was charged. That balance is no longer owed.", 409);
+            if (Math.abs(balance.optDouble("amount") - agreed.optDouble("amount")) > .004
+                || !balance.optString("currency").equals(agreed.optString("currency"))) {
+                throw new ApiException("Nothing was charged. The balance has changed.", 409);
+            }
+            JSONObject paid;
+            JSONObject address = billing.billingAddress();
+            try {
+                paid = billing.payBalance(balance, card.optString("id"), address);
+            } catch (ApiException e) {
+                throw unconfirmed(e);
+            }
+            if (Billing.challenged(paid)) throw challenge();
+            if (!Billing.paid(paid)) throw new ApiException("Tesla declined the payment.", 402);
+            String decision;
+            try {
+                decision = billing.completeBalance(balance, paid.optString("transactionNumber"));
+            } catch (ApiException e) {
+                throw new ApiException("The card was charged, but Tesla hasn't marked the balance as paid. Don't pay it again yet.", e.status, e);
+            }
+            if ("REJECT".equals(decision)) throw new ApiException("Tesla declined the payment.", 402);
+            return null;
+        });
+    }
+
+    public JSONArray cards(boolean membership) throws ApiException {
+        return billing.cards(membership);
+    }
+
+    public void makeCardDefault(boolean membership, JSONObject card) throws ApiException {
+        settle(() -> {
+            billing.makeDefault(membership, card.optString("id"));
+            return null;
+        });
+    }
+
+    public void removeCard(boolean membership, JSONObject card) throws ApiException {
+        settle(() -> {
+            billing.remove(membership, card);
+            return null;
+        });
+    }
+
+    /** Files a card with Tesla. Its number and code are not kept here or logged. */
+    public void addCard(boolean membership, String number, String expiry, String code, String name) throws ApiException {
+        String problem = Billing.cardProblem(number, expiry, code, name);
+        if (problem != null) throw new ApiException(problem, 400);
+        settle(() -> {
+            JSONObject address = billing.billingAddress();
+            if (address == null) throw new ApiException("Your Tesla account has no billing address.", 409);
+            JSONObject saved = billing.addCard(membership, number, Billing.expiry(expiry), code, name, address);
+            if (Billing.challenged(saved)) throw challenge();
+            if (!Billing.saved(saved)) throw new ApiException("Tesla didn't accept the card.", 402);
+            return null;
+        });
+    }
+
+    private void settle(Callable<Void> change) throws ApiException {
+        if (!settling.compareAndSet(false, true)) throw new ApiException("Another change is still with Tesla.", 409);
+        try {
+            change.call();
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApiException("The service returned an unreadable response.", 500, e);
+        } finally {
+            settling.set(false);
+        }
+    }
+
+    /** A payment request that failed may still have been acted on; only a refusal says it wasn't. */
+    private static ApiException unconfirmed(ApiException e) {
+        if (e.status == 401) return unpaid(e);
+        return new ApiException(e.getMessage() + "\n\nTesla didn't confirm the payment. It may still have gone through.", e.status, e);
+    }
+
+    private static ApiException unpaid(ApiException e) {
+        return new ApiException("Nothing was charged. " + e.getMessage(), e.status, e);
+    }
+
+    private static ApiException challenge() {
+        return new ApiException("The card's bank wants to verify you on a web page, which Charge can't open.", 402);
     }
 
     public JSONObject activeSession() throws ApiException {

@@ -13,6 +13,7 @@ public class SharedPreferences {
         public Editor clear() { clear = true; return this; }
         public Editor putString(String k, String v) { puts.put(k, v); return this; }
         public Editor putLong(String k, long v) { puts.put(k, v); return this; }
+        public void apply() { commit(); }
         public boolean commit() { synchronized (SharedPreferences.this) { if (clear) map.clear(); map.putAll(puts); } return true; }
     }
 }

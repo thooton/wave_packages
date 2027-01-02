@@ -34,10 +34,14 @@ reintroduce an older web implementation or assume there is a companion server.
   Tesla refresh token, optional Maps key and contact, regional settings),
   read by common/ui's setup screen and the Wave site's generator; change
   both together. `data/Settings.java` reads the setup.
-- `android/app/src/main/AndroidManifest.xml`: portrait single-activity app and
-  the non-exported charging foreground service.
+- `android/app/src/main/AndroidManifest.xml`: portrait activities (only
+  `MainActivity` is exported) and the non-exported charging foreground service.
 - `MainActivity.java`: four tabs, programmatic detail/session screens, keypad
   navigation, asynchronous request coordination, and UI state.
+- `ChargeActivity.java`: what every screen shares: the request pool and
+  `async`, and the row and button builders.
+- `BillingActivity.java`, `CardsActivity.java`, `AddCardActivity.java`, over
+  `BillingPage.java`: the membership and balance, the cards, and a new card.
 - `ChargingService.java`: the sole active-session poller and owner of the
   ongoing notification. It polls every 4 seconds while observed, every 30
   seconds in the background, and every 8 seconds while recovering from errors.
@@ -54,6 +58,9 @@ reintroduce an older web implementation or assume there is a companion server.
   normalization.
 - `data/TokenStore.java`: synchronized access-token refresh and refresh-token
   rotation/fallback.
+- `data/BillingApi.java`: membership, balance and wallet requests, as the
+  Tesla app makes them. `data/Billing.java`: what their answers mean and
+  what may be offered. `data/CardCrypto.java`: Adyen's card encryption.
 - `data/FavoriteStore.java`: durable bookmark metadata in
   `SharedPreferences`; live availability and pricing are intentionally not
   persisted.
@@ -112,6 +119,13 @@ MainActivity / ChargingService
 - `ChargingRepository.start` must re-fetch site detail immediately before the
   mutation, verify the selected stall still belongs to the site and is still
   available, require an active pricebook, and run Tesla's pre-start validation.
+- Renewing the membership and paying a balance are paid mutations too: keep
+  the confirmation, `ChargingRepository.settle`'s single-flight guard, and
+  the re-read of status and amount before paying. Never resend one whose
+  answer was lost, and never try one on a live account without the user's
+  explicit authorization.
+- Card numbers and security codes exist only in the add-card form and the
+  request it makes: never log, store or put them in an exception.
 - There may be only one active session. All screens must respect
   `sessionActive()` and disable competing starts.
 - `ChargingService` owns session polling even while the app is visible.
@@ -149,7 +163,7 @@ MainActivity / ChargingService
 - Discover intentionally has a focusable `Find` action rather than a permanent
   text field. Activating it opens the address/ZIP dialog. Menu actions refresh
   the current page, change the search radius where applicable, and open account
-  information.
+  information and the membership and cards.
 - Do not rely on touch, gestures, hover, a software keyboard always being open,
   or a focusable tab bar. Touch support is supplementary.
 - Preserve explicit selection state in `RowAdapter`. The opaque row background
@@ -223,7 +237,9 @@ There are currently no unit or instrumentation test sources. When logic can be
 tested without Android or live Tesla calls, add focused tests under
 `android/app/src/test/` and configure only the minimal test dependency. Put
 device/lifecycle tests under `android/app/src/androidTest/` when they genuinely
-need Android. Never make tests depend on a live account or mutate charging
+need Android. After changing `data/`, run the JVM harnesses by hand:
+`sh android/tests/billing/run.sh <android-json.jar>` and
+`sh android/tests/tokenstore/run.sh`. Never make tests depend on a live account or mutate charging
 state.
 
 Before handing off a change, also run from the repository root:
@@ -242,6 +258,7 @@ equivalent emulator), especially:
 - search dialog entry, radius changes, empty/error states, and favorites live
   refresh;
 - detail-screen sizing, pricing, unavailable stalls, and active-session guards;
+- membership, balance and card screens (without paying);
 - session notification, screen-off/background/resume behavior, stale-reading
   warning, stop/cancel states, terminal cleanup, and unplug messaging;
 - history paging, retry footer, receipt rendering, and best-effort site link.

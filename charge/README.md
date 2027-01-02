@@ -8,7 +8,7 @@ Sonim XP3's 240 x 320 display and physical keypad.
 - Up/down moves through controls and lists.
 - Center/OK activates the selected item.
 - Clear or Back leaves a detail screen.
-- Menu opens refresh, search-radius, account and setup actions.
+- Menu opens refresh, search-radius, account, membership and card, and setup actions.
 
 ## Build
 

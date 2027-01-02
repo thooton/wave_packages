@@ -49,7 +49,9 @@ content area. The open tab is marked. The app opens on Favorites.
   content). Back on a tab's top level leaves the app. Clear does nothing in a
   text field (it deletes there).
 - Menu: a dialog titled Menu with "Refresh this page", "Search radius: N
-  miles", "Account info" and "Setup…", on every screen.
+  miles", "Account info", "Membership and cards" and "Setup…", on the tabs
+  and their details. On Membership and cards and the card lists it holds
+  only "Refresh this page"; on Add a card it does nothing.
 
 ### Lists (Favorites, Discover results, History)
 
@@ -222,8 +224,47 @@ Starting a charge (real money; never press Start in QA):
   block shows its own error instead if only it failed; a total failure
   shows "Your account could not be loaded." and the reason. OK closes it.
   Re-read every time it opens.
+- Membership and cards: its own screen, below.
 - Setup…: the shared setup screen. Back returns; a changed setup (imported
   again, signed out) starts the app over.
+
+### Membership and cards
+
+A screen with its title in a navy bar; Back or Clear returns. Read again
+every time it is shown, with a spinner; if nothing at all arrives, the
+reason and "Try again". A part that fails shows its own reason in place.
+
+- MEMBERSHIP: Status (Tesla's, in words: "Active", "Active, not renewing",
+  "Expired", "Cancelled", "Payment overdue", "Not a member"…), Price ("$12.99
+  a month"), Renews (or Paid until) / Ends / Ended with the date, and Card (or "None", and
+  "Card expired"). If Tesla won't sell a membership, its reason, in red.
+- "Membership cards" opens the card list. Under it, one action by status:
+  - Not running: "Renew for $12.99", the price with tax. The confirmation
+    names the price and the card; its button is "Pay $12.99". With no
+    membership card, it says "No membership card" and asks nothing.
+  - Running and renewing: "Cancel membership", confirmed with the date it
+    lasts until. It stays active until then.
+  - Running but not renewing: "Turn on auto-renew", confirmed with the price
+    and card.
+  - While Tesla is still settling a payment: no action.
+- CHARGING: Owed (one row per balance, or "$0.00"), Card, "Charging cards",
+  and "Pay $31.40" for each balance owed, confirmed with the amount and the
+  card (the default, or the only one).
+- A change shows a dialog with a spinner that Back doesn't close, then a
+  toast ("Membership renewed", "Membership cancelled", "Auto-renew is on",
+  "Balance paid") or a "Not completed" dialog with the reason. Either way
+  the page is read again.
+
+Card lists (Membership cards, Charging cards: Tesla keeps a default for
+each): a row per card with its brand and last four, and "Default" and
+"Expires 07/2028" when known (red if expired). OK offers "Make default" (not
+on the default or an expired card) and "Remove", which is confirmed.
+"Add a card" is last.
+
+Add a card: Card number, Expires (MMYY), Security code, Name on card, and
+"Add card". A slip ("Check the card number.", "That card has expired."…) is
+a toast and nothing is sent. Visa, Mastercard, Amex and Discover. It can't
+be screenshotted. The billing address is the Tesla account's.
 
 ## Behaviour
 
@@ -231,6 +272,16 @@ Starting a charge (real money; never press Start in QA):
   Google geocoding when the setup has a Maps key, otherwise OpenStreetMap
   Nominatim. No other server. Requests use the shared bounded HTTP client;
   redirects are not followed.
+- Payments: the status and price, or the balance, are read again just before
+  paying. A membership that is already running or still being settled is
+  not bought, and a price or balance that has changed is not charged; each
+  says "Nothing was charged." and why. One payment or card change runs at a
+  time. A payment is sent once; if the answer is lost, the message says it
+  may still have gone through. A bank that wants to verify the cardholder on
+  a web page is reported; Charge can't open it.
+- A new card's number, expiry and code are encrypted on the phone for
+  Tesla's card processor and sent to Tesla's payment service. They are not
+  stored or logged.
 - Setup: nothing is built into the APK. With nothing set up, Charge opens on
   the shared setup screen (`../common/SETUP.md`) instead; Menu's Setup…
   opens it later. The setup is a Tesla refresh token (required), and

@@ -26,6 +26,25 @@
             </intent-filter>
         </activity>
 
+        <!-- The membership, the balance owed and the cards they are billed to.
+             They hold nothing of their own, and no other app may open them. -->
+        <activity
+            android:name=".BillingActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
+            android:name=".CardsActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
+            android:name=".AddCardActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
         <!-- The shared setup screen (common/ui): the Tesla refresh token and
              regional settings, imported from a setup file. -->
         <activity

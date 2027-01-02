@@ -43,6 +43,14 @@ final class HttpJson {
         return request("POST", url, headers, body == null ? "{}" : body.toString());
     }
 
+    static Response patch(String url, Map<String, String> headers, JSONObject body) throws ApiException {
+        return request("PATCH", url, headers, body.toString());
+    }
+
+    static Response delete(String url, Map<String, String> headers) throws ApiException {
+        return request("DELETE", url, headers, null);
+    }
+
     private static Response request(String method, String url, Map<String, String> headers, String body) throws ApiException {
         try {
             Http.Request request = Http.Request.to(URI.create(url)).method(method).timeout(35_000);
