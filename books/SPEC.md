@@ -177,16 +177,18 @@ the reader on the page it is on, with the plain reading keys. Any book can have
 the cursor; only stories have glosses. In 1.2 a line's end turned the page;
 the user changed that. Decided 1.3.0.
 
-**The gloss** is set in white Inter in a rounded grey bubble (`#3A3A3C`) under
-the word, its tip pointing at it, or over the word where there is no room
-below. The bubble is small: no wider than its text and close around it, over
-the page, which stays exactly as it was: not dimmed, with nothing blacked out
-around the bubble (1.3.0 did both; the user didn't want either). It doesn't
-repeat the word, which stays lit beside it. A gloss is set at 13 and kept to
-about two thirds of the screen's width; one that would take more than three
-lines that way is set at 12 and as wide as the page, and only one too long
-even for that is cut short with an ellipsis. "No gloss" is grey. Night Shift
-warms it with the rest. Decided 1.3.1.
+**The gloss** is set in white Inter in a rounded grey bubble (`#3A3A3C`, with
+a thin lighter edge) right under the word, its tip reaching up to it, or over
+the word where there is no room below. The bubble is no wider than its text,
+and over the page, which stays exactly as it was: not dimmed, with nothing
+blacked out around the bubble (1.3.0 did both; the user didn't want either).
+It starts close enough to the word's line, and ends between two lines, so that
+no line shows cut in half above or below it. It doesn't repeat the word, which
+stays lit beside it. A gloss is set at 17, a little larger than the page's own
+text (1.3.1's 13 was hard to read; at 18 the bubble hides another line); one
+that would take more than four lines is set at 15, at 13 if it still doesn't
+fit, and only one too long even for that is cut short with an ellipsis. "No gloss" is grey. Night Shift
+warms it with the rest. Decided 1.3.3.
 
 ### Themes & Settings
 

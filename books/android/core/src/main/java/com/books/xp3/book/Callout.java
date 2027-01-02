@@ -25,6 +25,11 @@ public final class Callout {
         this.tip = tip;
     }
 
+    /** The same bubble with its far edge, the one away from the word, moved to `edge`. */
+    public Callout to(float edge) {
+        return new Callout(below, left, below ? top : edge, right, below ? edge : bottom, tip);
+    }
+
     /** The tallest bubble there is room for, over or under a word from `wordTop` to `wordBottom`. */
     public static float room(float wordTop, float wordBottom, float height, float gap, float margin) {
         return Math.max(wordTop, height - wordBottom) - gap - margin;
@@ -36,17 +41,18 @@ public final class Callout {
      * right, bottom.
      *
      * @param gap from the word to the bubble, which the tip fills
-     * @param margin kept clear at the screen's edges
+     * @param side kept clear at the screen's sides
+     * @param margin kept clear at its top and bottom
      * @param inset the closest the tip's middle comes to the bubble's sides
      */
     public static Callout place(float[] first, float[] last, float w, float h, float width, float height, float gap,
-                                float margin, float inset) {
+                                float side, float margin, float inset) {
         float under = height - margin - gap - last[3];
         float over = first[1] - gap - margin;
         boolean below = h <= under || under >= over;
         float[] at = below ? last : first;
         float middle = (at[0] + at[2]) / 2;
-        float left = Math.round(clamp(middle - w / 2, margin, width - margin - w));
+        float left = Math.round(clamp(middle - w / 2, side, width - side - w));
         float top = Math.round(below ? at[3] + gap : at[1] - gap - h);
         return new Callout(below, left, top, left + w, top + h, clamp(middle, left + inset, left + w - inset));
     }

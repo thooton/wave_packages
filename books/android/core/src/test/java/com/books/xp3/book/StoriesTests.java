@@ -179,18 +179,22 @@ public final class StoriesTests {
 
     private static void callout(Check check) {
         float[] high = {100, 10, 140, 30};
-        Callout c = Callout.place(high, high, 60, 40, 240, 320, 9, 7, 17);
+        Callout c = Callout.place(high, high, 60, 40, 240, 320, 9, 7, 7, 17);
         check.ok("under the word, centred", c.below && c.top == 39 && c.bottom == 79 && c.left == 90 && c.tip == 120);
         float[] low = {5, 280, 25, 300};
-        c = Callout.place(low, low, 100, 40, 240, 320, 9, 7, 17);
+        c = Callout.place(low, low, 100, 40, 240, 320, 9, 7, 7, 17);
         check.ok("over a low word", !c.below && c.bottom == 271 && c.top == 231);
         check.ok("kept on the screen, tip off its corner", c.left == 7 && c.right == 107 && c.tip == 24);
         float[] end = {200, 100, 230, 120};
         float[] start = {10, 124, 30, 144};
-        c = Callout.place(end, start, 60, 40, 240, 320, 9, 7, 17);
+        c = Callout.place(end, start, 60, 40, 240, 320, 9, 7, 7, 17);
         check.ok("under a broken word's last piece", c.below && c.top == 153 && c.left == 7);
-        c = Callout.place(end, start, 60, 170, 240, 320, 9, 7, 17);
+        c = Callout.place(end, start, 60, 170, 240, 320, 9, 7, 7, 17);
         check.ok("the roomier side if neither will do", c.below);
+        Callout longer = Callout.place(high, high, 60, 40, 240, 320, 9, 7, 7, 17).to(85);
+        check.ok("its far edge moved", longer.top == 39 && longer.bottom == 85 && longer.tip == 120);
+        longer = Callout.place(low, low, 226, 40, 240, 320, 9, 7, 7, 17).to(226);
+        check.ok("the top one over a word", longer.top == 226 && longer.bottom == 271 && longer.left == 7);
         check.same("its room", 160f, Callout.room(100, 144, 320, 9, 7));
     }
 

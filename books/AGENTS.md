@@ -96,7 +96,8 @@ Source's downloads), while still listing them. So:
 - `book/WordGrid` is the cursor's movement, free of Android and tested;
   `Pages.grid` fills it from the layout and `ReaderActivity` turns the pages.
 - `book/Callout` places the gloss's bubble, also free of Android and tested;
-  `PageView` sets and draws it.
+  `PageView` sets and draws it. `Pages.betweenLines` finds where its far edge
+  can go without slicing a line.
 - Android 8.1 stretches (or squeezes) a justified line's spaces when drawing but not in
   `getPrimaryHorizontal`; `Pages.x` puts the stretch back. It shares a line's
   room over one space more than the line has, and `Pages.stretch` must too, or

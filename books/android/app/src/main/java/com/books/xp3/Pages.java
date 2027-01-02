@@ -175,10 +175,7 @@ final class Pages {
         int offset = layout.getLineTop(first) - top;
         int end = Math.min(lastLine(page), layout.getLineForOffset(word.end - 1));
         for (int line = Math.max(first, layout.getLineForOffset(word.start)); line <= end; line++) {
-            // A heading's type is larger than the page's.
-            float size = paint.getTextSize();
-            Paragraph p = paragraphAt(section, layout.getLineStart(line));
-            if (p != null && p.kind == Paragraph.HEADING) size *= headingScale(p.level);
+            float size = typeSize(line);
             float from = x(line, word.start);
             float to = x(line, word.end);
             if (hyphenated(line) && word.end > layout.getLineEnd(line)) to += paint.measureText("-");
@@ -192,6 +189,33 @@ final class Pages {
     /** How far a word's box goes past it: less where a mark, rather than a space, is at `offset` beside it. */
     private float room(int offset) {
         return offset < 0 || offset >= text.length() || Character.isWhitespace(text.charAt(offset)) ? 2.5f : 0.5f;
+    }
+
+    /**
+     * A height near `y` on the screen that runs between two lines of `page`
+     * and through none: `y` itself if it does, else back by at most `back`,
+     * else on, which is down or up.
+     */
+    float betweenLines(int page, float y, boolean down, float back) {
+        int offset = layout.getLineTop(starts[page]) - top;
+        for (int line = starts[page]; line <= lastLine(page); line++) {
+            float size = typeSize(line);
+            float baseline = layout.getLineBaseline(line) - offset;
+            // Where its letters reach, tails and accents included, and a pixel clear of them.
+            float over = (float) Math.floor(baseline - size * 0.76f) - 1;
+            float under = (float) Math.ceil(baseline + size * 0.27f) + 1;
+            if (y <= over || y >= under) continue;
+            float near = down ? over : under;
+            return Math.abs(y - near) <= back ? near : down ? under : over;
+        }
+        return y;
+    }
+
+    /** The type size `line` is set in: a heading's is larger than the page's. */
+    private float typeSize(int line) {
+        Paragraph p = paragraphAt(section, layout.getLineStart(line));
+        float size = paint.getTextSize();
+        return p != null && p.kind == Paragraph.HEADING ? size * headingScale(p.level) : size;
     }
 
     private int lastLine(int page) {
