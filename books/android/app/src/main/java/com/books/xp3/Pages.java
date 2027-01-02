@@ -155,14 +155,6 @@ final class Pages {
         return out;
     }
 
-    /** The top (or `bottom`) edge of the line of `page` at height `y` on the screen; `y` itself off the text. */
-    float lineEdge(int page, float y, boolean bottom) {
-        int offset = layout.getLineTop(starts[page]) - top;
-        if (y < top || y >= layout.getLineBottom(lastLine(page)) - offset) return y;
-        int line = layout.getLineForVertical((int) y + offset);
-        return (bottom ? layout.getLineBottom(line) : layout.getLineTop(line)) - offset;
-    }
-
     private int lastLine(int page) {
         return (page + 1 < starts.length ? starts[page + 1] : layout.getLineCount()) - 1;
     }

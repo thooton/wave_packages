@@ -21,8 +21,7 @@
          it warms the whole screen through a filter (see NightShift). -->
     <color name="text_day">#E3E3E5</color>
     <color name="text_day_dim">#7C7C80</color>
-    <!-- The page while a word's gloss is up over it, and the gloss's bubble. -->
-    <color name="text_behind">#98989C</color>
+    <!-- The bubble a word's gloss is in. -->
     <color name="bubble">#3A3A3C</color>
     <color name="label_bubble_dim">#AEAEB2</color>
 </resources>

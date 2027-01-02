@@ -28,8 +28,8 @@ import java.util.List;
  * at the bottom how far through the chapter and the book the page is.
  *
  * With the word cursor on, one word is set in black on Books' orange, and
- * OK brings up its gloss instead, in a bubble that points at the word. The
- * rest of the page is dimmed behind it.
+ * OK brings up its gloss instead, in a small bubble over the page that points
+ * at the word. The rest of the page stays as it is.
  */
 final class PageView extends View {
 
@@ -38,16 +38,18 @@ final class PageView extends View {
     }
 
     /** The gloss bubble's measures, in dp: the room around its text, and around it. */
-    private static final int PAD = 14;
-    private static final int PAD_TOP = 9;
-    private static final int PAD_BOTTOM = 10;
-    private static final int MARGIN = 7;
-    private static final int RADIUS = 13;
+    private static final int PAD = 8;
+    private static final int PAD_TOP = 4;
+    private static final int PAD_BOTTOM = 5;
+    private static final int MARGIN = 6;
+    private static final int RADIUS = 7;
     /** From the word to the bubble; the tip stands in it. */
-    private static final int GAP = 9;
-    private static final int TIP_INSET = 17;
-    /** The sizes a gloss is set in: smaller as it gets longer. */
-    private static final int[] GLOSS_SIZES = {16, 14, 12};
+    private static final int GAP = 6;
+    private static final int TIP_INSET = 12;
+    /** A gloss's size and the width it is kept to; a long one is set smaller, and as wide as the page. */
+    private static final int GLOSS_SIZE = 13;
+    private static final int GLOSS_WIDTH = 150;
+    private static final int LONG_GLOSS_SIZE = 12;
 
     private final TextPaint label = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -74,7 +76,6 @@ final class PageView extends View {
     private String percent = "";
     private float progress;
     private int accent;
-    private int behindColor;
     private int bubbleFill;
     private int track;
     private int noticeFill;
@@ -90,7 +91,6 @@ final class PageView extends View {
         bold = Fonts.ui(context.getAssets(), true);
         accent = getResources().getColor(R.color.accent);
         track = getResources().getColor(R.color.separator);
-        behindColor = getResources().getColor(R.color.text_behind);
         bubbleFill = getResources().getColor(R.color.bubble);
         noticeFill = getResources().getColor(R.color.surface_raised);
         setBackgroundColor(getResources().getColor(R.color.page));
@@ -192,8 +192,7 @@ final class PageView extends View {
         int width = getWidth();
         int height = getHeight();
         if (pages != null) {
-            pages.draw(canvas, page, bubble == null ? textColor : behindColor, dimColor);
-            if (bubble != null) clearBehind(canvas, width);
+            pages.draw(canvas, page, textColor, dimColor);
             if (word != null) drawWord(canvas);
             if (bubble == null || bubble.bottom < height - Pages.BOTTOM) drawPercent(canvas, width, height);
         } else if (message != null) {
@@ -223,22 +222,21 @@ final class PageView extends View {
     }
 
     /**
-     * The gloss in the largest size that keeps it to three lines, else the
-     * largest that fits `height`, its lines much of a length; cut short only
-     * if it is too long for the smallest.
+     * The gloss in a narrow bubble if that keeps it to three lines, its lines
+     * much of a length; else smaller and up to `width` wide, and cut short
+     * only if it is still too long for `height`.
      */
     private StaticLayout setGloss(String text, int width, float height) {
         TextPaint paint = new TextPaint(label);
         paint.setTypeface(regular);
         paint.setColor(getResources().getColor(text == null ? R.color.label_bubble_dim : R.color.label));
         if (text == null) text = "No gloss";
-        StaticLayout out = null;
-        for (int size : GLOSS_SIZES) {
-            paint.setTextSize(dp(size));
-            out = glossLines(text, paint, width, Integer.MAX_VALUE);
-            boolean fits = out.getHeight() <= height;
-            if (fits && (out.getLineCount() <= 3 || size != GLOSS_SIZES[0])) return out;
-        }
+        paint.setTextSize(dp(GLOSS_SIZE));
+        StaticLayout out = glossLines(text, paint, Math.min(width, dp(GLOSS_WIDTH)), Integer.MAX_VALUE);
+        if (out.getLineCount() <= 3 && out.getHeight() <= height) return out;
+        paint.setTextSize(dp(LONG_GLOSS_SIZE));
+        out = glossLines(text, paint, width, Integer.MAX_VALUE);
+        if (out.getHeight() <= height) return out;
         int lines = Math.max(1, (int) (height * out.getLineCount() / out.getHeight()));
         return glossLines(text, paint, width, lines);
     }
@@ -248,40 +246,11 @@ final class PageView extends View {
         return StaticLayout.Builder.obtain(text, 0, text.length(), new TextPaint(paint), width)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setIncludePad(false)
-            .setLineSpacing(dp(2), 1f)
+            .setLineSpacing(dp(1), 1f)
             .setBreakStrategy(most == Integer.MAX_VALUE ? Layout.BREAK_STRATEGY_BALANCED : Layout.BREAK_STRATEGY_SIMPLE)
             .setMaxLines(most)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build();
-    }
-
-    /**
-     * Takes away the lines the bubble touches, as far as it is wide and
-     * fading out beside it: whole ones, so none shows sliced along its edge.
-     */
-    private void clearBehind(Canvas canvas, int width) {
-        float top = bubble.below ? boxes.get(boxes.size() - 1).bottom : pages.lineEdge(page, bubble.top - dp(2), false);
-        float bottom = bubble.below ? pages.lineEdge(page, bubble.bottom + dp(2), true) : boxes.get(0).top;
-        int fade = dp(10);
-        int stub = dp(22);
-        float left = bubble.left - dp(2);
-        float right = bubble.right + dp(2);
-        // A letter or two left beside it would only be litter.
-        if (left - fade < pages.left + stub) left = 0;
-        if (right + fade > width - pages.left - stub) right = width;
-        int black = 0xFF000000;
-        fill.setShader(null);
-        fill.setColor(black);
-        canvas.drawRect(left, top, right, bottom, fill);
-        if (left > 0) {
-            fill.setShader(new LinearGradient(left - fade, 0, left, 0, 0x00000000, black, Shader.TileMode.CLAMP));
-            canvas.drawRect(left - fade, top, left, bottom, fill);
-        }
-        if (right < width) {
-            fill.setShader(new LinearGradient(right, 0, right + fade, 0, black, 0x00000000, Shader.TileMode.CLAMP));
-            canvas.drawRect(right, top, right + fade, bottom, fill);
-        }
-        fill.setShader(null);
     }
 
     /** The gloss in its bubble, whose tip stops just short of the word. */
@@ -291,11 +260,11 @@ final class PageView extends View {
         canvas.drawRoundRect(new RectF(bubble.left, bubble.top, bubble.right, bubble.bottom), dp(RADIUS), dp(RADIUS), fill);
         // Drawn pointing up from the bubble's edge, and turned over to point down.
         Path tip = new Path();
-        tip.moveTo(-dp(9), dp(1));
-        tip.lineTo(-dp(9), 0);
-        tip.cubicTo(-dp(5), 0, -dp(3), -dp(6), 0, -dp(7));
-        tip.cubicTo(dp(3), -dp(6), dp(5), 0, dp(9), 0);
-        tip.lineTo(dp(9), dp(1));
+        tip.moveTo(-dp(6), dp(1));
+        tip.lineTo(-dp(6), 0);
+        tip.cubicTo(-dp(3), 0, -dp(2), -dp(4), 0, -dp(5));
+        tip.cubicTo(dp(2), -dp(4), dp(3), 0, dp(6), 0);
+        tip.lineTo(dp(6), dp(1));
         tip.close();
         canvas.save();
         canvas.translate(bubble.tip, bubble.below ? bubble.top : bubble.bottom);

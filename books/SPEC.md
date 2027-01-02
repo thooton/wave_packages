@@ -175,12 +175,14 @@ the user changed that. Decided 1.3.0.
 
 **The gloss** is set in white Inter in a rounded grey bubble (`#3A3A3C`) under
 the word, its tip pointing at it, or over the word where there is no room
-below. It is no wider than its text and doesn't repeat the word, which stays
-lit beside it. While it is up the rest of the page is dimmed, and the lines
-behind the bubble are hidden whole, so none shows sliced along its edge. A
-gloss is set at 16, at 14 if that would take more than three lines, or at 12
-if it still doesn't fit; only one too long even for that is cut short with an
-ellipsis. "No gloss" is grey. Night Shift warms it with the rest.
+below. The bubble is small: no wider than its text and close around it, over
+the page, which stays exactly as it was: not dimmed, with nothing blacked out
+around the bubble (1.3.0 did both; the user didn't want either). It doesn't
+repeat the word, which stays lit beside it. A gloss is set at 13 and kept to
+about two thirds of the screen's width; one that would take more than three
+lines that way is set at 12 and as wide as the page, and only one too long
+even for that is cut short with an ellipsis. "No gloss" is grey. Night Shift
+warms it with the rest. Decided 1.3.1.
 
 ### Themes & Settings
 
